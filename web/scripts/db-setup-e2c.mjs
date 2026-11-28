@@ -1,5 +1,5 @@
 // e2c 스키마 DDL(db/e2c-schema.sql) 적용. 여러 번 실행해도 안전.
-// 사용: npm run db:e2c   (.env.local 의 DATABASE_URL 또는 PG* 사용)
+// 사용: npm run db:e2c   (.env, .env.local 의 DATABASE_URL 또는 PG* 사용. .env.local 이 우선)
 import fs from "node:fs";
 import pg from "pg";
 
