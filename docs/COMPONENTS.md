@@ -53,6 +53,7 @@
 - **UnitDecisionDialog**: `web/src/components/l2o/UnitDecisionDialog.tsx`
 - **Exam2ConceptsClient**: `web/src/components/e2c/Exam2ConceptsClient.tsx`
 - **E2cJobBar**: `web/src/components/e2c/E2cJobBar.tsx`
+- **ErrorMessageModal**: `web/src/components/e2c/ErrorMessageModal.tsx`
 - **ProblemLeft**: `web/src/components/e2c/ProblemLeft.tsx`
 - **ProblemRight**: `web/src/components/e2c/ProblemRight.tsx`
 

@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import type { JobVM } from "@/lib/server/e2cJobs";
+import ErrorMessageModal from "./ErrorMessageModal";
 
 const KIND: Record<string, string> = { pilot: "파일럿", run_all: "전체 실행", run_ids: "선택 문항", rerun_review: "검토 필요 재실행" };
 const STATUS: Record<string, string> = { running: "실행 중", paused: "일시정지", done: "완료", failed: "실패", cancelled: "취소됨" };
@@ -22,6 +24,7 @@ export default function E2cJobBar({
   onReport: () => void;
   onClose: () => void;
 }) {
+  const [errorOpen, setErrorOpen] = useState<boolean>(false);
   const pct = job.total ? Math.round((job.processed / job.total) * 100) : 0;
   const active = job.status === "running" || job.status === "paused";
   const cachePct = job.inputTokens ? Math.round((job.cachedInputTokens / job.inputTokens) * 100) : 0;
@@ -71,6 +74,9 @@ export default function E2cJobBar({
           )}
           {!active && (
             <>
+              <button onClick={() => setErrorOpen(true)} className={btn} data-testid="e2c-error-button">
+                Error Message
+              </button>
               <button onClick={onReport} disabled={busy} className={btn}>
                 리포트 생성
               </button>
@@ -85,6 +91,7 @@ export default function E2cJobBar({
         <div className={`h-full ${job.status === "running" ? "bg-sky-400" : "bg-gray-400"}`} style={{ width: `${pct}%` }} />
       </div>
       {report && <div className="text-[11px] text-emerald-300">리포트: {report}</div>}
+      {errorOpen && <ErrorMessageModal message={job.error} onClose={() => setErrorOpen(false)} />}
     </section>
   );
 }
