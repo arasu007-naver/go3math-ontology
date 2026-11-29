@@ -33,11 +33,13 @@ export function problemBlock(p: ProblemInput): string {
 export const repairNote = (error: string) => `\n\n[이전 응답 오류] ${error}. 후보 목록의 id만, 중복 없이 1~3개를 골라 형식대로 다시 답하세요.`;
 
 // 출력 스키마(§9). limits=false 는 Claude 구조화 출력용(길이·개수·pattern 제외, 코드가 검증)
-export function outputSchema(candidates: Option[], limits: boolean): Record<string, unknown> {
+// candidates=null 이면 id enum 을 넣지 않는다(Claude): 문제마다 스키마가 달라지면 문법 컴파일 한도(조직당 분당 50회)에
+// 걸려 batch 요청이 errored 된다(2026-11-29 전체 실행 1,119건). 후보 밖 id 는 코드가 걸러 1회 재요청한다.
+export function outputSchema(candidates: Option[] | null, limits: boolean): Record<string, unknown> {
   const item = {
     type: "object",
     properties: {
-      id: { type: "string", enum: candidates.map((o) => o.id) },
+      id: { type: "string", ...(candidates ? { enum: candidates.map((o) => o.id) } : {}) },
       prob: { type: "number", ...(limits ? { minimum: 0, maximum: 1 } : {}) },
       evidenceSteps: { type: "array", items: { type: "string" } },
       reason: { type: "string", ...(limits ? { maxLength: 300 } : {}) },

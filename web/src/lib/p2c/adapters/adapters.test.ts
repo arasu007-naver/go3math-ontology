@@ -91,6 +91,8 @@ test("Claude: 구조화 출력, 사용량(캐시 포함), cache_control 은 P2C_
     delete process.env.P2C_CLAUDE_CACHE;
   }
   assert.equal(params[0].output_config.format.type, "json_schema");
+  // Claude 스키마에는 후보 enum 이 없어 문제마다 같다(문법 컴파일 한도)
+  assert.equal(params[0].output_config.format.schema.properties.concepts.items.properties.id.enum, undefined);
   assert.equal(params[0].temperature, undefined);
 });
 

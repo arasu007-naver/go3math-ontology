@@ -119,7 +119,7 @@ test("Claude batch 어댑터: custom_id, 결과 파싱, 오류·max_tokens 는 �
           (async function* () {
             yield { custom_id: customId("1"), result: msg('{"concepts":[{"id":"203","prob":0.9,"evidenceSteps":["S1"]}]}') };
             yield { custom_id: customId("2"), result: msg('{"concepts":[', "max_tokens") };
-            yield { custom_id: customId("3"), result: { type: "errored" } };
+            yield { custom_id: customId("3"), result: { type: "errored", error: { type: "error", error: { type: "overloaded_error", message: "Overloaded" } } } };
           })(),
       },
     },
@@ -131,7 +131,7 @@ test("Claude batch 어댑터: custom_id, 결과 파싱, 오류·max_tokens 는 �
   assert.equal(created[0].requests[0].params.messages[0].content[0].cache_control, undefined); // 기본은 캐시 끔
   const p = await b.poll("msgbatch_1", items);
   assert.deepEqual([...p.results.keys()], ["1"]);
-  assert.deepEqual(Object.fromEntries(p.failed), { "2": "max_tokens", "3": "errored" });
+  assert.deepEqual(Object.fromEntries(p.failed), { "2": "max_tokens", "3": "errored:overloaded_error:Overloaded" });
 });
 
 test("Gemini batch 어댑터: inline 요청 metadata.key, 진행 중/완료 파싱", async () => {

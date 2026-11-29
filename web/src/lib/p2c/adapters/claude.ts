@@ -24,7 +24,7 @@ export function buildClaudeParams(i: ExtractInput, model: string, repairError?: 
   return {
     model,
     max_tokens: maxTokens(),
-    output_config: { effort: "low", format: { type: "json_schema", schema: outputSchema(i.candidates, false) } },
+    output_config: { effort: "low", format: { type: "json_schema", schema: outputSchema(null, false) } }, // 모든 요청이 같은 스키마(문법 캐시)
     system: [{ type: "text", text: EXTRACT_SYSTEM }],
     messages: [
       {

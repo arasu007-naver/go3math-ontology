@@ -64,7 +64,9 @@ export function createClaudeBatch(opts: { client?: ClaudeBatchClient; model?: st
         if (!it) continue;
         const m = r.result.message;
         if (r.result.type !== "succeeded" || !m) {
-          out.failed.set(it.key, r.result.type);
+          // errored 는 원인(예: overloaded_error, invalid_request_error)과 메시지를 함께 남긴다
+          const e = (r.result.error as { error?: { type?: string; message?: string } } | undefined)?.error;
+          out.failed.set(it.key, [r.result.type, e?.type, e?.message?.slice(0, 160)].filter(Boolean).join(":"));
           continue;
         }
         if (m.stop_reason === "refusal" || m.stop_reason === "max_tokens") {
