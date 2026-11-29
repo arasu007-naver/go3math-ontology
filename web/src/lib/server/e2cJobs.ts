@@ -6,7 +6,7 @@ import { preprocess } from "../e2c/preprocess.ts";
 import { LOCKED_STATUSES, type ModelName, type Stage } from "../e2c/types.ts";
 import { conceptStage, makeCaller, makePlanCaller, processProblem, recordCall, unitStage, type CallEvent, type CallSpec, type PipelineDeps, type RunCtx } from "./e2cPipeline.ts";
 
-// e2c 작업 러너: realtime(문제 단위, chunk 마다 cursor 저장) / batch(W1~W4 웨이브). DB·모델·원본 조회는 모두 주입한다.
+// e2c 작업 러너: realtime(문제 단위, chunk 마다 cursor 저장) / batch(W1·W3 웨이브). DB·모델·원본 조회는 모두 주입한다.
 export type JobKind = "pilot" | "run_all" | "run_ids" | "rerun_review";
 export type JobMode = "realtime" | "batch";
 export type JobStatus = "running" | "paused" | "done" | "failed" | "cancelled";
@@ -17,15 +17,12 @@ export type JobRow = {
   kind: JobKind;
   mode: JobMode;
   dryRun: boolean;
-  shadowGrok: boolean;
   status: JobStatus;
   ids: number[]; // 처리 순서
   total: number;
   processed: number;
   needsReview: number;
   failed: number;
-  grokUnitCalls: number;
-  grokConceptCalls: number;
   costUsd: number;
   estimatedCostUsd: number;
   cacheReusedCalls: number;
@@ -34,7 +31,6 @@ export type JobRow = {
   inputTokens: number;
   cursorProblemId: number | null;
   batchIds: Record<string, string>; // "W1:claude" → batch id
-  xaiBatchIds: string[];
   wave: string | null;
   error: string | null;
 };
@@ -76,9 +72,8 @@ export const toVM = (j: JobRow, budgetUsd: number): JobVM => {
 };
 
 const defaultMode = (kind: JobKind): JobMode => (kind === "run_all" ? "batch" : "realtime");
-const defaultShadow = (kind: JobKind) => kind === "pilot" && process.env.E2C_PILOT_SHADOW_GROK !== "false";
 
-export type StartInput = { kind: JobKind; mode?: JobMode; scope: JobScope; dryRun?: boolean; shadowGrok?: boolean; force?: boolean };
+export type StartInput = { kind: JobKind; mode?: JobMode; scope: JobScope; dryRun?: boolean; force?: boolean };
 
 export async function startJob(deps: JobDeps, input: StartInput, actor: string): Promise<{ job: JobRow } | { budgetWarning: true; estimatedCostUsd: number }> {
   const busy = await deps.jobs.findBusy();
@@ -91,9 +86,9 @@ export async function startJob(deps: JobDeps, input: StartInput, actor: string):
   if (deps.budgetUsd > 0 && estimatedCostUsd > deps.budgetUsd && !input.force) return { budgetWarning: true, estimatedCostUsd };
   const job = await deps.jobs.create(
     {
-      kind: input.kind, mode, dryRun: input.dryRun ?? true, shadowGrok: input.shadowGrok ?? defaultShadow(input.kind), status: "running", ids, total: ids.length, processed: 0,
-      needsReview: 0, failed: 0, grokUnitCalls: 0, grokConceptCalls: 0, costUsd: 0, estimatedCostUsd, cacheReusedCalls: 0, reusedByModel: {}, cachedInputTokens: 0, inputTokens: 0,
-      cursorProblemId: null, batchIds: {}, xaiBatchIds: [], wave: null, error: null,
+      kind: input.kind, mode, dryRun: input.dryRun ?? true, status: "running", ids, total: ids.length, processed: 0,
+      needsReview: 0, failed: 0, costUsd: 0, estimatedCostUsd, cacheReusedCalls: 0, reusedByModel: {}, cachedInputTokens: 0, inputTokens: 0,
+      cursorProblemId: null, batchIds: {}, wave: null, error: null,
     },
     input.scope,
     actor
@@ -102,9 +97,9 @@ export async function startJob(deps: JobDeps, input: StartInput, actor: string):
 }
 
 // ---------- 실행 ----------
-type Counters = Pick<JobRow, "processed" | "needsReview" | "failed" | "grokUnitCalls" | "grokConceptCalls" | "costUsd" | "cacheReusedCalls" | "reusedByModel" | "cachedInputTokens" | "inputTokens">;
+type Counters = Pick<JobRow, "processed" | "needsReview" | "failed" | "costUsd" | "cacheReusedCalls" | "reusedByModel" | "cachedInputTokens" | "inputTokens">;
 const counters = (j: JobRow): Counters => ({
-  processed: j.processed, needsReview: j.needsReview, failed: j.failed, grokUnitCalls: j.grokUnitCalls, grokConceptCalls: j.grokConceptCalls, costUsd: j.costUsd,
+  processed: j.processed, needsReview: j.needsReview, failed: j.failed, costUsd: j.costUsd,
   cacheReusedCalls: j.cacheReusedCalls, reusedByModel: { ...j.reusedByModel }, cachedInputTokens: j.cachedInputTokens, inputTokens: j.inputTokens,
 });
 
@@ -119,10 +114,6 @@ function countEvent(c: Counters, e: CallEvent, countReuse = true) {
   c.costUsd += e.costUsd;
   c.inputTokens += e.result.usage.inputTokens;
   c.cachedInputTokens += e.result.usage.cachedInputTokens;
-  if (e.model === "grok") {
-    if (e.stage === "grok_unit") c.grokUnitCalls++;
-    else if (e.stage === "grok_concept") c.grokConceptCalls++;
-  }
 }
 
 const flush = (deps: JobDeps, id: string, c: Counters, extra: Partial<JobRow> = {}) => deps.jobs.patch(id, { ...c, ...extra });
@@ -152,7 +143,7 @@ export async function runJob(deps: JobDeps, id: string): Promise<void> {
 }
 
 async function runChunk(deps: JobDeps, job: JobRow, ids: number[], c: Counters, countReuse: boolean) {
-  const ctx: RunCtx = { jobRunId: job.id, shadowGrok: job.shadowGrok, onCall: (e) => countEvent(c, e, countReuse) };
+  const ctx: RunCtx = { jobRunId: job.id, onCall: (e) => countEvent(c, e, countReuse) };
   const caller = makeCaller(deps.pipeline, ctx);
   const raws = await deps.loadProblems(ids);
   const rows = await Promise.all(raws.map((r) => processProblem(preprocess(r), deps.pipeline, ctx, caller)));
@@ -179,18 +170,16 @@ async function runRealtime(deps: JobDeps, job: JobRow, c: Counters) {
 
 const WAVES = [
   { name: "W1", stage: "unit" as Stage, label: "단원 추출" },
-  { name: "W2", stage: "grok_unit" as Stage, label: "Grok 단원" },
   { name: "W3", stage: "concept" as Stage, label: "개념 연동" },
-  { name: "W4", stage: "grok_concept" as Stage, label: "Grok 개념" },
 ];
 
-// W1 단원 추출 → W2 다수결 없는 문제만 Grok 단원 → W3 개념 연동 → W4 다수결 없는 문제만 Grok 개념. 웨이브 결과는 model_call 에 저장되고,
+// W1 단원 추출 → W3 개념 연동. 웨이브 결과는 model_call 에 저장되고,
 // 마지막에 결과 캐시만으로 problem_result 를 조립한다. 서버가 재시작돼도 batch_ids 로 제출한 batch 를 다시 받아 온다.
 async function runBatchWaves(deps: JobDeps, job: JobRow, c: Counters) {
-  const ctx: RunCtx = { jobRunId: job.id, shadowGrok: job.shadowGrok, onCall: (e) => countEvent(c, e) };
+  const ctx: RunCtx = { jobRunId: job.id, onCall: (e) => countEvent(c, e) };
   const realtime = makeCaller(deps.pipeline, ctx);
   const batchIds = { ...job.batchIds };
-  const startWave = Math.max(0, WAVES.findIndex((w) => w.name === job.wave));
+  const startWave = job.wave === "W4" ? WAVES.length : job.wave === "W2" || job.wave === "W3" ? 1 : 0;
   for (let w = startWave; w < WAVES.length; w++) {
     const wave = WAVES[w];
     if (!(await stillRunning(deps, job.id))) return;
@@ -206,11 +195,11 @@ async function runBatchWaves(deps: JobDeps, job: JobRow, c: Counters) {
           const prev = await deps.pipeline.store.getResult(p.id);
           if (p.skipped || (prev && LOCKED_STATUSES.includes(prev.status))) return;
           const u = await unitStage(p, deps.pipeline, ctx, plan, wave.stage === "unit" ? "propose" : "all");
-          if ((wave.stage === "concept" || wave.stage === "grok_concept") && u.finalUnitId) await conceptStage(p, u.finalUnitId, deps.pipeline, ctx, plan, wave.stage === "concept" ? "propose" : "all");
+          if (wave.stage === "concept" && u.finalUnitId) await conceptStage(p, u.finalUnitId, deps.pipeline, ctx, plan, "propose");
         })
       );
     }
-    const specs = pending.filter((s) => s.stage === wave.stage && (wave.stage === "unit" || wave.stage === "concept" ? s.role === "proposer" : true));
+    const specs = pending.filter((s) => s.stage === wave.stage && s.role === "proposer");
     const byModel = new Map<ModelName, CallSpec[]>();
     for (const s of specs) (byModel.get(s.adapter.name) ?? byModel.set(s.adapter.name, []).get(s.adapter.name)!).push(s);
     for (const [name, list] of byModel) {
@@ -224,7 +213,7 @@ async function runBatchWaves(deps: JobDeps, job: JobRow, c: Counters) {
           batchId: batchIds[key], sleep: deps.sleep, pollMs: deps.pollMs,
           onSubmitted: async (bid) => {
             batchIds[key] = bid;
-            await flush(deps, job.id, c, { batchIds: { ...batchIds }, ...(name === "grok" ? { xaiBatchIds: Object.entries(batchIds).filter(([k]) => k.endsWith(":grok")).map(([, v]) => v) } : {}) });
+            await flush(deps, job.id, c, { batchIds: { ...batchIds } });
           },
         });
         for (const [iid, result] of run.results) {

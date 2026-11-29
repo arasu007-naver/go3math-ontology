@@ -53,7 +53,6 @@ export const DEFAULT_CONFIG: E2cConfig = {
   pricing: {
     claude: { input: 2, output: 10, cachedInput: 0.1, cacheWrite: 2.5, batchDiscount: 0.5 }, // claude-sonnet-5-5, cacheWrite 는 5분 TTL
     gemini: geminiPricing(),
-    grok: { input: 2, output: 6, cachedInput: 0.5, cacheWrite: 0, batchDiscount: 0.8 }, // grok-4.7, Batch 20% 할인
     jev: { input: 0, output: 0, cachedInput: 0, cacheWrite: 0, batchDiscount: 1 },
   },
 };
@@ -63,6 +62,4 @@ export const mergeConfig = (rows: Record<string, unknown>): E2cConfig => ({ ...D
 export const PROMPT_VERSIONS = {
   unit: "e2c-unit-v2",
   concept: "e2c-concept-v2",
-  grok_unit: "e2c-grok-unit-v2",
-  grok_concept: "e2c-grok-concept-v2",
 } as const;

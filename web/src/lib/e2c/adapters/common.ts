@@ -6,7 +6,7 @@ const STEP = /^S\d+$/;
 // 출력 JSON 스키마. limits=false 이면 길이·개수 제한을 빼 구조화 출력이 받는 부분집합만 쓴다(코드가 따로 검증).
 export function outputSchema(req: ModelRequest, limits: boolean): Record<string, unknown> {
   const ids = req.options.map((o) => o.id);
-  const isUnit = req.stage === "unit" || req.stage === "grok_unit";
+  const isUnit = req.stage === "unit";
   const evidence = { type: "array", items: { type: "string" }, ...(limits ? { maxItems: 5 } : {}) };
   const reason = { type: "string", ...(limits ? { maxLength: isUnit ? 300 : 500 } : {}) };
   const props = isUnit
@@ -56,7 +56,7 @@ export function parseAnswer(text: string, req: ModelRequest): Parsed {
   const evidenceSteps = Array.isArray(o.evidence_steps) ? o.evidence_steps.filter((x): x is string => typeof x === "string" && STEP.test(x)) : [];
   const reason = typeof o.reason === "string" ? o.reason : undefined;
   const idList = (v: unknown): string[] | null => (Array.isArray(v) && v.every((x) => typeof x === "string") ? (v as string[]) : null);
-  if (req.stage === "unit" || req.stage === "grok_unit") {
+  if (req.stage === "unit") {
     const ids = idList(o.used_units);
     if (!ids || !ids.length) return { error: "schema" };
     if (ids.some((x) => !allowed.has(x)) || new Set(ids).size !== ids.length) return { error: "out_of_candidates" };

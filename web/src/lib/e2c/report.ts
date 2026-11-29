@@ -33,7 +33,7 @@ const count = <T,>(xs: T[], key: (x: T) => string | null | undefined) => {
 const table = (head: string[], rows: (string | number)[][]) =>
   [`| ${head.join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`, ...rows.map((r) => `| ${r.join(" | ")} |`)].join("\n");
 
-type Detail = { proposals?: { model: ModelName; picked?: string | null; primary?: string | null; ok: boolean }[]; shadow?: { picked?: string | null; primary?: string | null } | null };
+type Detail = { proposals?: { model: ModelName; picked?: string | null; primary?: string | null; ok: boolean }[] };
 
 export function pilotMetrics(rows: ResultRow[], labels: PilotLabel[]) {
   const byId = new Map(rows.map((r) => [r.problemId, r]));
@@ -55,11 +55,6 @@ export function pilotMetrics(rows: ResultRow[], labels: PilotLabel[]) {
     });
     return [m, v.length, v.filter(Boolean).length] as const;
   });
-  const shadow = L.flatMap((l) => {
-    const r = byId.get(l.problemId)!;
-    const s = (r.unitDetail as Detail | null)?.shadow;
-    return r.unitSource === "majority" && s?.picked ? [s.picked === r.finalUnitId] : [];
-  });
   const auto = L.filter((l) => byId.get(l.problemId)!.status === "auto");
   return {
     labeled: L.length,
@@ -68,12 +63,7 @@ export function pilotMetrics(rows: ResultRow[], labels: PilotLabel[]) {
     secondaryPrecision: [tp, proposed] as const,
     secondaryRecall: [tp, truth] as const,
     modelUnit,
-    shadowAgree: [shadow.filter(Boolean).length, shadow.length] as const,
     autoAccuracy: [auto.filter((l) => unitOk(byId.get(l.problemId)!, l) && byId.get(l.problemId)!.primaryConceptId === l.primaryConceptId).length, auto.length] as const,
-    grokUnitAccuracy: (() => {
-      const g = L.filter((l) => byId.get(l.problemId)!.unitSource === "grok");
-      return [g.filter((l) => unitOk(byId.get(l.problemId)!, l)).length, g.length] as const;
-    })(),
   };
 }
 
@@ -88,14 +78,14 @@ export function buildReport(d: ReportData): string {
   out.push("## 사유 코드", table(["코드", "건수"], count(d.rows.flatMap((r) => r.reasons.map((x) => ({ x }))), (r) => r.x)), "");
   out.push(
     "## 결정 경로",
-    table(["단계", "majority", "grok", "manual"], [
-      ["단원", ...(["majority", "grok", "manual"] as const).map((s) => d.rows.filter((r) => r.unitSource === s).length)],
-      ["개념", ...(["majority", "grok", "manual"] as const).map((s) => d.rows.filter((r) => r.conceptSource === s).length)],
+    table(["단계", "majority", "no_majority", "manual"], [
+      ["단원", d.rows.filter((r) => r.unitSource === "majority").length, d.rows.filter((r) => r.unitSource === null && r.finalUnitId != null).length, d.rows.filter((r) => r.unitSource === "manual").length],
+      ["개념", d.rows.filter((r) => r.conceptSource === "majority").length, d.rows.filter((r) => r.conceptSource === null && r.primaryConceptId != null).length, d.rows.filter((r) => r.conceptSource === "manual").length],
     ]),
     ""
   );
 
-  const models: ModelName[] = ["jev", "claude", "gemini", "grok"];
+  const models: ModelName[] = ["jev", "claude", "gemini"];
   const stat = models.map((m) => {
     const cs = d.calls.filter((c) => c.adapter === m);
     const ok = cs.filter((c) => c.ok).length;
@@ -107,14 +97,6 @@ export function buildReport(d: ReportData): string {
     return { m, calls: cs.length, ok, err: cs.length - ok, cost, saved, avgMs, reused, reuseSaved: reused * avgCost, batch: cs.filter((c) => c.batchDiscount).length, inTok: cs.reduce((n, c) => n + c.usage.inputTokens, 0), cachedTok: cs.reduce((n, c) => n + c.usage.cachedInputTokens, 0) };
   });
   out.push("## 모델별 호출", table(["모델", "호출", "성공", "오류", "평균 지연(ms)", "비용(USD)"], stat.map((s) => [s.m, s.calls, s.ok, s.err, s.avgMs, usd(s.cost)])), "");
-  const grokCalls = d.calls.filter((c) => c.adapter === "grok");
-  out.push(
-    "## Grok",
-    `- 단원 결정 호출: ${grokCalls.filter((c) => c.stage === "grok_unit" && c.role === "judge").length}`,
-    `- 개념 결정 호출: ${grokCalls.filter((c) => c.stage === "grok_concept" && c.role === "judge").length}`,
-    `- 그림자 호출: ${grokCalls.filter((c) => c.role === "shadow_judge").length}`,
-    ""
-  );
   const totalCost = stat.reduce((n, s) => n + s.cost, 0);
   const inTok = stat.reduce((n, s) => n + s.inTok, 0);
   const cachedTok = stat.reduce((n, s) => n + s.cachedTok, 0);
@@ -145,8 +127,6 @@ export function buildReport(d: ReportData): string {
       `- 주 개념 정확도: ${m.primaryAccuracy}/${m.labeled} (${pct(m.primaryAccuracy, m.labeled)})`,
       `- 보조 개념 정밀도: ${pct(...m.secondaryPrecision)} / 재현율: ${pct(...m.secondaryRecall)}`,
       `- 자동 확정(auto) 정확도: ${m.autoAccuracy[0]}/${m.autoAccuracy[1]} (${pct(...m.autoAccuracy)})`,
-      `- Grok 결정 단원 정확도: ${m.grokUnitAccuracy[0]}/${m.grokUnitAccuracy[1]} (${pct(...m.grokUnitAccuracy)})`,
-      `- 그림자 Grok 과 다수결 단원 일치율: ${m.shadowAgree[0]}/${m.shadowAgree[1]} (${pct(...m.shadowAgree)})`,
       "",
       table(["모델", "단원 표(성공)", "단원 정확", "정확도"], m.modelUnit.map(([n, t, h]) => [n, t, h, pct(h, t)])),
       ""

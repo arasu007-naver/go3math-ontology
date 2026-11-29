@@ -1,0 +1,263 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import MathView from "@/components/MathView";
+import { api } from "@/lib/api";
+import type { ConceptVM, ModelPicksVM, P2cRowVM, P2cSummary } from "@/lib/server/p2cQueries";
+
+// 기출문제 → 개념 검토(카드 #207 §14). 좌: 문제·S번호 해답, 우: Gemini·Claude 제안, 일치/JEV 결과, 수동 수정. J/K 이동, Enter 저장.
+const STATUSES = ["auto_confirmed", "needs_review", "reviewed", "human_review", "pending", "overridden", "applied", "skipped_no_text", "skipped_no_solution"];
+const REASONS = ["model_failed", "jev_failed", "jev_invalid", "jev_low_conf", "order_missing", "truncated", "order_tie", "candidate_fallback", "hint_conflict"];
+const SOURCES = ["agreement", "jev", "manual"];
+const SUBJECTS = ["COMMON", "CALCULUS", "STATISTICS", "GEOMETRY", "GA_TYPE", "NA_TYPE", "A_TYPE", "B_TYPE"];
+const PAGE_SIZE = 20;
+type Filters = { status: string; reason: string; source: string; subject: string; year: string };
+const EMPTY: Filters = { status: "", reason: "", source: "", subject: "", year: "" };
+
+const cmpKey = (a: number[] | null, b: number[] | null) => {
+  if (!a || !b) return a ? 1 : b ? -1 : 0;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) - (b[i] ?? 0);
+  return 0;
+};
+// 서버의 rankByCurriculum 과 같은 규칙으로 미리보기만 한다(저장 때 서버가 다시 계산)
+function previewRank(ids: string[], c: Record<string, ConceptVM>) {
+  const s = [...ids].sort((a, b) => cmpKey(c[b]?.orderKey ?? null, c[a]?.orderKey ?? null) || (a.length - b.length || (a < b ? -1 : 1)));
+  return { primary: s[0], secondary: s.slice(1) };
+}
+const keyLabel = (k: number[] | null) => (k ? `과목${k[3]}·단원${k[4]}·깊이${k[5]}` : "순서 없음");
+
+export default function Problem2ConceptsClient() {
+  const [items, setItems] = useState<P2cRowVM[]>([]);
+  const [total, setTotal] = useState(0);
+  const [sum, setSum] = useState<P2cSummary | null>(null);
+  const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState<Filters>(EMPTY);
+  const [focus, setFocus] = useState(0);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [all, setAll] = useState<ConceptVM[]>([]);
+
+  const load = useCallback(async () => {
+    const q = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
+    for (const [k, v] of Object.entries(filters)) if (v) q.set(k, v);
+    const res = await api(`/api/p2c/problems?${q}`);
+    const d = (await res.json().catch(() => null)) as { total: number; items: P2cRowVM[]; summary: P2cSummary; error?: string } | null;
+    if (!res.ok || !d) return setMsg(d?.error ?? `목록을 읽지 못했습니다 (HTTP ${res.status}).`);
+    setItems(d.items);
+    setTotal(d.total);
+    setSum(d.summary);
+    setFocus((f) => Math.min(f, Math.max(0, d.items.length - 1)));
+  }, [page, filters]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 필터·쪽이 바뀌면 목록을 다시 읽는다
+    void load();
+  }, [load]);
+  useEffect(() => {
+    api("/api/p2c/concepts").then((r) => (r.ok ? r.json() : [])).then(setAll).catch(() => {});
+  }, []);
+
+  // J/K 이동 (입력 중이 아닐 때)
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA") return;
+      if (e.key === "j" || e.key === "k") {
+        setFocus((f) => {
+          const n = Math.max(0, Math.min(items.length - 1, f + (e.key === "j" ? 1 : -1)));
+          document.querySelector(`[data-p2c-row="${n}"]`)?.scrollIntoView({ block: "nearest" });
+          return n;
+        });
+      }
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [items.length]);
+
+  const setF = (k: keyof Filters, v: string) => {
+    setFilters((f) => ({ ...f, [k]: v }));
+    setPage(1);
+  };
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  return (
+    <main className="flex-1 p-3 flex flex-col gap-2 text-sm text-gray-200" data-testid="p2c">
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            ["status", "상태", STATUSES],
+            ["reason", "사유", REASONS],
+            ["source", "결정 경로", SOURCES],
+            ["subject", "과목", SUBJECTS],
+          ] as const
+        ).map(([k, label, opts]) => (
+          <select key={k} aria-label={label} value={filters[k]} onChange={(e) => setF(k, e.target.value)} className="bg-white/5 border border-white/10 rounded px-1.5 py-1 text-xs">
+            <option value="">{label}: 전체</option>
+            {opts.map((o) => (
+              <option key={o} value={o}>{o}</option>
+            ))}
+          </select>
+        ))}
+        <input aria-label="연도" placeholder="연도" value={filters.year} onChange={(e) => setF("year", e.target.value.replace(/\D/g, ""))} className="w-16 bg-white/5 border border-white/10 rounded px-1.5 py-1 text-xs" />
+        <span className="text-xs text-gray-400">{total}문항</span>
+        {sum && (
+          <span className="ml-auto text-xs text-gray-400" data-testid="p2c-summary">
+            누적 비용 ${sum.costUsd.toFixed(4)} · JEV 호출 {sum.jevCalls} · {Object.entries(sum.statuses).map(([k, v]) => `${k} ${v}`).join(" · ")}
+          </span>
+        )}
+      </div>
+      {msg && <div className="text-xs text-red-300">{msg}</div>}
+      {!items.length && !msg && <div className="text-xs text-gray-500">결과가 없습니다. CLI 로 실행하세요: npm run p2c -- run --scope pilot --call-models --write</div>}
+      <div className="flex flex-col gap-2">
+        {items.map((row, i) => (
+          <Row key={row.id} idx={i} row={row} focused={i === focus} onFocus={() => setFocus(i)} all={all} onSaved={() => void load()} />
+        ))}
+      </div>
+      <div className="flex items-center gap-2 text-xs">
+        <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-2 py-0.5 border border-white/10 rounded disabled:opacity-30">이전</button>
+        <span>{page} / {pages}</span>
+        <button disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className="px-2 py-0.5 border border-white/10 rounded disabled:opacity-30">다음</button>
+        <span className="text-gray-500">J/K 이동 · Enter 수동 수정 저장</span>
+      </div>
+    </main>
+  );
+}
+
+function Row({ row, idx, focused, onFocus, all, onSaved }: { row: P2cRowVM; idx: number; focused: boolean; onFocus: () => void; all: ConceptVM[]; onSaved: () => void }) {
+  const r = row.result;
+  const [hl, setHl] = useState<Set<string>>(new Set());
+  const [pick, setPick] = useState<string[]>(() => (r.primaryConceptId ? [r.primaryConceptId, ...r.secondaryConceptIds] : []));
+  const [outside, setOutside] = useState(false);
+  const [search, setSearch] = useState("");
+  const [reason, setReason] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const concepts = useMemo(() => {
+    const m = { ...row.concepts };
+    for (const c of all) if (pick.includes(c.id) && !m[c.id]) m[c.id] = c;
+    return m;
+  }, [row.concepts, all, pick]);
+  const offered = useMemo(() => [...new Set([...(r.geminiConcepts ?? []), ...(r.claudeConcepts ?? []), ...row.candidateIds])], [r, row.candidateIds]);
+  const preview = pick.length ? previewRank(pick, concepts) : null;
+  const jevModel = r.jevChoice && r.jevOptionMap ? r.jevOptionMap[r.jevChoice as "A" | "B"] : null;
+  const toggle = (id: string) => setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < 3 ? [...p, id] : p));
+
+  const save = async () => {
+    setErr(null);
+    const res = await api("/api/p2c/override", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ problemId: row.id, conceptIds: pick, reason, allowOutside: outside }) });
+    if (!res.ok) return setErr(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `저장 실패 (HTTP ${res.status})`);
+    onSaved();
+  };
+  useEffect(() => {
+    if (!focused) return;
+    const h = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.key === "Enter" && t.tagName !== "TEXTAREA" && t.tagName !== "SELECT" && pick.length) void save();
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  });
+
+  const m = row.meta;
+  return (
+    <div data-p2c-row={idx} onClick={onFocus} className={`grid grid-cols-2 gap-3 rounded border p-2 ${focused ? "border-orange-500/60 bg-white/[0.03]" : "border-white/10"}`}>
+      <div className="flex flex-col gap-1.5 text-xs min-w-0">
+        <div className="flex gap-2 flex-wrap text-[11px] text-gray-400">
+          <span className="font-mono text-gray-300">#{row.id}</span>
+          <span>{[m.year && `${m.year}년`, m.month && `${m.month}월`, m.exam, m.subject, m.number != null && `${m.number}번`, m.points != null && `${m.points}점`].filter(Boolean).join(" · ")}</span>
+          {row.truncated && <span className="text-amber-300">잘림</span>}
+        </div>
+        <MathView text={row.problemText} className="text-gray-100 whitespace-pre-wrap" />
+        <div className="border-t border-white/10 pt-1 flex flex-col gap-0.5">
+          {row.steps.map((s, i) => {
+            const id = /^(S\d+):/.exec(s)?.[1] ?? "";
+            return (
+              <div key={i} className={`rounded px-1 ${hl.has(id) ? "bg-yellow-400/20" : ""}`}>
+                <MathView text={s} className="text-gray-300" inline />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className="flex flex-col gap-2 text-xs min-w-0">
+        <div className="flex flex-wrap gap-1.5 items-center">
+          <span className="px-1.5 py-0.5 rounded bg-white/10" data-testid="p2c-status">{r.status}</span>
+          {r.decisionSource && <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">{r.decisionSource}</span>}
+          {r.reviewReasons.map((x) => (
+            <span key={x} className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">{x}</span>
+          ))}
+        </div>
+        {(["gemini", "claude"] as const).map((name) => (
+          <Proposal key={name} name={name} picks={row[name]} primary={name === "gemini" ? r.geminiPrimary : r.claudePrimary} order={name === "gemini" ? r.geminiConcepts : r.claudeConcepts} concepts={concepts} onHover={setHl} chosen={jevModel === name} />
+        ))}
+        <div className="rounded border border-white/10 p-1.5">
+          {r.primaryAgree === true && <div className="text-emerald-300">주 개념 일치 → 보조 병합</div>}
+          {r.primaryAgree === false && (
+            <div className="text-gray-300">
+              불일치 → JEV {r.jevChoice ? `${r.jevChoice}(${jevModel}) 선택, confidence ${r.jevConfidence?.toFixed(2)}, 확률 ${JSON.stringify(r.jevProbabilities)}` : "판정 전/실패"}
+            </div>
+          )}
+          <div className="mt-1">
+            최종 주: <b className="text-orange-300">{r.primaryConceptId ? concepts[r.primaryConceptId]?.text ?? r.primaryConceptId : "-"}</b>
+            {r.secondaryConceptIds.length > 0 && <> · 보조: {r.secondaryConceptIds.map((x) => concepts[x]?.text ?? x).join(" / ")}</>}
+            {r.finalUnitId && <span className="text-gray-500"> · 단원 {r.finalUnitId}</span>}
+          </div>
+        </div>
+        <details className="rounded border border-white/10 p-1.5" open={focused && (r.status === "human_review" || r.status === "needs_review")}>
+          <summary className="cursor-pointer text-gray-400">수동 수정 (1~3개, 주/보조는 교육과정 순서로 자동)</summary>
+          <div className="flex flex-col gap-0.5 max-h-48 overflow-auto mt-1">
+            {offered.map((id) => (
+              <label key={id} className="flex gap-1.5 items-start">
+                <input type="checkbox" checked={pick.includes(id)} onChange={() => toggle(id)} />
+                <span className={pick.includes(id) ? "text-white" : "text-gray-400"}>{concepts[id]?.text ?? id}</span>
+              </label>
+            ))}
+          </div>
+          <label className="flex gap-1.5 mt-1 items-center">
+            <input type="checkbox" checked={outside} onChange={(e) => setOutside(e.target.checked)} /> 후보 밖 추가
+          </label>
+          {outside && (
+            <div className="flex flex-col gap-0.5">
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="개념 검색" className="bg-white/5 border border-white/10 rounded px-1.5 py-0.5" />
+              {search.length >= 1 &&
+                all.filter((c) => !offered.includes(c.id) && c.text.includes(search)).slice(0, 8).map((c) => (
+                  <label key={c.id} className="flex gap-1.5 items-start">
+                    <input type="checkbox" checked={pick.includes(c.id)} onChange={() => toggle(c.id)} />
+                    <span className="text-gray-400">{c.text}</span>
+                  </label>
+                ))}
+            </div>
+          )}
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="사유" className="mt-1 w-full bg-white/5 border border-white/10 rounded px-1.5 py-0.5" />
+          {preview && (
+            <div className="mt-1 text-gray-400">
+              → 주: {concepts[preview.primary]?.text ?? preview.primary}
+              {preview.secondary.length > 0 && <> / 보조: {preview.secondary.map((x) => concepts[x]?.text ?? x).join(", ")}</>}
+            </div>
+          )}
+          {err && <div className="text-red-300">{err}</div>}
+          <button disabled={!pick.length} onClick={() => void save()} className="mt-1 px-2 py-0.5 rounded bg-orange-500/80 text-white disabled:opacity-30">저장 (overridden)</button>
+        </details>
+      </div>
+    </div>
+  );
+}
+
+function Proposal({ name, picks, primary, order, concepts, onHover, chosen }: { name: string; picks: ModelPicksVM | null; primary: string | null; order: string[] | null; concepts: Record<string, ConceptVM>; onHover: (s: Set<string>) => void; chosen: boolean }) {
+  const byId = new Map((picks?.concepts ?? []).map((p) => [p.id, p]));
+  return (
+    <div className={`rounded border p-1.5 ${chosen ? "border-sky-400/60" : "border-white/10"}`}>
+      <div className="text-gray-400 mb-0.5">
+        {name} {picks?.modelVersion && <span className="text-gray-600">{picks.modelVersion}</span>} {picks?.error && <span className="text-red-300">실패: {picks.error}</span>} {chosen && <span className="text-sky-300">JEV 채택</span>}
+      </div>
+      {(order ?? []).map((id) => {
+        const p = byId.get(id);
+        return (
+          <div key={id} className="flex gap-1.5 items-start" onMouseEnter={() => onHover(new Set(p?.evidenceSteps ?? []))} onMouseLeave={() => onHover(new Set())}>
+            {id === primary ? <span className="px-1 rounded bg-orange-500/30 text-orange-200 shrink-0">주</span> : <span className="px-1 text-gray-600 shrink-0">보</span>}
+            <span className="flex-1">{concepts[id]?.text ?? id}</span>
+            <span className="text-gray-500 shrink-0">{keyLabel(concepts[id]?.orderKey ?? null)} · {p ? p.prob.toFixed(2) : "-"} · {(p?.evidenceSteps ?? []).join(",")}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

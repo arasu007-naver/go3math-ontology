@@ -11,8 +11,8 @@ import { buildReport, writeReport, pilotMetrics } from "./report.ts";
 const U1 = "L4-HALG-01", U3 = "L4-HCAL1-01";
 const ok: Script = (r) => (r.stage === "unit" ? { unit: [U1] } : { primary: `${U1}#1`, secondary: [`${U1}#2`] });
 async function setup() {
-  const deps = makeDeps({ jev: scripted("jev", ok), claude: scripted("claude", ok), gemini: scripted("gemini", ok), grok: scripted("grok", ok) });
-  const row = await processProblem(problemOf(1), deps, { jobRunId: null, shadowGrok: false });
+  const deps = makeDeps({ jev: scripted("jev", ok), claude: scripted("claude", ok), gemini: scripted("gemini", ok) });
+  const row = await processProblem(problemOf(1), deps, { jobRunId: null });
   const overrides: { before: ResultRow; after: ResultRow; reason: string }[] = [];
   const labels: unknown[] = [];
   const store: OverrideStore = {

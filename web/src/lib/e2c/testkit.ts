@@ -63,10 +63,10 @@ export function scripted(name: ModelName, script: Script): ModelAdapter & { call
       const confidence = s.confidence ?? 0.9;
       const ids = req.options.map((o) => o.id);
       const answer: Answer =
-        req.stage === "unit" || req.stage === "grok_unit"
+        req.stage === "unit"
           ? { kind: "unit", unitIds: s.unit ?? [ids[0]], confidence, evidenceSteps: ["S1"] }
           : { kind: "concept", primary: s.primary ?? ids[0], secondary: s.secondary ?? [], confidence, evidenceSteps: [] };
-      return { ok: true, answer, raw: { stub: true }, usage: { inputTokens: 1000, outputTokens: 50, cachedInputTokens: 0, cacheWriteTokens: 0, costUsd: name === "grok" ? 0.01 : null }, latencyMs: 1, model: `${name}-test` };
+      return { ok: true, answer, raw: { stub: true }, usage: { inputTokens: 1000, outputTokens: 50, cachedInputTokens: 0, cacheWriteTokens: 0, costUsd: null }, latencyMs: 1, model: `${name}-test` };
     },
   };
 }

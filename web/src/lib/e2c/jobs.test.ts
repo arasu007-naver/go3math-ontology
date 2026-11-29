@@ -7,7 +7,7 @@ import { createClaudeBatchAdapter, type ClaudeBatchClient } from "./adapters/bat
 
 const U1 = "L4-HALG-01";
 const ok: Script = (req) => (req.stage === "unit" ? { unit: [U1] } : { primary: `${U1}#1` });
-const adapters = () => ({ jev: scripted("jev", ok), claude: scripted("claude", ok), gemini: scripted("gemini", ok), grok: scripted("grok", ok) });
+const adapters = () => ({ jev: scripted("jev", ok), claude: scripted("claude", ok), gemini: scripted("gemini", ok) });
 const mkJobDeps = (jobs: MemJobStore, a = adapters(), over: Partial<JobDeps> = {}): JobDeps & { loaded: number[][]; pipeline: ReturnType<typeof makeDeps> } => {
   const loaded: number[][] = [];
   const pipeline = makeDeps(a);
@@ -71,17 +71,17 @@ test("예상 비용이 상한을 넘으면 force 없이는 job 을 만들지 않
   await assert.rejects(() => startJob(deps, { kind: "run_ids", scope: { ids: [1] } }, "t"), (e: { status: number }) => e.status === 409);
 });
 
-test("기본값: run_ids/pilot 은 realtime, dry_run=true, 그림자는 pilot 만", async () => {
+test("기본값: run_ids/pilot 은 realtime, dry_run=true", async () => {
   const jobs = new MemJobStore(ids);
   const deps = mkJobDeps(jobs);
-  const r = (await startJob(deps, { kind: "pilot", scope: { pilot: true } }, "t")) as { job: { mode: string; dryRun: boolean; shadowGrok: boolean; status: string } };
-  assert.deepEqual([r.job.mode, r.job.dryRun, r.job.shadowGrok], ["realtime", true, true]);
+  const r = (await startJob(deps, { kind: "pilot", scope: { pilot: true } }, "t")) as { job: { mode: string; dryRun: boolean; status: string } };
+  assert.deepEqual([r.job.mode, r.job.dryRun], ["realtime", true]);
   await controlJob(deps, "job1", "cancel");
-  const r2 = (await startJob(deps, { kind: "run_ids", scope: { ids } }, "t")) as { job: { shadowGrok: boolean } };
-  assert.equal(r2.job.shadowGrok, false);
+  const r2 = (await startJob(deps, { kind: "run_ids", scope: { ids } }, "t")) as { job: { mode: string; dryRun: boolean } };
+  assert.deepEqual([r2.job.mode, r2.job.dryRun], ["realtime", true]);
 });
 
-test("batch 모드: W1~W4 웨이브, Claude 는 batch API, 실패 건만 realtime, 같은 문항 재실행은 호출 0회", async () => {
+test("batch 모드: W1·W3 웨이브, Claude 는 batch API, 실패 건만 realtime, 같은 문항 재실행은 호출 0회", async () => {
   const a = adapters();
   const jobs = new MemJobStore(ids);
   const submitted: string[] = [];
@@ -120,12 +120,12 @@ test("batch 모드: W1~W4 웨이브, Claude 는 batch API, 실패 건만 realtim
   assert.ok(a.claude.calls.length < 6);
   assert.equal(deps.pipeline.store.results.size, 6);
   // 같은 문항 집합을 다시: 모델 호출 0회
-  const before = [a.jev, a.claude, a.gemini, a.grok].map((x) => x.calls.length);
+  const before = [a.jev, a.claude, a.gemini].map((x) => x.calls.length);
   const submittedBefore = submitted.length;
   deps.pipeline.store.results.clear();
   const again = (await startJob(deps, { kind: "run_all", scope: { ids } }, "t")) as { job: { id: string } };
   await runJob(deps, again.job.id);
-  assert.deepEqual([a.jev, a.claude, a.gemini, a.grok].map((x) => x.calls.length), before);
+  assert.deepEqual([a.jev, a.claude, a.gemini].map((x) => x.calls.length), before);
   assert.equal(submitted.length, submittedBefore);
   assert.equal((await jobs.get(again.job.id))!.processed, 6);
 });

@@ -38,7 +38,7 @@ export function createJevAdapter(opts: AdapterOpts & { unitMinProb?: number; sec
         if (!ids.has(a.choice) || !ranked.length) return fail(MODEL, "out_of_candidates", t0, raw);
         const top = ranked[0];
         const base = { ok: true, raw, usage: ZERO_USAGE, latencyMs: Date.now() - t0, model: MODEL, modelVersion: raw.model };
-        if (req.stage === "unit" || req.stage === "grok_unit") {
+        if (req.stage === "unit") {
           const unitIds = ranked.filter(([, p]) => p >= unitMin).map(([id]) => id);
           return { ...base, answer: { kind: "unit", unitIds: unitIds.length ? unitIds : [top[0]], probs: Object.fromEntries(ranked), confidence: top[1], evidenceSteps: [] } };
         }

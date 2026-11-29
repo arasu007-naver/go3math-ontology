@@ -9,8 +9,8 @@ import type { JobVM } from "@/lib/server/e2cJobs";
 import type { ProblemRowVM } from "@/lib/server/e2cQueries";
 
 const STATUSES = ["auto", "needs_review", "error", "skipped_no_text", "overridden", "confirmed"];
-const REASONS = ["unit_grok", "concept_grok", "two_models_only", "insufficient_models", "unit_tie", "unit_low_conf", "concept_low_conf", "unit_hint_conflict", "out_of_candidates", "truncated", "majority_2of3", "candidate_fallback"];
-const SOURCES = ["majority", "grok", "manual"];
+const REASONS = ["unit_no_majority", "concept_no_majority", "two_models_only", "insufficient_models", "unit_tie", "unit_low_conf", "concept_low_conf", "unit_hint_conflict", "out_of_candidates", "truncated", "majority_2of3", "candidate_fallback"];
+const SOURCES = ["majority", "manual"];
 const SUBJECTS = ["COMMON", "CALCULUS", "STATISTICS", "GEOMETRY", "GA_TYPE", "NA_TYPE", "A_TYPE", "B_TYPE"];
 const PAGE_SIZE = 20;
 
@@ -31,7 +31,6 @@ export default function Exam2ConceptsClient({ activeJob }: { activeJob: JobVM | 
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [focus, setFocus] = useState(0);
   const [dryRun, setDryRun] = useState(true);
-  const [shadow, setShadow] = useState(false);
   const [pilotMode, setPilotMode] = useState(false);
   const [highlight, setHighlight] = useState<{ id: number; steps: Set<string> } | null>(null);
   const rowRefs = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -84,7 +83,7 @@ export default function Exam2ConceptsClient({ activeJob }: { activeJob: JobVM | 
       const res = await api("/api/e2c/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind, mode, scope, dryRun, shadowGrok: shadow, force }),
+        body: JSON.stringify({ kind, mode, scope, dryRun, force }),
       });
       const d = await res.json();
       if (res.status === 202 && d.budgetWarning) {
@@ -178,9 +177,6 @@ export default function Exam2ConceptsClient({ activeJob }: { activeJob: JobVM | 
           </button>
           <label className="text-[11px] text-gray-300 flex items-center gap-1">
             <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} /> dry-run
-          </label>
-          <label className="text-[11px] text-gray-300 flex items-center gap-1">
-            <input type="checkbox" checked={shadow} onChange={(e) => setShadow(e.target.checked)} /> 그림자 Grok
           </label>
           <label className="text-[11px] text-gray-300 flex items-center gap-1">
             <input type="checkbox" checked={pilotMode} onChange={(e) => setPilotMode(e.target.checked)} /> 파일럿 라벨 모드

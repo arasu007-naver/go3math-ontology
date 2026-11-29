@@ -8,7 +8,6 @@ const Body = z.object({
   mode: z.enum(["realtime", "batch"]).optional(),
   scope: z.union([z.object({ ids: z.array(z.number().int().positive()).min(1) }), z.object({ all: z.literal(true) }), z.object({ pilot: z.literal(true) })]),
   dryRun: z.boolean().default(true),
-  shadowGrok: z.boolean().optional(),
   force: z.boolean().optional(),
 });
 

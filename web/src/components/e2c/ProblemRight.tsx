@@ -10,11 +10,11 @@ type Concept = { conceptId: string; text: string };
 type UnitProposal = { model: string; ok: boolean; error?: string; unitIds: string[]; probs?: Record<string, number>; confidence: number | null; evidenceSteps: string[]; picked?: string | null; rule?: string };
 type ConceptProposal = { model: string; ok: boolean; error?: string; primary: string | null; secondary: string[]; confidence: number | null; evidenceSteps: string[] };
 type Tally = { agreement?: string; status?: string; counts?: Record<string, number>; flags?: string[] };
-type Detail<P> = { options?: string[]; proposals?: P[]; tally?: Tally | null; grok?: Record<string, unknown> | null; shadow?: Record<string, unknown> | null };
+type Detail<P> = { options?: string[]; proposals?: P[]; tally?: Tally | null };
 
-const SOURCE: Record<string, string> = { majority: "다수결", grok: "Grok", manual: "수동" };
+const SOURCE: Record<string, string> = { majority: "다수결", manual: "수동" };
 const STATUS: Record<string, string> = { auto: "자동", needs_review: "검토 필요", error: "오류", skipped_no_text: "본문 없음", overridden: "수정됨", confirmed: "확인됨", applied: "반영됨" };
-const REVIEW = new Set(["unit_grok", "concept_grok", "two_models_only", "insufficient_models", "unit_tie", "unit_low_conf", "concept_low_conf", "unit_hint_conflict", "out_of_candidates", "truncated"]);
+const REVIEW = new Set(["unit_no_majority", "concept_no_majority", "two_models_only", "insufficient_models", "unit_tie", "unit_low_conf", "concept_low_conf", "unit_hint_conflict", "out_of_candidates", "truncated"]);
 const AGREE: Record<string, string> = { "3/3": "3/3 일치", "2/3": "2/3 다수결", "2/2": "2/2 일치(두 모델)", none: "불일치", "1": "1개 성공", "0": "모두 실패" };
 const MODELS = ["jev", "claude", "gemini"];
 const pct = (n: number | null | undefined) => (n == null ? "-" : n.toFixed(2));
@@ -96,8 +96,8 @@ export default function ProblemRight({
           <span className="font-semibold text-gray-200">단원</span>
           <span className="text-gray-100">{unitText(r.finalUnitId)}</span>
           {r.unitSource && (
-            <Badge tone={r.unitSource === "majority" ? "emerald" : r.unitSource === "grok" ? "amber" : "sky"} testid="e2c-unit-source">
-              {SOURCE[r.unitSource]}
+            <Badge tone={r.unitSource === "majority" ? "emerald" : "sky"} testid="e2c-unit-source">
+              {SOURCE[r.unitSource] ?? r.unitSource}
               {r.unitRule ? ` · ${r.unitRule}` : ""}
             </Badge>
           )}
@@ -133,11 +133,6 @@ export default function ProblemRight({
             </tbody>
           </table>
         )}
-        {unitD?.grok && (
-          <div className="mt-1 text-[11px] text-amber-200" data-testid="e2c-unit-grok">
-            Grok: {(unitD.grok.picked as string) ?? (unitD.grok.error as string) ?? "-"} (확신도 {pct(unitD.grok.confidence as number | null)})
-          </div>
-        )}
       </section>
 
       <section className="rounded border border-white/10 p-2" data-testid="e2c-concept">
@@ -145,8 +140,8 @@ export default function ProblemRight({
           <span className="font-semibold text-gray-200">개념</span>
           <span className="text-gray-100">주: {conceptText(r.primaryConceptId)}</span>
           {r.conceptSource && (
-            <Badge tone={r.conceptSource === "majority" ? "emerald" : r.conceptSource === "grok" ? "amber" : "sky"} testid="e2c-concept-source">
-              {SOURCE[r.conceptSource]}
+            <Badge tone={r.conceptSource === "majority" ? "emerald" : "sky"} testid="e2c-concept-source">
+              {SOURCE[r.conceptSource] ?? r.conceptSource}
             </Badge>
           )}
           {conceptD?.tally?.agreement && <Badge>{AGREE[conceptD.tally.agreement] ?? conceptD.tally.agreement}</Badge>}
@@ -182,11 +177,6 @@ export default function ProblemRight({
               })}
             </tbody>
           </table>
-        )}
-        {conceptD?.grok && (
-          <div className="mt-1 text-[11px] text-amber-200">
-            Grok: 주 {(conceptD.grok.primary as string) ?? (conceptD.grok.error as string) ?? "-"} / 보조 {((conceptD.grok.secondary as string[]) ?? []).join(", ") || "-"}
-          </div>
         )}
       </section>
 

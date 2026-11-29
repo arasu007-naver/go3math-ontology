@@ -5,37 +5,36 @@ import { makeCaller, processProblem, type CallEvent } from "../server/e2cPipelin
 import type { ModelName } from "./types.ts";
 
 const U1 = "L4-HALG-01", U2 = "L4-HALG-02", U3 = "L4-HCAL1-01";
-const unitScript = (u: string): Script => (req) => (req.stage === "unit" ? { unit: [u] } : { primary: `${u}#1`, secondary: [`${u}#2`] });
+const unitScript = (u: string, confidence = 0.9): Script => (req) =>
+  req.stage === "unit" ? { unit: [u], confidence } : { primary: req.options[0].id, secondary: req.options.slice(1, 2).map((o) => o.id), confidence };
 const mk = (s: Partial<Record<ModelName, Script>>) => ({
   jev: scripted("jev", s.jev ?? unitScript(U1)),
   claude: scripted("claude", s.claude ?? unitScript(U1)),
   gemini: scripted("gemini", s.gemini ?? unitScript(U1)),
-  grok: scripted("grok", s.grok ?? ((req) => ({ unit: [U2], primary: req.options[0].id, secondary: [] }))),
 });
-const ctx = { jobRunId: null, shadowGrok: false };
-const grokCalls = (a: ReturnType<typeof mk>) => a.grok.calls.length;
+const ctx = { jobRunId: null };
 
-test("단원 표가 2표 이상 일치하고 그림자가 꺼져 있으면 Grok 호출 0회", async () => {
+test("단원 표가 2표 이상 일치하면 majority 채택, auto", async () => {
   const a = mk({ gemini: unitScript(U2) });
   const deps = makeDeps(a);
   const row = await processProblem(problemOf(1), deps, ctx);
-  assert.equal(grokCalls(a), 0);
   assert.equal(row.finalUnitId, U1);
   assert.equal(row.unitSource, "majority");
   assert.ok(row.reasons.includes("majority_2of3"));
   assert.equal(row.status, "auto");
+  assert.equal(row.error, null);
 });
 
-test("세 표가 모두 다르면 Grok 단원 호출 1회, grok 결정, unit_grok 사유", async () => {
-  const a = mk({ jev: unitScript(U1), claude: unitScript(U2), gemini: unitScript(U3), grok: (req) => (req.stage === "grok_unit" ? { unit: [U2] } : { primary: req.options[0].id }) });
-  const row = await processProblem(problemOf(2), makeDeps(a), ctx);
-  const unitGrok = a.grok.calls.filter((c) => c.stage === "grok_unit");
-  assert.equal(unitGrok.length, 1);
-  assert.deepEqual(unitGrok[0].options.map((o) => o.id), [U1, U2, U3].sort()); // 성공 모델 관련 단원의 합집합
-  assert.equal(row.unitSource, "grok");
+test("세 표가 모두 다르면 Grok 호출 없이 최고 확신도(동률 시 선후 뒤 단원) 선택, unit_no_majority, needs_review (grok_failed 없음)", async () => {
+  const a = mk({ jev: unitScript(U1, 0.7), claude: unitScript(U2, 0.95), gemini: unitScript(U3, 0.8) });
+  const deps = makeDeps(a);
+  const row = await processProblem(problemOf(2), deps, ctx);
+  assert.equal(row.unitSource, null);
   assert.equal(row.finalUnitId, U2);
-  assert.ok(row.reasons.includes("unit_grok"));
+  assert.ok(row.reasons.includes("unit_no_majority"));
   assert.equal(row.status, "needs_review");
+  assert.equal(row.error, null);
+  assert.ok(deps.store.calls.every((c) => c.adapter !== ("grok" as never)));
 });
 
 test("JEV 미설정 + 나머지 두 모델 일치 → two_models_only, needs_review", async () => {
@@ -43,15 +42,25 @@ test("JEV 미설정 + 나머지 두 모델 일치 → two_models_only, needs_rev
   const row = await processProblem(problemOf(3), makeDeps(a), ctx);
   assert.ok(row.reasons.includes("two_models_only"));
   assert.equal(row.status, "needs_review");
-  assert.equal(grokCalls(a), 0);
+  assert.equal(row.error, null);
 });
 
-test("제안 모델 3개 모두 실패 → error, Grok 호출 0회", async () => {
+test("JEV 미설정 + 나머지 두 모델 불일치 → grok_failed 없이 needs_review", async () => {
+  const a = mk({ jev: () => ({ error: "not_configured" }), claude: unitScript(U1, 0.8), gemini: unitScript(U3, 0.8) });
+  const row = await processProblem(problemOf(30), makeDeps(a), ctx);
+  assert.equal(row.finalUnitId, U3); // 동률 시 선후상 뒤 단원
+  assert.ok(row.reasons.includes("unit_no_majority"));
+  assert.ok(row.reasons.includes("two_models_only"));
+  assert.equal(row.status, "needs_review");
+  assert.equal(row.error, null);
+});
+
+test("제안 모델 3개 모두 실패 → error (all_models_failed)", async () => {
   const f: Script = () => ({ error: "HTTP 500" });
   const a = mk({ jev: f, claude: f, gemini: f });
   const row = await processProblem(problemOf(4), makeDeps(a), ctx);
   assert.equal(row.status, "error");
-  assert.equal(grokCalls(a), 0);
+  assert.equal(row.error, "all_models_failed");
 });
 
 test("최종 결과: 단원 1개, 주 개념 1개, 보조 ≤3, 모두 채택 단원 소속", async () => {
@@ -67,40 +76,31 @@ test("skipped_no_text 문항은 모델 호출 0회", async () => {
   const a = mk({});
   const row = await processProblem(problemOf(6, { statement: "짧다", note: "짧다" }), makeDeps(a), ctx);
   assert.equal(row.status, "skipped_no_text");
-  assert.equal([a.jev, a.claude, a.gemini, a.grok].reduce((n, x) => n + x.calls.length, 0), 0);
+  assert.equal([a.jev, a.claude, a.gemini].reduce((n, x) => n + x.calls.length, 0), 0);
 });
 
-test("그림자 Grok: 다수결 사례에도 shadow_judge 로 저장만 하고 결정은 그대로", async () => {
-  const a = mk({});
-  const deps = makeDeps(a);
-  const row = await processProblem(problemOf(7), deps, { jobRunId: null, shadowGrok: true });
-  assert.equal(row.unitSource, "majority");
-  assert.ok(deps.store.calls.some((c) => c.role === "shadow_judge" && c.stage === "grok_unit"));
-  assert.ok(!row.reasons.includes("unit_grok"));
-});
-
-test("개념 단계: 주 개념 불일치 → Grok 개념 결정, concept_grok", async () => {
+test("개념 단계: 주 개념 불일치 → Grok 호출 없이 최고 확신도 선택 + 2모델 이상 보조 개념, concept_no_majority, needs_review", async () => {
   const a = mk({
-    jev: (r) => (r.stage === "unit" ? { unit: [U1] } : { primary: `${U1}#1` }),
-    claude: (r) => (r.stage === "unit" ? { unit: [U1] } : { primary: `${U1}#2`, secondary: [`${U1}#1`] }),
-    gemini: (r) => (r.stage === "unit" ? { unit: [U1] } : { primary: `${U1}#3` }),
-    grok: () => ({ primary: `${U1}#2`, secondary: [`${U1}#1`], unit: [U1] }),
+    jev: (r) => (r.stage === "unit" ? { unit: [U1] } : { primary: `${U1}#1`, secondary: [`${U1}#4`], confidence: 0.7 }),
+    claude: (r) => (r.stage === "unit" ? { unit: [U1] } : { primary: `${U1}#2`, secondary: [`${U1}#1`], confidence: 0.95 }),
+    gemini: (r) => (r.stage === "unit" ? { unit: [U1] } : { primary: `${U1}#3`, secondary: [`${U1}#1`], confidence: 0.8 }),
   });
   const row = await processProblem(problemOf(8), makeDeps(a), ctx);
-  assert.equal(row.conceptSource, "grok");
+  assert.equal(row.conceptSource, null);
   assert.equal(row.primaryConceptId, `${U1}#2`);
-  assert.ok(row.reasons.includes("concept_grok"));
-  const g = a.grok.calls.find((c) => c.stage === "grok_concept")!;
-  assert.deepEqual(g.options.map((o) => o.id), [`${U1}#1`, `${U1}#2`, `${U1}#3`]);
+  assert.deepEqual(row.secondaryConceptIds, [`${U1}#1`]);
+  assert.ok(row.reasons.includes("concept_no_majority"));
+  assert.equal(row.status, "needs_review");
+  assert.equal(row.error, null);
 });
 
 test("캐시 재사용: 같은 문항을 두 번 돌리면 두 번째는 모델·임베딩 호출 0회, 프롬프트 버전이 바뀌면 그 단계만 다시", async () => {
   const a = mk({ gemini: unitScript(U2) });
   const deps = makeDeps(a);
   const events: CallEvent[] = [];
-  const c = { jobRunId: null, shadowGrok: false, onCall: (e: CallEvent) => events.push(e) };
+  const c = { jobRunId: null, onCall: (e: CallEvent) => events.push(e) };
   await processProblem(problemOf(9), deps, c);
-  const total = () => [a.jev, a.claude, a.gemini, a.grok].reduce((n, x) => n + x.calls.length, 0);
+  const total = () => [a.jev, a.claude, a.gemini].reduce((n, x) => n + x.calls.length, 0);
   const first = total();
   const embedN = deps.embedCalls.n;
   deps.store.results.clear();

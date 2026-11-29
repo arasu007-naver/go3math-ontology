@@ -22,6 +22,7 @@
 - **GraphPage**: `web/src/app/graph/page.tsx`
 - **Legacy2OntologyPage**: `web/src/app/legacy2ontology/page.tsx`
 - **Exam2ConceptsPage**: `web/src/app/exam2concepts/page.tsx`
+- **Problem2ConceptsPage**: `web/src/app/problem2concepts/page.tsx`
 - **LoginPage**: `web/src/app/login/page.tsx`
 - **MdViewerPage**: `web/src/app/md-viewer/page.tsx`
 - **NetworkPage**: `web/src/app/network/page.tsx`
@@ -56,6 +57,7 @@
 - **ErrorMessageModal**: `web/src/components/e2c/ErrorMessageModal.tsx`
 - **ProblemLeft**: `web/src/components/e2c/ProblemLeft.tsx`
 - **ProblemRight**: `web/src/components/e2c/ProblemRight.tsx`
+- **Problem2ConceptsClient**: `web/src/components/p2c/Problem2ConceptsClient.tsx`
 
 ## 시각화
 
@@ -78,6 +80,10 @@
 - **e2cSchemaNames**: `web/src/lib/e2c/schema-names.ts`
 - **db-setup-e2c**: `web/scripts/db-setup-e2c.mjs`
 - **e2c .env.example**: `web/.env.example`
+- **p2c-schema.sql**: `web/db/p2c-schema.sql`
+- **p2c-schema.md**: `docs/p2c-schema.md`
+- **p2cSchemaNames**: `web/src/lib/p2c/schema-names.ts`
+- **db-setup-p2c**: `web/scripts/db-setup-p2c.mjs`
 - **curriculum-seed.json**: `web/db/curriculum-seed.json`
 - **level-high.json**: `web/db/level-high.json`
 - **level-middle.json**: `web/db/level-middle.json`
@@ -130,10 +136,23 @@
 - **e2cJevAdapter**: `web/src/lib/e2c/adapters/jev.ts`
 - **e2cClaudeAdapter**: `web/src/lib/e2c/adapters/claude.ts`
 - **e2cGeminiAdapter**: `web/src/lib/e2c/adapters/gemini.ts`
-- **e2cGrokAdapter**: `web/src/lib/e2c/adapters/grok.ts`
 - **e2cBatchClaude**: `web/src/lib/e2c/adapters/batch/claude.ts`
 - **e2cBatchGemini**: `web/src/lib/e2c/adapters/batch/gemini.ts`
-- **e2cBatchGrok**: `web/src/lib/e2c/adapters/batch/grok.ts`
+- **p2cQueries**: `web/src/lib/server/p2cQueries.ts`
+- **p2cApiRoutes**: `web/src/app/api/p2c`
+- **p2cClaudeExtractor**: `web/src/lib/p2c/adapters/claude.ts`
+- **p2cGeminiExtractor**: `web/src/lib/p2c/adapters/gemini.ts`
+- **p2cJevAdapter**: `web/src/lib/p2c/adapters/jev.ts`
+- **p2cParse**: `web/src/lib/p2c/adapters/parse.ts`
+- **p2cBatchExtractors**: `web/src/lib/p2c/adapters/batch.ts`
+- **p2cBatchRun**: `web/src/lib/p2c/batchRun.ts`
+- **p2cDb**: `web/src/lib/p2c/server/db.ts`
+- **p2cKg**: `web/src/lib/p2c/server/kg.ts`
+- **p2cLegacy**: `web/src/lib/p2c/server/legacy.ts`
+- **p2cStore**: `web/src/lib/p2c/server/store.ts`
+- **p2cServerReport**: `web/src/lib/p2c/server/report.ts`
+- **p2cMain**: `web/src/lib/p2c/server/main.ts`
+- **p2c CLI**: `web/scripts/p2c.ts`
 - **agentPrompt**: `web/src/lib/server/agentPrompt.ts`
 - **agentQuery**: `web/src/lib/server/agentQuery.ts`
 - **agentTemplates**: `web/src/lib/server/agentTemplates.ts`
@@ -170,6 +189,20 @@
 - **e2cPilot**: `web/src/lib/e2c/pilot.ts`
 - **e2cReport**: `web/src/lib/e2c/report.ts`
 - **e2cTestkit**: `web/src/lib/e2c/testkit.ts`
+- **p2cTypes**: `web/src/lib/p2c/types.ts`
+- **p2cOrder**: `web/src/lib/p2c/order.ts`
+- **p2cDecide**: `web/src/lib/p2c/decide.ts`
+- **p2cPrompt**: `web/src/lib/p2c/prompt.ts`
+- **p2cInput**: `web/src/lib/p2c/input.ts`
+- **p2cCandidates**: `web/src/lib/p2c/candidates.ts`
+- **p2cCost**: `web/src/lib/p2c/cost.ts`
+- **p2cMask**: `web/src/lib/p2c/mask.ts`
+- **p2cRunner**: `web/src/lib/p2c/runner.ts`
+- **p2cMemoryStore**: `web/src/lib/p2c/memoryStore.ts`
+- **p2cOverride**: `web/src/lib/p2c/override.ts`
+- **p2cReport**: `web/src/lib/p2c/report.ts`
+- **p2cCli**: `web/src/lib/p2c/cli.ts`
+- **p2cTestkit**: `web/src/lib/p2c/testkit.ts`
 
 ## 문서
 
@@ -179,6 +212,7 @@
 - **Level 1 명세**: `spec-level-1.md`
 - **Go3 Math Ontology**: `go3math-ontology-26-10-05.md`
 - **exam_problems2concepts**: `specs/exam_problems2concepts.md`
+- **problem2concepts — 기출문제 → 개념 연동 구현 스펙 (v1.0)**: `docs/specs/207.md`
 - **실행 가이드: NotebookLM 단원 콘텐츠 자동화**: `specs/execution-spec.md`
 - **Knowledge Graph DB 시각화 페이지 스펙**: `specs/knowledge-graph-visualization.md`
 - **math-concepts-to-kg-mapping-spec**: `specs/math-concepts-to-kg-mapping-spec.md`

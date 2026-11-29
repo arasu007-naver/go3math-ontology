@@ -1,12 +1,12 @@
 // e2c 공용 타입
-export type ModelName = "jev" | "claude" | "gemini" | "grok";
+export type ModelName = "jev" | "claude" | "gemini";
 export const PROPOSERS: ModelName[] = ["jev", "claude", "gemini"];
-export type Stage = "unit" | "concept" | "grok_unit" | "grok_concept";
-export type Role = "proposer" | "judge" | "shadow_judge";
-export type DecisionSource = "majority" | "grok" | "manual";
+export type Stage = "unit" | "concept";
+export type Role = "proposer";
+export type DecisionSource = "majority" | "manual";
 
 export type ReasonCode =
-  | "unit_grok" | "concept_grok" | "two_models_only" | "insufficient_models" | "unit_tie" | "unit_low_conf"
+  | "unit_no_majority" | "concept_no_majority" | "two_models_only" | "insufficient_models" | "unit_tie" | "unit_low_conf"
   | "concept_low_conf" | "unit_hint_conflict" | "out_of_candidates" | "truncated"
   | "majority_2of3" | "candidate_fallback";
 

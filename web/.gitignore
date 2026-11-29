@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# p2c 실행 산출물(문제 본문 포함)
+/reports/

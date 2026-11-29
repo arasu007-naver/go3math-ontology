@@ -3,7 +3,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createClaudeBatchAdapter, customId, type ClaudeBatchClient } from "./claude.ts";
 import { createGeminiBatchAdapter } from "./gemini.ts";
-import { createGrokBatchAdapter } from "./grok.ts";
 import { runBatch } from "./common.ts";
 import { buildPrompt } from "../../promptBuild.ts";
 import { preprocess } from "../../preprocess.ts";
@@ -63,29 +62,9 @@ test("Gemini Batch: metadata.key 로 id 제출, 결과 매핑, 실패만 retry",
   }
 });
 
-test("xAI Batch: batch_request_id 제출, 결과(cost ticks) 매핑, 실패만 retry", async () => {
-  const items = [mk(1), mk(2)];
-  const sent: any[] = [];
-  const fetchFn = (async (url: string, init: RequestInit) => {
-    const u = String(url);
-    if (init.method === "POST" && u.endsWith("/batches")) return new Response(JSON.stringify({ batch_id: "x1" }));
-    if (init.method === "POST") { sent.push(JSON.parse(String(init.body))); return new Response("{}"); }
-    if (u.includes("/results")) return new Response(JSON.stringify({ results: [
-      { batch_request_id: items[0].id, response: { chat_get_completion: { choices: [{ message: { content: ans("U1") } }], usage: { prompt_tokens: 10, completion_tokens: 3, cost_in_usd_ticks: 5e9 } } } },
-      { batch_request_id: items[1].id, error_message: "boom" },
-    ], pagination_token: null }));
-    return new Response(JSON.stringify({ state: { num_pending: 0 } }));
-  }) as typeof fetch;
-  const run = await runBatch(createGrokBatchAdapter({ apiKey: "k", model: "gk", fetchFn }), items, { sleep: noSleep });
-  assert.deepEqual(sent[0].batch_requests.map((r: any) => r.batch_request_id), items.map((i) => i.id));
-  assert.equal(items[0].id, "1:unit:m:e2c-unit-v2");
-  assert.ok(Math.abs(run.results.get(items[0].id)!.usage.costUsd! - 0.5) < 1e-9);
-  assert.deepEqual(run.retry.map((i) => i.id), [items[1].id]);
-});
-
 test("runBatch: 이미 제출된 batchId 로 재개하면 제출하지 않는다", async () => {
   let submits = 0;
-  const adapter = { name: "grok" as const, model: "m", async submit() { submits++; return "z"; }, async collect() { return { done: true, outcomes: [] }; } };
+  const adapter = { name: "gemini" as const, model: "m", async submit() { submits++; return "z"; }, async collect() { return { done: true, outcomes: [] }; } };
   const run = await runBatch(adapter, [mk(1)], { batchId: "old", sleep: noSleep });
   assert.equal(submits, 0);
   assert.equal(run.batchId, "old");

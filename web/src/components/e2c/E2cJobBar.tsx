@@ -8,7 +8,7 @@ const KIND: Record<string, string> = { pilot: "파일럿", run_all: "전체 실�
 const STATUS: Record<string, string> = { running: "실행 중", paused: "일시정지", done: "완료", failed: "실패", cancelled: "취소됨" };
 const usd = (n: number) => `$${n.toFixed(n < 1 ? 4 : 2)}`;
 
-// e2c 작업 진행 바: 진행률, 누적·예상 비용, Grok 호출 수, 캐시 적중, 일시정지·재개·취소, 리포트
+// e2c 작업 진행 바: 진행률, 누적·예상 비용, 캐시 적중, 일시정지·재개·취소, 리포트
 export default function E2cJobBar({
   job,
   busy,
@@ -47,9 +47,6 @@ export default function E2cJobBar({
           <span className="text-gray-300" data-testid="e2c-cost">
             누적 {usd(job.costUsd)} / 예상 {usd(job.estimatedCostUsd)}
             {job.budgetUsd ? ` / 상한 ${usd(job.budgetUsd)}` : ""}
-          </span>
-          <span className="text-gray-300">
-            Grok 호출 단원 {job.grokUnitCalls} · 개념 {job.grokConceptCalls}
           </span>
           <span className="text-emerald-300" data-testid="e2c-cache">
             캐시 재사용 {job.cacheReusedCalls}건 · 캐시 입력 {cachePct}%

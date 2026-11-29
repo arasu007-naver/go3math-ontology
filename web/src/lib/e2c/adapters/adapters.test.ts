@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { createJevAdapter } from "./jev.ts";
 import { createClaudeAdapter, type ClaudeClient, type ClaudeMessage } from "./claude.ts";
 import { createGeminiAdapter, buildGeminiBody } from "./gemini.ts";
-import { createGrokAdapter } from "./grok.ts";
 import type { ModelRequest } from "./types.ts";
 import { buildPrompt } from "../promptBuild.ts";
 import { preprocess } from "../preprocess.ts";
@@ -102,30 +101,6 @@ test("Gemini: 429 후 성공, 스키마 위반 시 1회만 다시 요청, 범위
   assert.equal(bad.error, "out_of_candidates");
   assert.equal(c2.length, 2); // 1회 다시 요청 후 포기
   assert.equal((await createGeminiAdapter({ sleep: noSleep }).call(req())).error, process.env.GEMINI_API_KEY ? bad.error : "not_configured");
-});
-
-const grokBody = (content: unknown, usage = {}) =>
-  json({ model: "grok-x", choices: [{ message: { content: JSON.stringify(content) } }], usage: { prompt_tokens: 200, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 128 }, cost_in_usd_ticks: 123456789, ...usage } });
-test("xAI: 정상, cost_in_usd_ticks × 1e-10, 캐시 토큰, 중복 id 는 1회 다시 요청", async () => {
-  const calls = stubFetch([
-    () => grokBody({ primary: "U1", secondary: ["U1"], confidence: 0.5, evidence_steps: [], reason: "" }),
-    () => grokBody({ primary: "U1", secondary: ["U2"], confidence: 0.7, evidence_steps: ["S2"], reason: "" }),
-  ]);
-  const r = await createGrokAdapter({ apiKey: "k", model: "grok-4.7", sleep: noSleep }).call(req("grok_concept"));
-  assert.equal(r.ok, true);
-  assert.equal(calls.length, 2);
-  assert.ok(Math.abs((r.usage.costUsd ?? 0) - 2 * 123456789 * 1e-10) < 1e-12); // 두 호출 합산
-  assert.equal(r.usage.cachedInputTokens, 256);
-  assert.equal(calls[0].body.response_format.type, "json_schema");
-  assert.equal(calls[0].body.reasoning_effort, "low");
-  assert.equal(calls[0].url, "https://api.x.ai/v1/chat/completions");
-  assert.deepEqual(r.answer?.kind === "concept" && r.answer.secondary, ["U2"]);
-});
-test("xAI: 키 미설정 not_configured, 5xx 후 성공", async () => {
-  delete process.env.XAI_API_KEY;
-  assert.equal((await createGrokAdapter({ sleep: noSleep }).call(req("grok_unit"))).error, "not_configured");
-  stubFetch([() => new Response("", { status: 503 }), () => grokBody({ used_units: ["U1"], confidence: 0.4, evidence_steps: [], reason: "" })]);
-  assert.equal((await createGrokAdapter({ apiKey: "k", sleep: noSleep }).call(req("grok_unit"))).ok, true);
 });
 
 function fakeClaude(msgs: ClaudeMessage[]) {

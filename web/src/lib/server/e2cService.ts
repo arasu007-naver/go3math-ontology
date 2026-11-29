@@ -1,9 +1,7 @@
 import { createClaudeBatchAdapter, type ClaudeBatchClient } from "@/lib/e2c/adapters/batch/claude";
 import { createGeminiBatchAdapter } from "@/lib/e2c/adapters/batch/gemini";
-import { createGrokBatchAdapter } from "@/lib/e2c/adapters/batch/grok";
 import { createClaudeAdapter } from "@/lib/e2c/adapters/claude";
 import { createGeminiAdapter } from "@/lib/e2c/adapters/gemini";
-import { createGrokAdapter } from "@/lib/e2c/adapters/grok";
 import { createJevAdapter } from "@/lib/e2c/adapters/jev";
 import { conceptOptionText, unitOptionText } from "@/lib/e2c/candidates";
 import { DEFAULT_CONFIG, mergeConfig, type E2cConfig } from "@/lib/e2c/config";
@@ -148,10 +146,12 @@ export const pgStore: PipelineStore = {
   },
 };
 
+const asDecisionSource = (v: unknown): ResultRow["unitSource"] => (v === "majority" || v === "manual" ? v : null);
+
 export const rowToResult = (x: Record<string, unknown>): ResultRow => ({
   problemId: Number(x.problem_id), inputHash: String(x.input_hash ?? ""), status: x.status as ResultRow["status"], finalUnitId: (x.final_unit_id as string) ?? null,
-  unitSource: (x.unit_decision_source as ResultRow["unitSource"]) ?? null, unitRule: (x.unit_rule as string) ?? null, primaryConceptId: (x.primary_concept_id as string) ?? null,
-  secondaryConceptIds: (x.secondary_concept_ids as string[]) ?? [], conceptSource: (x.concept_decision_source as ResultRow["conceptSource"]) ?? null,
+  unitSource: asDecisionSource(x.unit_decision_source), unitRule: (x.unit_rule as string) ?? null, primaryConceptId: (x.primary_concept_id as string) ?? null,
+  secondaryConceptIds: (x.secondary_concept_ids as string[]) ?? [], conceptSource: asDecisionSource(x.concept_decision_source),
   reasons: (x.reasons as ResultRow["reasons"]) ?? [], truncated: !!x.truncated, candidateFallback: !!x.candidate_fallback, unitDetail: x.unit_detail ?? null,
   conceptDetail: x.concept_detail ?? null, error: (x.error as string) ?? null, rerunConcept: !!x.rerun_concept, jobRunId: (x.last_job_run_id as string) ?? null,
 });
@@ -181,27 +181,27 @@ export async function pipelineDeps(): Promise<PipelineDeps> {
     kg: pgKg,
     config,
     embed: cachedEmbed(pgEmbedStore, embedTexts, EMBED_MODEL),
-    adapters: { jev: createJevAdapter(jevOpts), claude: createClaudeAdapter(), gemini: createGeminiAdapter(), grok: createGrokAdapter() },
-    concurrency: { jev: conc("JEV"), claude: conc("CLAUDE"), gemini: conc("GEMINI"), grok: conc("GROK") },
+    adapters: { jev: createJevAdapter(jevOpts), claude: createClaudeAdapter(), gemini: createGeminiAdapter() },
+    concurrency: { jev: conc("JEV"), claude: conc("CLAUDE"), gemini: conc("GEMINI") },
   };
 }
 
 // ---------- job 저장소 ----------
 const toJob = (x: Record<string, unknown>): JobRow => ({
-  id: String(x.id), kind: x.kind as JobKind, mode: x.mode as JobRow["mode"], dryRun: !!x.dry_run, shadowGrok: !!x.shadow_grok, status: x.status as JobRow["status"],
+  id: String(x.id), kind: x.kind as JobKind, mode: x.mode as JobRow["mode"], dryRun: !!x.dry_run, status: x.status as JobRow["status"],
   ids: (x.ids as number[]) ?? [], total: Number(x.total), processed: Number(x.processed), needsReview: Number(x.needs_review), failed: Number(x.failed),
-  grokUnitCalls: Number(x.grok_unit_calls), grokConceptCalls: Number(x.grok_concept_calls), costUsd: Number(x.cost_usd), estimatedCostUsd: Number(x.estimated_cost_usd),
+  costUsd: Number(x.cost_usd), estimatedCostUsd: Number(x.estimated_cost_usd),
   cacheReusedCalls: Number(x.cache_reused_calls), reusedByModel: (x.reused_by_model as Record<string, number>) ?? {}, cachedInputTokens: Number(x.cached_input_tokens),
   inputTokens: Number(x.input_tokens), cursorProblemId: x.cursor_problem_id == null ? null : Number(x.cursor_problem_id), batchIds: (x.batch_ids as Record<string, string>) ?? {},
-  xaiBatchIds: (x.xai_batch_ids as string[]) ?? [], wave: (x.wave as string) ?? null, error: (x.error as string) ?? null,
+  wave: (x.wave as string) ?? null, error: (x.error as string) ?? null,
 });
 
 const COLS: Record<string, string> = {
-  status: "status", processed: "processed", needsReview: "needs_review", failed: "failed", grokUnitCalls: "grok_unit_calls", grokConceptCalls: "grok_concept_calls", costUsd: "cost_usd",
+  status: "status", processed: "processed", needsReview: "needs_review", failed: "failed", costUsd: "cost_usd",
   cacheReusedCalls: "cache_reused_calls", reusedByModel: "reused_by_model", cachedInputTokens: "cached_input_tokens", inputTokens: "input_tokens", cursorProblemId: "cursor_problem_id",
-  batchIds: "batch_ids", xaiBatchIds: "xai_batch_ids", wave: "wave", error: "error",
+  batchIds: "batch_ids", wave: "wave", error: "error",
 };
-const JSON_COLS = new Set(["reusedByModel", "batchIds", "xaiBatchIds"]);
+const JSON_COLS = new Set(["reusedByModel", "batchIds"]);
 
 export const pgJobs: JobStore = {
   async get(id) {
@@ -223,8 +223,8 @@ export const pgJobs: JobStore = {
   async create(row, scope, actor) {
     const r = await pool.query(
       `INSERT INTO e2c.job_run (kind, mode, dry_run, shadow_grok, scope, ids, status, total, estimated_cost_usd, created_by, started_at)
-       VALUES ($1,$2,$3,$4,$5,$6,'running',$7,$8,$9, now()) RETURNING *`,
-      [row.kind, row.mode, row.dryRun, row.shadowGrok, JSON.stringify(scope), JSON.stringify(row.ids), row.total, row.estimatedCostUsd, actor]
+       VALUES ($1,$2,$3,false,$4,$5,'running',$6,$7,$8, now()) RETURNING *`,
+      [row.kind, row.mode, row.dryRun, JSON.stringify(scope), JSON.stringify(row.ids), row.total, row.estimatedCostUsd, actor]
     );
     return toJob(r.rows[0]);
   },
@@ -268,7 +268,7 @@ async function reapOrphans() {
 }
 
 function batchAdapters(): JobDeps["batchAdapters"] {
-  const out: JobDeps["batchAdapters"] = { grok: createGrokBatchAdapter() };
+  const out: JobDeps["batchAdapters"] = {};
   if (process.env.GEMINI_API_KEY) out.gemini = createGeminiBatchAdapter();
   if (process.env.ANTHROPIC_API_KEY) out.claude = createClaudeBatchAdapter(new Anthropic({ maxRetries: 3 }) as unknown as ClaudeBatchClient);
   return out;

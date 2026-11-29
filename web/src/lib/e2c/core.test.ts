@@ -51,16 +51,18 @@ test("tallyUnits: 3/3, 2/3, 모두 다름", () => {
   assert.equal(b.status === "decided" && b.unitId, "U1");
   assert.deepEqual(b.flags, ["majority_2of3"]);
   const c = tallyUnits([v("jev", "U1"), v("claude", "U2"), v("gemini", "U3")]);
-  assert.equal(c.status, "needs_grok");
+  assert.equal(c.status, "no_majority");
   assert.equal(c.agreement, "none");
 });
 test("tallyUnits: 성공 2개 일치/불일치, 1개, 0개", () => {
   const a = tallyUnits([v("jev", null, false), v("claude", "U1"), v("gemini", "U1")]);
   assert.equal(a.status, "decided");
   assert.deepEqual(a.flags, ["two_models_only"]);
-  assert.equal(tallyUnits([v("jev", null, false), v("claude", "U1"), v("gemini", "U2")]).status, "needs_grok");
+  const dis = tallyUnits([v("jev", null, false), v("claude", "U1"), v("gemini", "U2")]);
+  assert.equal(dis.status, "no_majority");
+  assert.deepEqual(dis.flags, ["two_models_only"]);
   const one = tallyUnits([v("jev", null, false), v("claude", "U1"), v("gemini", null, false)]);
-  assert.equal(one.status, "needs_grok");
+  assert.equal(one.status, "no_majority");
   assert.deepEqual(one.flags, ["insufficient_models"]);
   assert.equal(tallyUnits([v("jev", null, false), v("claude", null, false), v("gemini", null, false)]).status, "error");
 });
@@ -91,9 +93,9 @@ test("tallyConcepts: 성공 2개면 두 모델 공통만, 불일치/1개/0개", 
   assert.deepEqual(t.secondary, ["C2"]);
   assert.deepEqual(t.flags, ["two_models_only"]);
   const n = tallyConcepts([cp("jev", "A", ["B"]), cp("claude", "C", ["B"]), cp("gemini", "D")]);
-  assert.equal(n.status, "needs_grok");
-  assert.deepEqual(n.status === "needs_grok" && n.union, ["A", "B", "C", "D"]);
-  assert.equal(tallyConcepts([cp("claude", "P")]).status, "needs_grok");
+  assert.equal(n.status, "no_majority");
+  assert.deepEqual(n.status === "no_majority" && n.union, ["A", "B", "C", "D"]);
+  assert.equal(tallyConcepts([cp("claude", "P")]).status, "no_majority");
   assert.equal(tallyConcepts([]).status, "error");
 });
 
@@ -108,8 +110,8 @@ test("사유 코드: auto 판정과 각 코드", () => {
   assert.equal(info.status, "auto");
   assert.deepEqual(info.reasons.sort(), ["candidate_fallback", "majority_2of3"]);
   const cases: [Partial<ReviewInput>, string][] = [
-    [{ unitSource: "grok" }, "unit_grok"],
-    [{ conceptSource: "grok" }, "concept_grok"],
+    [{ unitSource: null }, "unit_no_majority"],
+    [{ conceptSource: null }, "concept_no_majority"],
     [{ unitFlags: ["two_models_only"] }, "two_models_only"],
     [{ conceptFlags: ["insufficient_models"] }, "insufficient_models"],
     [{ unitTie: true }, "unit_tie"],

@@ -13,9 +13,9 @@ import {
   type ConceptOption, type ConceptProposal, type DecisionSource, type ModelName, type ProblemInput, type ReasonCode, type ResultStatus, type Role, type Stage,
   type UnitOption, type UnitProposal, type Usage,
 } from "../e2c/types.ts";
-import { tallyConcepts, tallyUnits, type ConceptTally, type UnitTally } from "../e2c/vote.ts";
+import { pickSecondary, tallyConcepts, tallyUnits, type ConceptTally, type UnitTally } from "../e2c/vote.ts";
 
-// e2c 파이프라인: 전처리 → 단원(3모델 표 → 다수결/Grok) → 개념(3모델 → 다수결/Grok) → 사유 코드. DB·모델은 모두 주입한다.
+// e2c 파이프라인: 전처리 → 단원(3모델 표 → 다수결/보조선택) → 개념(3모델 → 다수결/보조선택) → 사유 코드. DB·모델은 모두 주입한다.
 
 export interface KgSource {
   units(): Promise<UnitOption[]>;
@@ -63,7 +63,7 @@ export type PipelineDeps = {
   concurrency?: Partial<Record<ModelName, number>>;
 };
 export type CallEvent = { problemId: number; stage: Stage; role: Role; model: ModelName; result: ModelResult; reused: boolean; costUsd: number };
-export type RunCtx = { jobRunId: string | null; shadowGrok: boolean; onCall?: (e: CallEvent) => void };
+export type RunCtx = { jobRunId: string | null; onCall?: (e: CallEvent) => void };
 
 export type CallSpec = { problem: ProblemInput; stage: Stage; role: Role; adapter: ModelAdapter; req: ModelRequest; context?: string };
 export type Caller = (s: CallSpec) => Promise<{ result: ModelResult; reused: boolean }>;
@@ -120,8 +120,6 @@ export type UnitStageState = {
   fallback: boolean;
   proposals: UnitProposal[];
   tally: UnitTally | null;
-  grok: { ok: boolean; error?: string; unitIds: string[]; picked: string | null; rule?: string; confidence: number | null; evidenceSteps: string[]; scope: string[] } | null;
-  shadow: unknown;
   finalUnitId: string | null;
   source: DecisionSource | null;
   rule: string | null;
@@ -141,11 +139,8 @@ function req(stage: Stage, role: Role, problem: ProblemInput, options: { id: str
   return { ...buildPrompt(stage, problem, textOf(options), extra), stage, role, promptVersion: promptVersionFor(stage), maxSecondary };
 }
 
-const unitSummary = (ps: UnitProposal[]) =>
-  `[모델별 의견]\n${ps.map((p) => `- ${p.model}: ${p.ok ? `${p.unitIds.join(", ")} (확신도 ${p.confidence ?? "-"})` : `실패(${p.error})`}`).join("\n")}`;
-
-export async function unitStage(problem: ProblemInput, deps: PipelineDeps, ctx: RunCtx, caller: Caller, phase: "propose" | "all" = "all"): Promise<UnitStageState> {
-  const st: UnitStageState = { options: [], fallback: false, proposals: [], tally: null, grok: null, shadow: null, finalUnitId: null, source: null, rule: null, tie: false, confidence: null, outOfCandidates: false, error: null };
+export async function unitStage(problem: ProblemInput, deps: PipelineDeps, _ctx: RunCtx, caller: Caller, phase: "propose" | "all" = "all"): Promise<UnitStageState> {
+  const st: UnitStageState = { options: [], fallback: false, proposals: [], tally: null, finalUnitId: null, source: null, rule: null, tie: false, confidence: null, outOfCandidates: false, error: null };
   const [all, graph] = await Promise.all([deps.kg.units(), deps.kg.graph()]);
   const cand = await pickUnitCandidates(problem, all, deps.config, deps.embed);
   st.options = cand.candidates;
@@ -169,24 +164,9 @@ export async function unitStage(problem: ProblemInput, deps: PipelineDeps, ctx: 
 
   const tally = tallyUnits(st.proposals.map((p) => ({ model: p.model, ok: p.ok, unitId: p.picked ?? null })));
   st.tally = tally;
-  const okProps = st.proposals.filter((p) => p.ok);
-  const union = [...new Set(okProps.flatMap((p) => p.unitIds))];
-  const grokScope = (okProps.length <= 1 ? opts : opts.filter((o) => union.includes(o.id)));
+  const okProps = st.proposals.filter((p) => p.ok && p.picked);
 
-  const callGrok = async (role: Role) => {
-    const adapter = deps.adapters.grok;
-    const extra = unitSummary(st.proposals);
-    const { result } = await caller({ problem, stage: "grok_unit", role, adapter, req: req("grok_unit", role, problem, grokScope, deps.config.max_secondary, extra), context: extra });
-    if (!result.ok || result.answer?.kind !== "unit")
-      return { ok: false, error: result.error ?? "no_answer", unitIds: [], picked: null, confidence: null, evidenceSteps: [], scope: grokScope.map((o) => o.id) };
-    const pick = pickFinalUnit(result.answer.unitIds, graph, reach);
-    return {
-      ok: !pick.error, error: pick.error, unitIds: result.answer.unitIds, picked: pick.unitId, rule: pick.rule, confidence: result.answer.confidence,
-      evidenceSteps: result.answer.evidenceSteps, scope: grokScope.map((o) => o.id),
-    };
-  };
-
-  if (tally.status === "error") return { ...st, error: "all_models_failed" };
+  if (tally.status === "error" || !okProps.length) return { ...st, error: "all_models_failed" };
   if (tally.status === "decided") {
     st.finalUnitId = tally.unitId;
     st.source = "majority";
@@ -194,18 +174,22 @@ export async function unitStage(problem: ProblemInput, deps: PipelineDeps, ctx: 
     st.rule = sup.some((p) => p.rule === "curriculum_order") ? "curriculum_order" : "precedence";
     st.tie = sup.some((p) => p.rule === "curriculum_order");
     st.confidence = avg(sup.map((p) => p.confidence));
-    if (ctx.shadowGrok && grokScope.length) st.shadow = await callGrok("shadow_judge"); // 저장만 하고 결정에는 쓰지 않는다
     return st;
   }
-  // Grok 이 정한다
-  const g = await callGrok("judge");
-  st.grok = g;
-  if (!g.ok && g.error === "out_of_candidates") return { ...st, outOfCandidates: true };
-  if (!g.ok || !g.picked) return { ...st, error: `grok_failed:${g.error ?? "no_pick"}` };
-  st.finalUnitId = g.picked;
-  st.source = "grok";
-  st.rule = g.rule ?? null;
-  st.confidence = g.confidence;
+  // 다수결 없음: Grok 호출 없이 성공한 제안 모델 중 최고 확신도(동률 시 선후상 뒤 단원) 표를 선택하고 검토 필요로 표시한다
+  const chosen = [...okProps].sort((a, b) => {
+    const diff = (b.confidence ?? -1) - (a.confidence ?? -1);
+    if (diff !== 0) return diff;
+    const pick = pickFinalUnit([a.picked!, b.picked!], graph, reach);
+    if (pick.unitId === b.picked && pick.unitId !== a.picked) return 1;
+    if (pick.unitId === a.picked && pick.unitId !== b.picked) return -1;
+    return PROPOSERS.indexOf(a.model) - PROPOSERS.indexOf(b.model);
+  })[0];
+  st.finalUnitId = chosen.picked!;
+  st.source = null;
+  st.rule = chosen.rule ?? null;
+  st.tie = chosen.rule === "curriculum_order";
+  st.confidence = chosen.confidence;
   return st;
 }
 
@@ -214,8 +198,6 @@ export type ConceptStageState = {
   options: ConceptOption[];
   proposals: ConceptProposal[];
   tally: ConceptTally | null;
-  grok: { ok: boolean; error?: string; primary: string | null; secondary: string[]; confidence: number | null; evidenceSteps: string[]; scope: string[] } | null;
-  shadow: unknown;
   primary: string | null;
   secondary: string[];
   source: DecisionSource | null;
@@ -224,11 +206,8 @@ export type ConceptStageState = {
   error: string | null;
 };
 
-const conceptSummary = (ps: ConceptProposal[]) =>
-  `[모델별 의견]\n${ps.map((p) => `- ${p.model}: ${p.ok ? `주 ${p.primary}${p.secondary.length ? `, 보조 ${p.secondary.join(", ")}` : ""} (확신도 ${p.confidence ?? "-"})` : `실패(${p.error})`}`).join("\n")}`;
-
-export async function conceptStage(problem: ProblemInput, unitId: string, deps: PipelineDeps, ctx: RunCtx, caller: Caller, phase: "propose" | "all" = "all"): Promise<ConceptStageState> {
-  const st: ConceptStageState = { options: [], proposals: [], tally: null, grok: null, shadow: null, primary: null, secondary: [], source: null, confidence: null, outOfCandidates: false, error: null };
+export async function conceptStage(problem: ProblemInput, unitId: string, deps: PipelineDeps, _ctx: RunCtx, caller: Caller, phase: "propose" | "all" = "all"): Promise<ConceptStageState> {
+  const st: ConceptStageState = { options: [], proposals: [], tally: null, primary: null, secondary: [], source: null, confidence: null, outOfCandidates: false, error: null };
   const all = await deps.kg.conceptsOfUnit(unitId);
   st.options = await pickConceptOptions(problem, all, deps.config.max_concept_options, deps.embed);
   if (!st.options.length) return { ...st, error: "no_concepts_in_unit" };
@@ -244,42 +223,24 @@ export async function conceptStage(problem: ProblemInput, unitId: string, deps: 
   if (phase === "propose") return st;
   const tally = tallyConcepts(st.proposals, deps.config.max_secondary);
   st.tally = tally;
-  const okProps = st.proposals.filter((p) => p.ok);
-  const scope = okProps.length <= 1 ? opts : opts.filter((o) => (tally.status === "needs_grok" ? tally.union : []).includes(o.id));
+  const okProps = st.proposals.filter((p) => p.ok && p.primary);
 
-  const callGrok = async (role: Role) => {
-    const extra = conceptSummary(st.proposals);
-    const { result } = await caller({ problem, stage: "grok_concept", role, adapter: deps.adapters.grok, req: req("grok_concept", role, problem, scope, deps.config.max_secondary, extra), context: extra });
-    if (!result.ok || result.answer?.kind !== "concept") return { ok: false, error: result.error ?? "no_answer", primary: null, secondary: [], confidence: null, evidenceSteps: [], scope: scope.map((o) => o.id) };
-    const a = result.answer;
-    return { ok: true, primary: a.primary, secondary: a.secondary, confidence: a.confidence, evidenceSteps: a.evidenceSteps, scope: scope.map((o) => o.id) };
-  };
-
-  if (tally.status === "error") return { ...st, error: "all_models_failed" };
+  if (tally.status === "error" || !okProps.length) return { ...st, error: "all_models_failed" };
   if (tally.status === "decided") {
     st.primary = tally.primary;
     st.secondary = tally.secondary;
     st.source = "majority";
     st.confidence = avg(okProps.filter((p) => p.primary === tally.primary).map((p) => p.confidence));
-    if (ctx.shadowGrok) {
-      const unionIds = new Set(okProps.flatMap((p) => [p.primary!, ...p.secondary]));
-      const sc = opts.filter((o) => unionIds.has(o.id));
-      if (sc.length) {
-        const extra = conceptSummary(st.proposals);
-        const { result } = await caller({ problem, stage: "grok_concept", role: "shadow_judge", adapter: deps.adapters.grok, req: req("grok_concept", "shadow_judge", problem, sc, deps.config.max_secondary, extra), context: extra });
-        st.shadow = result.ok ? result.answer : { error: result.error };
-      }
-    }
     return st;
   }
-  const g = await callGrok("judge");
-  st.grok = g;
-  if (!g.ok && g.error === "out_of_candidates") return { ...st, outOfCandidates: true };
-  if (!g.ok || !g.primary) return { ...st, error: `grok_failed:${g.error ?? "no_pick"}` };
-  st.primary = g.primary;
-  st.secondary = g.secondary;
-  st.source = "grok";
-  st.confidence = g.confidence;
+  // 다수결 없음: Grok 호출 없이 최고 확신도 제안을 임시 선택하고 검토 필요로 표시한다
+  const chosen = [...okProps].sort(
+    (a, b) => (b.confidence ?? -1) - (a.confidence ?? -1) || (a.primary! < b.primary! ? -1 : a.primary! > b.primary! ? 1 : 0) || PROPOSERS.indexOf(a.model) - PROPOSERS.indexOf(b.model)
+  )[0];
+  st.primary = chosen.primary;
+  st.secondary = okProps.length >= 2 ? pickSecondary(okProps, chosen.primary!, deps.config.max_secondary) : chosen.secondary.slice(0, deps.config.max_secondary);
+  st.source = null;
+  st.confidence = chosen.confidence;
   return st;
 }
 
@@ -303,14 +264,14 @@ export async function processProblem(problem: ProblemInput, deps: PipelineDeps, 
     try {
       const u = await unitStage(problem, deps, ctx, caller);
       row.candidateFallback = u.fallback;
-      row.unitDetail = { options: u.options.map((o) => o.unitId), proposals: u.proposals, tally: u.tally, grok: u.grok, shadow: u.shadow };
+      row.unitDetail = { options: u.options.map((o) => o.unitId), proposals: u.proposals, tally: u.tally };
       row.unitSource = u.source;
       row.unitRule = u.rule;
       row.finalUnitId = u.finalUnitId;
       let c: ConceptStageState | null = null;
       if (u.finalUnitId) {
         c = await conceptStage(problem, u.finalUnitId, deps, ctx, caller);
-        row.conceptDetail = { options: c.options.map((o) => o.conceptId), proposals: c.proposals, tally: c.tally, grok: c.grok, shadow: c.shadow };
+        row.conceptDetail = { options: c.options.map((o) => o.conceptId), proposals: c.proposals, tally: c.tally };
         row.primaryConceptId = c.primary;
         row.secondaryConceptIds = c.secondary;
         row.conceptSource = c.source;
@@ -330,8 +291,8 @@ export async function processProblem(problem: ProblemInput, deps: PipelineDeps, 
       } else {
         const { reasons, status } = computeReasons(
           {
-            unitSource: u.source === "grok" ? "grok" : u.source ? "majority" : null,
-            conceptSource: c?.source === "grok" ? "grok" : c?.source ? "majority" : null,
+            unitSource: u.source ? "majority" : null,
+            conceptSource: c?.source ? "majority" : null,
             unitFlags: u.tally?.flags ?? [],
             conceptFlags: c?.tally?.flags ?? [],
             unitTie: u.tie,

@@ -10,7 +10,7 @@ export const geminiBase = "https://generativelanguage.googleapis.com/v1beta";
 
 export function geminiThinkingLevel(req: Pick<ModelRequest, "stage" | "points">): "low" | "medium" | string {
   if (process.env.GEMINI_THINKING_LEVEL) return process.env.GEMINI_THINKING_LEVEL;
-  if (req.stage !== "concept" && req.stage !== "grok_concept") return "low";
+  if (req.stage !== "concept") return "low";
   return req.points != null && req.points > 0 && req.points < 4 ? "low" : "medium";
 }
 
