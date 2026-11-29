@@ -44,7 +44,7 @@ export function problemBlock(p: ProblemInput, extra?: string): string {
   return `[문항] ${meta}\n[문제]\n${p.problemText}\n[해답]\n${steps}${extra ? `\n\n${extra}` : ""}`;
 }
 
-export type BuiltPrompt = { system: string; optionsBlock: string; problemBlock: string; instruction: string; options: PromptOption[] };
+export type BuiltPrompt = { system: string; optionsBlock: string; problemBlock: string; instruction: string; options: PromptOption[]; points: number | null };
 
 export function buildPrompt(stage: Stage, problem: ProblemInput, options: PromptOption[], extra?: string): BuiltPrompt {
   return {
@@ -53,5 +53,6 @@ export function buildPrompt(stage: Stage, problem: ProblemInput, options: Prompt
     problemBlock: problemBlock(problem, extra),
     instruction: INSTRUCTION[stage],
     options: sortOptions(options),
+    points: problem.meta.points,
   };
 }

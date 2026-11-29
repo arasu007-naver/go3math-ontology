@@ -4,9 +4,15 @@ import type { Usage } from "../types.ts";
 import { callWithRepair, fail, outputSchema, parseAnswer, toGeminiSchema } from "./common.ts";
 import type { AdapterOpts, ModelAdapter, ModelRequest, ModelResult } from "./types.ts";
 
-// Gemini: generateContent, temperature 0, JSON + responseSchema. 접두 순서(system → options → 문제)를 지켜 implicit 캐시를 탄다.
+// Gemini: generateContent, temperature 0, 단계·배점별 thinkingLevel(단원·2~3점 개념 low / 4점·미상 개념 medium), JSON + responseSchema.
 export const geminiModel = () => process.env.GEMINI_MODEL || "gemini-4-argon";
 export const geminiBase = "https://generativelanguage.googleapis.com/v1beta";
+
+export function geminiThinkingLevel(req: Pick<ModelRequest, "stage" | "points">): "low" | "medium" | string {
+  if (process.env.GEMINI_THINKING_LEVEL) return process.env.GEMINI_THINKING_LEVEL;
+  if (req.stage !== "concept" && req.stage !== "grok_concept") return "low";
+  return req.points != null && req.points > 0 && req.points < 4 ? "low" : "medium";
+}
 
 export type GeminiResponse = {
   candidates?: { content?: { parts?: { text?: string }[] } }[];
@@ -14,12 +20,19 @@ export type GeminiResponse = {
   usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; cachedContentTokenCount?: number };
 };
 
-export function buildGeminiBody(req: ModelRequest): Record<string, unknown> {
+export function buildGeminiBody(req: ModelRequest, model = geminiModel()): Record<string, unknown> {
   const parts = [...(req.optionsBlock ? [{ text: req.optionsBlock }] : []), { text: req.problemBlock }];
+  const level = geminiThinkingLevel(req);
+  const thinkingConfig = model.startsWith("gemini-2.5") ? { thinkingBudget: level === "medium" ? 768 : 256 } : { thinkingLevel: level };
   return {
     systemInstruction: { parts: [{ text: req.system }] },
     contents: [{ role: "user", parts }],
-    generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: toGeminiSchema(outputSchema(req, true)) },
+    generationConfig: {
+      temperature: 0,
+      thinkingConfig,
+      responseMimeType: "application/json",
+      responseSchema: toGeminiSchema(outputSchema(req, true)),
+    },
   };
 }
 
@@ -52,7 +65,7 @@ export function createGeminiAdapter(opts: AdapterOpts = {}): ModelAdapter {
       if (!key) return fail(model, "not_configured", t0);
       try {
         return await callWithRepair(async () => {
-          const raw = (await withRetry(() => postJson(`${geminiBase}/models/${model}:generateContent`, { "x-goog-api-key": key }, buildGeminiBody(req)), { sleep: opts.sleep })) as GeminiResponse;
+          const raw = (await withRetry(() => postJson(`${geminiBase}/models/${model}:generateContent`, { "x-goog-api-key": key }, buildGeminiBody(req, model)), { sleep: opts.sleep })) as GeminiResponse;
           return parseGemini(raw, req, model, t0);
         });
       } catch (e) {

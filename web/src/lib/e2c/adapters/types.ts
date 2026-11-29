@@ -10,6 +10,7 @@ export type ModelRequest = {
   instruction: string;
   options: { id: string; text: string }[]; // 허용 id (범위)
   maxSecondary: number;
+  points?: number | null;
 };
 
 export type UnitAnswer = { kind: "unit"; unitIds: string[]; probs?: Record<string, number>; confidence: number | null; evidenceSteps: string[]; reason?: string };

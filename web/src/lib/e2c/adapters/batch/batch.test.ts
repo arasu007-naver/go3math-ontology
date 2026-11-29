@@ -55,6 +55,7 @@ test("Gemini Batch: metadata.key 로 id 제출, 결과 매핑, 실패만 retry",
   try {
     const run = await runBatch(createGeminiBatchAdapter({ apiKey: "k", model: "gm" }), items, { sleep: noSleep });
     assert.deepEqual(bodies[0].batch.input_config.requests.requests.map((r: any) => r.metadata.key), items.map((i) => i.id));
+    assert.deepEqual(bodies[0].batch.input_config.requests.requests[0].request.generationConfig.thinkingConfig, { thinkingLevel: "low" });
     assert.deepEqual([...run.results.keys()], [items[0].id]);
     assert.deepEqual(run.retry.map((i) => i.id), [items[1].id]);
   } finally {

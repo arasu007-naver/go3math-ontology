@@ -3,14 +3,14 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createJevAdapter } from "./jev.ts";
 import { createClaudeAdapter, type ClaudeClient, type ClaudeMessage } from "./claude.ts";
-import { createGeminiAdapter } from "./gemini.ts";
+import { createGeminiAdapter, buildGeminiBody } from "./gemini.ts";
 import { createGrokAdapter } from "./grok.ts";
 import type { ModelRequest } from "./types.ts";
 import { buildPrompt } from "../promptBuild.ts";
 import { preprocess } from "../preprocess.ts";
 
-const problem = (id = 1, note = "`f(2)=4` 이다. 따라서 답은 4 이다.") =>
-  preprocess({ id, statement: "함수 `f(x)=x^2` 의 `f(2)` 값을 구하시오.", note, year: 2022, month: 6, subscriber: "평가원", subject: "COMMON", number: 1, points: 2 });
+const problem = (id = 1, note = "`f(2)=4` 이다. 따라서 답은 4 이다.", points: number | null = 2) =>
+  preprocess({ id, statement: "함수 `f(x)=x^2` 의 `f(2)` 값을 구하시오.", note, year: 2022, month: 6, subscriber: "평가원", subject: "COMMON", number: 1, points });
 const opts = [{ id: "U1", text: "A > 하나" }, { id: "U2", text: "A > 둘" }, { id: "U3", text: "A > 셋" }];
 const req = (stage: ModelRequest["stage"] = "unit", p = problem(), options = opts): ModelRequest => ({
   ...buildPrompt(stage, p, options), stage, role: "proposer", promptVersion: "v", maxSecondary: 3,
@@ -77,9 +77,15 @@ test("Gemini: 정상 + 캐시 토큰 정규화 + 접두 순서", async () => {
   assert.equal(r.usage.inputTokens, 100);
   const b = calls[0].body;
   assert.equal(b.generationConfig.temperature, 0);
+  assert.deepEqual(b.generationConfig.thinkingConfig, { thinkingLevel: "low" });
   assert.equal(b.generationConfig.responseMimeType, "application/json");
   assert.equal(b.contents[0].parts[0].text.startsWith("[후보 단원]"), true);
   assert.ok(b.contents[0].parts[1].text.includes("[문제]"));
+  // 단계·배점별 thinkingLevel 자동 분기: 단원은 항상 low, 개념은 2·3점 low / 4점·배점 미상 medium
+  assert.deepEqual((buildGeminiBody(req("unit", problem(1, undefined, 4)), "gemini-4-hydrogen").generationConfig as any).thinkingConfig, { thinkingLevel: "low" });
+  assert.deepEqual((buildGeminiBody(req("concept", problem(1, undefined, 3)), "gemini-4-hydrogen").generationConfig as any).thinkingConfig, { thinkingLevel: "low" });
+  assert.deepEqual((buildGeminiBody(req("concept", problem(1, undefined, 4)), "gemini-4-hydrogen").generationConfig as any).thinkingConfig, { thinkingLevel: "medium" });
+  assert.deepEqual((buildGeminiBody(req("concept", problem(1, undefined, null)), "gemini-4-hydrogen").generationConfig as any).thinkingConfig, { thinkingLevel: "medium" });
 });
 test("Gemini: 429 후 성공, 스키마 위반 시 1회만 다시 요청, 범위 밖 id", async () => {
   const waits: number[] = [];

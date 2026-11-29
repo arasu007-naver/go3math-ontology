@@ -29,7 +29,7 @@ export function createGeminiBatchAdapter(opts: { apiKey?: string; model?: string
     name: "gemini",
     model,
     async submit(items: BatchItem[]) {
-      const requests = items.map((it) => ({ request: buildGeminiBody(it.req), metadata: { key: it.id } }));
+      const requests = items.map((it) => ({ request: buildGeminiBody(it.req, model), metadata: { key: it.id } }));
       const op = await call(`${geminiBase}/models/${model}:batchGenerateContent`, key(), {
         batch: { display_name: `e2c-${Date.now()}`, input_config: { requests: { requests } } },
       });
