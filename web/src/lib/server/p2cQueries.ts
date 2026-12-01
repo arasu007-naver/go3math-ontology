@@ -1,4 +1,5 @@
 import { buildProblemInput } from "@/lib/p2c/input";
+import { applyAssign, type AssignRole } from "@/lib/p2c/assign";
 import { OverrideError, applyManual } from "@/lib/p2c/override";
 import { kgPool } from "@/lib/p2c/server/db";
 import { loadConceptPool, type ConceptPool } from "@/lib/p2c/server/kg";
@@ -20,6 +21,9 @@ export function conceptPool(): Promise<ConceptPool> {
 }
 
 export type ConceptVM = { id: string; text: string; unitId: string | null; orderKey: number[] | null };
+export type DockConceptVM = ConceptVM & {
+  title: string; statement: string | null; subjectId: string | null; subjectName: string | null; subjectOrder: number | null; unitName: string | null; unitOrder: number | null;
+};
 export type ModelPicksVM = { model: string; modelVersion: string | null; error: string | null; concepts: Pick[]; costUsd: number };
 export type P2cRowVM = {
   id: number;
@@ -101,9 +105,16 @@ export async function listResults(f: P2cFilters): Promise<{ total: number; items
   return { total, items };
 }
 
-export async function allConcepts(): Promise<ConceptVM[]> {
+export async function allConcepts(): Promise<DockConceptVM[]> {
   const pool = await conceptPool();
-  return pool.rows.map((r) => ({ id: r.id, text: r.text, unitId: r.unitId, orderKey: pool.order.get(r.id) ?? null }));
+  return pool.rows.map((r) => {
+    const m = pool.meta.get(r.id);
+    return {
+      id: r.id, text: r.text, unitId: r.unitId, orderKey: pool.order.get(r.id) ?? null,
+      title: m?.title ?? r.id, statement: m?.statement ?? null, subjectId: m?.subjectId ?? null, subjectName: m?.subjectName ?? null,
+      subjectOrder: m?.subjectOrder ?? null, unitName: m?.unitName ?? null, unitOrder: m?.unitOrder ?? null,
+    };
+  });
 }
 
 // 수동 수정 → overridden (이력은 p2c.manual_override 에 before/after 로 남긴다)
@@ -129,6 +140,34 @@ export async function saveOverride(problemId: number, conceptIds: string[], reas
     );
     await client.query(`INSERT INTO p2c.manual_override (problem_id, before, after, reason, actor) VALUES ($1, $2, $3, $4, $5)`, [
       problemId, before ? JSON.stringify(before) : null, JSON.stringify(after), reason || null, actor,
+    ]);
+    await client.query("COMMIT");
+    return after;
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+// 개념 검색 독: 주/보조 직접 지정 → overridden (이력은 p2c.manual_override)
+export async function saveAssign(problemId: number, conceptId: string, role: AssignRole, actor: string): Promise<ProblemResult> {
+  const pool = await conceptPool();
+  const client = await db().connect();
+  try {
+    await client.query("BEGIN");
+    const cur = (await client.query(`SELECT * FROM p2c.problem_result WHERE problem_id = $1 FOR UPDATE`, [problemId])).rows[0];
+    const before = cur ? toResult(cur) : null;
+    const after = applyAssign(before, { conceptId, role }, { known: new Set(pool.rows.map((r) => r.id)), unitOf: pool.unitOf, problemId });
+    const ph = RESULT_COLS.map((_, i) => `$${i + 1}`).join(",");
+    await client.query(
+      `INSERT INTO p2c.problem_result (${RESULT_COLS.join(",")}) VALUES (${ph})
+       ON CONFLICT (problem_id) DO UPDATE SET ${RESULT_COLS.slice(1).map((c) => `${c} = EXCLUDED.${c}`).join(", ")}, updated_at = now()`,
+      resultValues(after)
+    );
+    await client.query(`INSERT INTO p2c.manual_override (problem_id, before, after, reason, actor) VALUES ($1, $2, $3, $4, $5)`, [
+      problemId, before ? JSON.stringify(before) : null, JSON.stringify(after), `개념검색독: ${role} ${conceptId}`, actor,
     ]);
     await client.query("COMMIT");
     return after;

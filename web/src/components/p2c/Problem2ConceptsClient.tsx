@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
-import type { ConceptVM, ModelPicksVM, P2cRowVM, P2cSummary } from "@/lib/server/p2cQueries";
+import { ConceptSearchDock } from "@/components/p2c/ConceptSearchDock";
+import type { ConceptVM, DockConceptVM, ModelPicksVM, P2cRowVM, P2cSummary } from "@/lib/server/p2cQueries";
 
 // 기출문제 → 개념 검토(카드 #207 §14). 좌: 문제·S번호 해답, 우: Gemini·Claude 제안, 일치/JEV 결과, 수동 수정. J/K 이동, Enter 저장.
 const STATUSES = ["auto_confirmed", "needs_review", "reviewed", "human_review", "pending", "overridden", "applied", "skipped_no_text", "skipped_no_solution"];
@@ -34,7 +35,9 @@ export default function Problem2ConceptsClient() {
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [focus, setFocus] = useState(0);
   const [msg, setMsg] = useState<string | null>(null);
-  const [all, setAll] = useState<ConceptVM[]>([]);
+  const [all, setAll] = useState<DockConceptVM[]>([]);
+  const [currentUnit, setCurrentUnit] = useState<{ problemId: number; label: string } | null>(null);
+  const [dockOpen, setDockOpen] = useState(false);
 
   const load = useCallback(async () => {
     const q = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
@@ -73,6 +76,21 @@ export default function Problem2ConceptsClient() {
     return () => window.removeEventListener("keydown", h);
   }, [items.length]);
 
+  const assign = useCallback(
+    async (conceptId: string, role: "primary" | "secondary") => {
+      if (!currentUnit) throw new Error("문제를 먼저 고르세요.");
+      const res = await api("/api/p2c/assign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ problemId: currentUnit.problemId, conceptId, role }) });
+      if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `저장 실패 (HTTP ${res.status})`);
+      await load();
+    },
+    [currentUnit, load]
+  );
+  const openDock = (row: P2cRowVM) => {
+    const m = row.meta;
+    const info = [m.year && `${m.year}년`, m.month && `${m.month}월`, m.exam, m.subject, m.number != null && `${m.number}번`].filter(Boolean).join(" ");
+    setCurrentUnit({ problemId: row.id, label: `#${row.id}${info ? ` · ${info}` : ""}` });
+    setDockOpen(true);
+  };
   const setF = (k: keyof Filters, v: string) => {
     setFilters((f) => ({ ...f, [k]: v }));
     setPage(1);
@@ -109,7 +127,7 @@ export default function Problem2ConceptsClient() {
       {!items.length && !msg && <div className="text-xs text-gray-500">결과가 없습니다. CLI 로 실행하세요: npm run p2c -- run --scope pilot --call-models --write</div>}
       <div className="flex flex-col gap-2">
         {items.map((row, i) => (
-          <Row key={row.id} idx={i} row={row} focused={i === focus} onFocus={() => setFocus(i)} all={all} onSaved={() => void load()} />
+          <Row key={row.id} idx={i} row={row} focused={i === focus} onFocus={() => setFocus(i)} all={all} onSaved={() => void load()} isCurrent={currentUnit?.problemId === row.id} onFab={() => openDock(row)} />
         ))}
       </div>
       <div className="flex items-center gap-2 text-xs">
@@ -118,11 +136,12 @@ export default function Problem2ConceptsClient() {
         <button disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className="px-2 py-0.5 border border-white/10 rounded disabled:opacity-30">다음</button>
         <span className="text-gray-500">J/K 이동 · Enter 수동 수정 저장</span>
       </div>
+      <ConceptSearchDock open={dockOpen} onClose={() => setDockOpen(false)} concepts={all} currentUnit={currentUnit} onAssign={assign} />
     </main>
   );
 }
 
-function Row({ row, idx, focused, onFocus, all, onSaved }: { row: P2cRowVM; idx: number; focused: boolean; onFocus: () => void; all: ConceptVM[]; onSaved: () => void }) {
+function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { row: P2cRowVM; idx: number; focused: boolean; onFocus: () => void; all: DockConceptVM[]; onSaved: () => void; isCurrent: boolean; onFab: () => void }) {
   const r = row.result;
   const [hl, setHl] = useState<Set<string>>(new Set());
   const [pick, setPick] = useState<string[]>(() => (r.primaryConceptId ? [r.primaryConceptId, ...r.secondaryConceptIds] : []));
@@ -130,11 +149,19 @@ function Row({ row, idx, focused, onFocus, all, onSaved }: { row: P2cRowVM; idx:
   const [search, setSearch] = useState("");
   const [reason, setReason] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const primaryId = r.primaryConceptId;
+  const secondaryKey = r.secondaryConceptIds.join(",");
+  useEffect(() => {
+    // 독 등으로 결과가 바뀌면 수동 수정 체크 상태를 새 결과에 맞춘다
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 재조회된 결과로 초기화
+    setPick(primaryId ? [primaryId, ...(secondaryKey ? secondaryKey.split(",") : [])] : []);
+  }, [primaryId, secondaryKey]);
   const concepts = useMemo(() => {
     const m = { ...row.concepts };
-    for (const c of all) if (pick.includes(c.id) && !m[c.id]) m[c.id] = c;
+    const want = [...pick, ...(primaryId ? [primaryId] : []), ...(secondaryKey ? secondaryKey.split(",") : [])];
+    for (const c of all) if (want.includes(c.id) && !m[c.id]) m[c.id] = c;
     return m;
-  }, [row.concepts, all, pick]);
+  }, [row.concepts, all, pick, primaryId, secondaryKey]);
   const offered = useMemo(() => [...new Set([...(r.geminiConcepts ?? []), ...(r.claudeConcepts ?? []), ...row.candidateIds])], [r, row.candidateIds]);
   const preview = pick.length ? previewRank(pick, concepts) : null;
   const jevModel = r.jevChoice && r.jevOptionMap ? r.jevOptionMap[r.jevChoice as "A" | "B"] : null;
@@ -150,6 +177,7 @@ function Row({ row, idx, focused, onFocus, all, onSaved }: { row: P2cRowVM; idx:
     if (!focused) return;
     const h = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
+      if (t.closest?.("[data-testid=p2c-concept-dock]")) return;
       if (e.key === "Enter" && t.tagName !== "TEXTAREA" && t.tagName !== "SELECT" && pick.length) void save();
     };
     window.addEventListener("keydown", h);
@@ -158,14 +186,26 @@ function Row({ row, idx, focused, onFocus, all, onSaved }: { row: P2cRowVM; idx:
 
   const m = row.meta;
   return (
-    <div data-p2c-row={idx} onClick={onFocus} className={`grid grid-cols-2 gap-3 rounded border p-2 ${focused ? "border-orange-500/60 bg-white/[0.03]" : "border-white/10"}`}>
+    <div data-p2c-row={idx} onClick={onFocus} className={`grid grid-cols-2 gap-3 rounded border p-2 ${isCurrent ? "border-sky-400 bg-sky-400/5" : focused ? "border-orange-500/60 bg-white/[0.03]" : "border-white/10"}`}>
       <div className="flex flex-col gap-1.5 text-xs min-w-0">
+        <div className="relative flex flex-col gap-1.5 pr-9">
+          <button
+            type="button"
+            aria-label="개념 검색"
+            data-testid="p2c-concept-fab"
+            onClick={(e) => { e.stopPropagation(); onFocus(); onFab(); }}
+            className="absolute top-0 right-0 w-7 h-7 rounded-full bg-orange-500/80 text-white flex items-center justify-center hover:bg-orange-500"
+          >
+            🔍
+          </button>
+          {isCurrent && <span className="self-start px-1.5 rounded bg-sky-500/30 text-sky-200 text-[10px]">currentUnit</span>}
         <div className="flex gap-2 flex-wrap text-[11px] text-gray-400">
           <span className="font-mono text-gray-300">#{row.id}</span>
           <span>{[m.year && `${m.year}년`, m.month && `${m.month}월`, m.exam, m.subject, m.number != null && `${m.number}번`, m.points != null && `${m.points}점`].filter(Boolean).join(" · ")}</span>
           {row.truncated && <span className="text-amber-300">잘림</span>}
         </div>
         <MathView text={row.problemText} className="text-gray-100 whitespace-pre-wrap" />
+        </div>
         <div className="border-t border-white/10 pt-1 flex flex-col gap-0.5">
           {row.steps.map((s, i) => {
             const id = /^(S\d+):/.exec(s)?.[1] ?? "";

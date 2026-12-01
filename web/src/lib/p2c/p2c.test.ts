@@ -195,3 +195,28 @@ test("수동 수정: 주/보조 자동 계산, 후보 밖은 체크+사유 필�
   assert.throws(() => applyManual(null, { conceptIds: ["101", "201", "203", "202"], reason: "", allowOutside: false }, ctx), OverrideError);
   assert.throws(() => applyManual(null, { conceptIds: ["555"], reason: "x", allowOutside: true }, ctx), OverrideError);
 });
+
+test("역할 지정(applyAssign): 주/보조 직접 지정과 오류", async () => {
+  const { applyAssign } = await import("./assign.ts");
+  const { OverrideError } = await import("./override.ts");
+  const { unitOf } = fixtureOrder();
+  const ctx = { known: new Set(["101", "201", "202", "203", "204"]), unitOf, problemId: 1 };
+  const code = (f: () => unknown, status: number) => assert.throws(f, (e) => e instanceof OverrideError && e.status === status);
+  // 주 지정(후보 밖 허용), order_tie 제거
+  const a = applyAssign(null, { conceptId: "204", role: "primary" }, ctx);
+  assert.deepEqual([a.status, a.decisionSource, a.primaryConceptId, a.secondaryConceptIds], ["overridden", "manual", "204", []]);
+  const b = applyAssign({ ...a, reviewReasons: ["order_tie"] }, { conceptId: "101", role: "secondary" }, ctx);
+  assert.deepEqual(b.secondaryConceptIds, ["101"]);
+  assert.ok(!b.reviewReasons.includes("order_tie"));
+  const c = applyAssign(b, { conceptId: "201", role: "secondary" }, ctx);
+  assert.deepEqual(c.secondaryConceptIds, ["101", "201"]);
+  code(() => applyAssign(c, { conceptId: "202", role: "secondary" }, ctx), 400);
+  code(() => applyAssign(c, { conceptId: "101", role: "secondary" }, ctx), 400);
+  code(() => applyAssign(c, { conceptId: "204", role: "secondary" }, ctx), 400);
+  code(() => applyAssign(null, { conceptId: "101", role: "secondary" }, ctx), 400);
+  code(() => applyAssign(c, { conceptId: "999", role: "primary" }, ctx), 400);
+  code(() => applyAssign({ ...c, status: "applied" }, { conceptId: "101", role: "primary" }, ctx), 409);
+  // 보조였던 개념을 주로: 보조에서 빠지고 이전 주는 버려진다
+  const d = applyAssign(c, { conceptId: "101", role: "primary" }, ctx);
+  assert.deepEqual([d.primaryConceptId, d.secondaryConceptIds, d.finalUnitId], ["101", ["201"], unitOf.get("101") ?? null]);
+});
