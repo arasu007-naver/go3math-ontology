@@ -249,17 +249,18 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
           {row.truncated && <span className="text-amber-300">잘림</span>}
         </div>
         {row.problemHtml ? (
-          <MathView text={row.problemHtml} html className="text-gray-100 [&_img]:max-w-full [&_img]:bg-white" />
+          <MathView text={row.problemHtml} html className="bg-white text-black rounded p-1.5 [&_img]:max-w-full [&_img]:bg-white" />
         ) : (
-          <MathView text={row.problemText} className="text-gray-100 whitespace-pre-wrap" />
+          <MathView text={row.problemText} className="bg-white text-black rounded p-1.5 whitespace-pre-wrap" />
         )}
         </div>
-        <div className="border-t border-white/10 pt-1 flex flex-col gap-0.5">
+        {(row.steps.length > 0 || row.solutionImages.length > 0) && (
+        <div className="bg-white text-black rounded p-1.5 flex flex-col gap-0.5">
           {row.steps.map((s, i) => {
             const id = /^(S\d+):/.exec(s)?.[1] ?? "";
             return (
-              <div key={i} className={`rounded px-1 ${hl.has(id) ? "bg-yellow-400/20" : ""}`}>
-                <MathView text={s} className="text-gray-300" inline />
+              <div key={i} className={`rounded px-1 ${hl.has(id) ? "bg-yellow-200" : ""}`}>
+                <MathView text={s} className="text-black" inline />
               </div>
             );
           })}
@@ -268,6 +269,7 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
             <img key={src} src={src} alt="해답 이미지" className="max-w-full bg-white rounded" loading="lazy" />
           ))}
         </div>
+        )}
       </div>
       <div className="flex flex-col gap-2 text-xs min-w-0">
         <div className="flex flex-wrap gap-1.5 items-center">

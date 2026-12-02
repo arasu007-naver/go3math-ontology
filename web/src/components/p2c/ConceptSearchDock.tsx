@@ -97,9 +97,9 @@ export function ConceptSearchDock({ open, onClose, concepts, currentUnit, onAssi
         )}
       </div>
       {selected && (
-        <div className="flex flex-col gap-1 rounded border border-white/10 p-2" data-testid="p2c-dock-preview">
-          <MathView text={selected.title} className="font-bold text-gray-100" />
-          {selected.statement && <MathView text={selected.statement} className="text-gray-300 whitespace-pre-wrap" />}
+        <div className="flex flex-col gap-1 rounded border border-gray-300 bg-white text-black p-2" data-testid="p2c-dock-preview">
+          <MathView text={selected.title} className="font-bold text-black" />
+          {selected.statement && <MathView text={selected.statement} className="text-black whitespace-pre-wrap" />}
         </div>
       )}
       {err && <div className="text-red-400" data-testid="p2c-dock-error">{err}</div>}
