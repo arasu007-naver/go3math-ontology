@@ -79,6 +79,10 @@ export function ConceptSearchDock({ open, onClose, concepts, currentUnit, onAssi
           <button key={u.id} className={chip(u.id === unitId)} onClick={() => { setUnitId(u.id); setConceptId(null); setListOpen(false); }}>{u.name}</button>
         ))}
       </div>
+      <div className="flex gap-2">
+        <button disabled={disabled} onClick={() => void assign("primary")} className="px-2 py-1 rounded bg-orange-500/80 text-white disabled:opacity-30">주 개념</button>
+        <button disabled={disabled} onClick={() => void assign("secondary")} className="px-2 py-1 rounded bg-sky-600/80 text-white disabled:opacity-30">보조 개념</button>
+      </div>
       <div className="relative">
         <button className="w-full text-left px-2 py-1 rounded border border-white/10 bg-white/5" onClick={() => setListOpen((v) => !v)}>
           {selected?.title ?? "개념 목록"}
@@ -98,10 +102,6 @@ export function ConceptSearchDock({ open, onClose, concepts, currentUnit, onAssi
           {selected.statement && <MathView text={selected.statement} className="text-gray-300 whitespace-pre-wrap" />}
         </div>
       )}
-      <div className="flex gap-2">
-        <button disabled={disabled} onClick={() => void assign("primary")} className="px-2 py-1 rounded bg-orange-500/80 text-white disabled:opacity-30">주 개념</button>
-        <button disabled={disabled} onClick={() => void assign("secondary")} className="px-2 py-1 rounded bg-sky-600/80 text-white disabled:opacity-30">보조 개념</button>
-      </div>
       {err && <div className="text-red-400" data-testid="p2c-dock-error">{err}</div>}
       {ok && !err && <div className="text-emerald-300" data-testid="p2c-dock-ok">{ok}</div>}
     </aside>
