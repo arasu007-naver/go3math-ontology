@@ -205,6 +205,7 @@
 - **p2cReport**: `web/src/lib/p2c/report.ts`
 - **p2cCli**: `web/src/lib/p2c/cli.ts`
 - **p2cTestkit**: `web/src/lib/p2c/testkit.ts`
+- **pageNumbers**: `web/src/lib/p2c/pageNumbers.ts`
 
 ## 문서
 
