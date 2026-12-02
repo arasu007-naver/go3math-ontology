@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import { ConceptSearchDock } from "@/components/p2c/ConceptSearchDock";
@@ -38,6 +38,8 @@ export default function Problem2ConceptsClient() {
   const [all, setAll] = useState<DockConceptVM[]>([]);
   const [currentUnit, setCurrentUnit] = useState<{ problemId: number; label: string } | null>(null);
   const [dockOpen, setDockOpen] = useState(false);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const resetTop = useRef(false);
 
   const load = useCallback(async () => {
     const q = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
@@ -52,9 +54,30 @@ export default function Problem2ConceptsClient() {
   }, [page, filters]);
 
   useEffect(() => {
+    // 필터·쪽이 바뀐 읽기만 맨 위·focus 0 으로 돌린다(load 는 page/filters 가 바뀔 때만 새로 만들어진다)
+    resetTop.current = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 필터·쪽이 바뀌면 목록을 다시 읽는다
     void load();
   }, [load]);
+  useEffect(() => {
+    if (!resetTop.current || !items.length) return;
+    resetTop.current = false;
+    if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
+    setFocus(0);
+  }, [items]);
+  // 스크롤로 화면에 주로 보이는 카드(50% 이상)를 focus 로 삼는다
+  useEffect(() => {
+    const root = scrollerRef.current;
+    if (!root || !items.length) return;
+    const io = new IntersectionObserver(
+      (es) => {
+        for (const e of es) if (e.isIntersecting && e.intersectionRatio >= 0.5) setFocus(Number((e.target as HTMLElement).dataset.p2cRow));
+      },
+      { root, threshold: [0.5] }
+    );
+    root.querySelectorAll("[data-p2c-row]").forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [items]);
   useEffect(() => {
     api("/api/p2c/concepts").then((r) => (r.ok ? r.json() : [])).then(setAll).catch(() => {});
   }, []);
@@ -67,7 +90,7 @@ export default function Problem2ConceptsClient() {
       if (e.key === "j" || e.key === "k") {
         setFocus((f) => {
           const n = Math.max(0, Math.min(items.length - 1, f + (e.key === "j" ? 1 : -1)));
-          document.querySelector(`[data-p2c-row="${n}"]`)?.scrollIntoView({ block: "nearest" });
+          document.querySelector(`[data-p2c-row="${n}"]`)?.scrollIntoView({ block: "start" });
           return n;
         });
       }
@@ -98,8 +121,8 @@ export default function Problem2ConceptsClient() {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <main className="flex-1 p-3 flex flex-col gap-2 text-sm text-gray-200" data-testid="p2c">
-      <div className="flex flex-wrap items-center gap-2">
+    <main className="flex-1 min-h-0 overflow-hidden p-3 flex flex-col gap-2 text-sm text-gray-200" data-testid="p2c">
+      <div className="shrink-0 flex flex-wrap items-center gap-2">
         {(
           [
             ["status", "상태", STATUSES],
@@ -123,14 +146,14 @@ export default function Problem2ConceptsClient() {
           </span>
         )}
       </div>
-      {msg && <div className="text-xs text-red-300">{msg}</div>}
-      {!items.length && !msg && <div className="text-xs text-gray-500">결과가 없습니다. CLI 로 실행하세요: npm run p2c -- run --scope pilot --call-models --write</div>}
-      <div className="flex flex-col gap-2">
+      {msg && <div className="shrink-0 text-xs text-red-300">{msg}</div>}
+      {!items.length && !msg && <div className="shrink-0 text-xs text-gray-500">결과가 없습니다. CLI 로 실행하세요: npm run p2c -- run --scope pilot --call-models --write</div>}
+      <div ref={scrollerRef} data-testid="p2c-scroller" className="flex-1 min-h-0 overflow-y-auto snap-y snap-mandatory">
         {items.map((row, i) => (
           <Row key={row.id} idx={i} row={row} focused={i === focus} onFocus={() => setFocus(i)} all={all} onSaved={() => void load()} isCurrent={currentUnit?.problemId === row.id} onFab={() => openDock(row)} />
         ))}
       </div>
-      <div className="flex items-center gap-2 text-xs">
+      <div className="shrink-0 flex items-center gap-2 text-xs">
         <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-2 py-0.5 border border-white/10 rounded disabled:opacity-30">이전</button>
         <span>{page} / {pages}</span>
         <button disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className="px-2 py-0.5 border border-white/10 rounded disabled:opacity-30">다음</button>
@@ -186,7 +209,7 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
 
   const m = row.meta;
   return (
-    <div data-p2c-row={idx} onClick={onFocus} className={`grid grid-cols-2 gap-3 rounded border p-2 ${isCurrent ? "border-sky-400 bg-sky-400/5" : focused ? "border-orange-500/60 bg-white/[0.03]" : "border-white/10"}`}>
+    <div data-p2c-row={idx} onClick={onFocus} className={`snap-start snap-always h-full shrink-0 overflow-y-auto box-border grid grid-cols-2 gap-3 rounded border p-2 ${isCurrent ? "border-sky-400 bg-sky-400/5" : focused ? "border-orange-500/60 bg-white/[0.03]" : "border-white/10"}`}>
       <div className="flex flex-col gap-1.5 text-xs min-w-0">
         <div className="relative flex flex-col gap-1.5 pr-9">
           <button
