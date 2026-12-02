@@ -4,6 +4,7 @@ import { OverrideError, applyManual } from "@/lib/p2c/override";
 import { kgPool } from "@/lib/p2c/server/db";
 import { loadConceptPool, type ConceptPool } from "@/lib/p2c/server/kg";
 import { getRawProblems } from "@/lib/p2c/server/legacy";
+import { imagesOf, withImageSrc } from "@/lib/server/legacyDb";
 import { RESULT_COLS, resultValues, toResult } from "@/lib/p2c/server/store";
 import type { Pick, ProblemResult } from "@/lib/p2c/types";
 
@@ -29,6 +30,8 @@ export type P2cRowVM = {
   id: number;
   meta: ReturnType<typeof buildProblemInput>["input"]["meta"];
   problemText: string;
+  problemHtml: string;
+  solutionImages: string[];
   steps: string[];
   truncated: boolean;
   result: ProblemResult;
@@ -93,6 +96,8 @@ export async function listResults(f: P2cFilters): Promise<{ total: number; items
       id,
       meta: p?.meta ?? {},
       problemText: p?.problemText ?? "(원본 없음)",
+      problemHtml: raw ? withImageSrc(raw.statement, raw.imgPath ?? null) : "",
+      solutionImages: raw ? imagesOf(raw.note, raw.imgPath ?? null) : [],
       steps: p?.steps ?? [],
       truncated: p?.truncated ?? false,
       result,

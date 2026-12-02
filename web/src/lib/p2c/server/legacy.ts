@@ -32,12 +32,12 @@ export async function getRawProblems(ids: number[]): Promise<RawProblem[]> {
   if (!ids.length) return [];
   const [rows] = await legacyPool().query<RowDataPacket[]>(
     `SELECT ${C.id} AS id, ${C.statement} AS statement, ${C.note} AS note, ${C.year} AS year, ${C.month} AS month, ${C.subscriber} AS subscriber,
-            ${C.subject} AS subject, ${C.number} AS number, ${C.points} AS points
+            ${C.subject} AS subject, ${C.number} AS number, ${C.points} AS points, ${C.imgPath} AS img_path
        FROM ${PROBLEM_TABLE} WHERE ${PROBLEM_TARGET} AND ${C.id} IN (?) ORDER BY ${C.id}`,
     [ids]
   );
   return rows.map((r) => ({
     id: Number(r.id), statement: r.statement ?? null, note: r.note ?? null, year: num(r.year), month: num(r.month),
-    subscriber: r.subscriber ?? null, subject: r.subject ?? null, number: num(r.number), points: num(r.points),
+    subscriber: r.subscriber ?? null, subject: r.subject ?? null, number: num(r.number), points: num(r.points), imgPath: r.img_path ?? null,
   }));
 }

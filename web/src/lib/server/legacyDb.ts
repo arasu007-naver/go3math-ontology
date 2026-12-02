@@ -48,6 +48,21 @@ export function imagesOf(html: string | null, imgPath: string | null): string[] 
   return [...new Set(ids)].map((id) => `${IMG_BASE}/${imgPath}/${id}.jpg`);
 }
 
+// 원문 HTML 의 <img hwp-img-id="X"> 에 src 를 합성한다. <script> 는 제거.
+export function withImageSrc(html: string | null, imgPath: string | null): string {
+  if (!html) return "";
+  const out = html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, "");
+  if (!imgPath) return out;
+  return out.replace(/<img\b[^>]*>/gi, (tag) => {
+    const m = /hwp-img-id=\\?"([^"\\]+)/.exec(tag);
+    if (!m) return tag;
+    const rest = tag
+      .replace(/\s+hwp-img-id=\\?"[^"\\]*\\?"/i, "")
+      .replace(/\s+src=(\\?"[^"\\]*\\?"|'[^']*'|[^\s>]+)/i, "");
+    return rest.replace(/^<img\b/i, `<img src="${IMG_BASE}/${imgPath}/${m[1]}.jpg"`);
+  });
+}
+
 const COLUMNS = "id, raw_title, raw_statement, html_statement, img_path, school_type, math_field, curriculum_year, is_on";
 
 function toConcept(r: RowDataPacket): LegacyConcept {

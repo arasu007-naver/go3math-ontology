@@ -204,7 +204,11 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
           <span>{[m.year && `${m.year}년`, m.month && `${m.month}월`, m.exam, m.subject, m.number != null && `${m.number}번`, m.points != null && `${m.points}점`].filter(Boolean).join(" · ")}</span>
           {row.truncated && <span className="text-amber-300">잘림</span>}
         </div>
-        <MathView text={row.problemText} className="text-gray-100 whitespace-pre-wrap" />
+        {row.problemHtml ? (
+          <MathView text={row.problemHtml} html className="text-gray-100 [&_img]:max-w-full [&_img]:bg-white" />
+        ) : (
+          <MathView text={row.problemText} className="text-gray-100 whitespace-pre-wrap" />
+        )}
         </div>
         <div className="border-t border-white/10 pt-1 flex flex-col gap-0.5">
           {row.steps.map((s, i) => {
@@ -215,6 +219,10 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
               </div>
             );
           })}
+          {row.solutionImages.map((src) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={src} src={src} alt="해답 이미지" className="max-w-full bg-white rounded" loading="lazy" />
+          ))}
         </div>
       </div>
       <div className="flex flex-col gap-2 text-xs min-w-0">

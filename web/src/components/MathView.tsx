@@ -7,6 +7,7 @@ interface MathViewProps {
   text?: string | null;
   className?: string;
   isFormula?: boolean;
+  html?: boolean;
   inline?: boolean;
   as?: "span" | "div" | "p" | "h3" | "h4";
 }
@@ -20,6 +21,7 @@ export default function MathView({
   text,
   className = "",
   isFormula = false,
+  html = false,
   inline = false,
   as,
 }: MathViewProps) {
@@ -36,9 +38,10 @@ export default function MathView({
     }
 
     const content = isFormula ? ensureMathDelimiters(raw) : raw;
-    el.textContent = content;
+    if (html) el.innerHTML = raw;
+    else el.textContent = content;
     typeset(el);
-  }, [text, isFormula]);
+  }, [text, isFormula, html]);
 
   const Tag = as || (inline ? "span" : "div");
 

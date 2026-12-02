@@ -46,6 +46,7 @@ export type RawProblem = {
   subject: string | null;
   number: number | null;
   points: number | null;
+  imgPath?: string | null;
 };
 
 export function preprocess(raw: RawProblem): ProblemInput {
