@@ -42,15 +42,25 @@ export default function Problem2ConceptsClient() {
   const resetTop = useRef(false);
 
   const load = useCallback(async () => {
+    const reset = resetTop.current;
+    resetTop.current = false;
     const q = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
     for (const [k, v] of Object.entries(filters)) if (v) q.set(k, v);
     const res = await api(`/api/p2c/problems?${q}`);
     const d = (await res.json().catch(() => null)) as { total: number; items: P2cRowVM[]; summary: P2cSummary; error?: string } | null;
-    if (!res.ok || !d) return setMsg(d?.error ?? `목록을 읽지 못했습니다 (HTTP ${res.status}).`);
+    if (!res.ok || !d) {
+      if (reset) resetTop.current = true;
+      return setMsg(d?.error ?? `목록을 읽지 못했습니다 (HTTP ${res.status}).`);
+    }
+    if (reset) {
+      // 필터·쪽이 바뀐 읽기(빈 결과 포함)만 맨 위·focus 0
+      if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
+      setFocus(0);
+    }
     setItems(d.items);
     setTotal(d.total);
     setSum(d.summary);
-    setFocus((f) => Math.min(f, Math.max(0, d.items.length - 1)));
+    if (!reset) setFocus((f) => Math.min(f, Math.max(0, d.items.length - 1)));
   }, [page, filters]);
 
   useEffect(() => {
@@ -59,12 +69,6 @@ export default function Problem2ConceptsClient() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 필터·쪽이 바뀌면 목록을 다시 읽는다
     void load();
   }, [load]);
-  useEffect(() => {
-    if (!resetTop.current || !items.length) return;
-    resetTop.current = false;
-    if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
-    setFocus(0);
-  }, [items]);
   // 스크롤로 화면에 주로 보이는 카드(50% 이상)를 focus 로 삼는다
   useEffect(() => {
     const root = scrollerRef.current;
@@ -209,7 +213,8 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
 
   const m = row.meta;
   return (
-    <div data-p2c-row={idx} onClick={onFocus} className={`snap-start snap-always h-full shrink-0 overflow-y-auto box-border grid grid-cols-2 gap-3 rounded border p-2 ${isCurrent ? "border-sky-400 bg-sky-400/5" : focused ? "border-orange-500/60 bg-white/[0.03]" : "border-white/10"}`}>
+    <div data-p2c-row={idx} onClick={onFocus} className="snap-start snap-always h-full shrink-0 overflow-y-auto box-border pb-2">
+    <div className={`grid grid-cols-2 gap-3 rounded border p-2 ${isCurrent ? "border-sky-400 bg-sky-400/5" : focused ? "border-orange-500/60 bg-white/[0.03]" : "border-white/10"}`}>
       <div className="flex flex-col gap-1.5 text-xs min-w-0">
         <div className="relative flex flex-col gap-1.5 pr-9">
           <button
@@ -308,6 +313,7 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
           <button disabled={!pick.length} onClick={() => void save()} className="mt-1 px-2 py-0.5 rounded bg-orange-500/80 text-white disabled:opacity-30">저장 (overridden)</button>
         </details>
       </div>
+    </div>
     </div>
   );
 }
