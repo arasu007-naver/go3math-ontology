@@ -58,6 +58,7 @@
 - **ProblemLeft**: `web/src/components/e2c/ProblemLeft.tsx`
 - **ProblemRight**: `web/src/components/e2c/ProblemRight.tsx`
 - **Problem2ConceptsClient**: `web/src/components/p2c/Problem2ConceptsClient.tsx`
+- **ConceptSearchDock**: `web/src/components/p2c/ConceptSearchDock.tsx`
 
 ## 시각화
 
@@ -200,6 +201,7 @@
 - **p2cRunner**: `web/src/lib/p2c/runner.ts`
 - **p2cMemoryStore**: `web/src/lib/p2c/memoryStore.ts`
 - **p2cOverride**: `web/src/lib/p2c/override.ts`
+- **p2cAssign**: `web/src/lib/p2c/assign.ts`
 - **p2cReport**: `web/src/lib/p2c/report.ts`
 - **p2cCli**: `web/src/lib/p2c/cli.ts`
 - **p2cTestkit**: `web/src/lib/p2c/testkit.ts`

@@ -13,6 +13,10 @@ export type ConceptPool = {
   unitOf: Map<string, string>;
   missing: string[]; // 순서 필드 누락 개념
   text: Map<string, string>;
+  meta: Map<string, ConceptMeta>; // 개념 검색 독용 원본 값
+};
+export type ConceptMeta = {
+  title: string; statement: string | null; subjectId: string | null; subjectName: string | null; subjectOrder: number | null; unitName: string | null; unitOrder: number | null;
 };
 
 export async function loadConceptPool(db: pg.Pool): Promise<ConceptPool> {
@@ -45,7 +49,21 @@ export async function loadConceptPool(db: pg.Pool): Promise<ConceptPool> {
     unitId: r.unit_id,
     text: `${r.subject_name ?? "?"} > ${r.unit_name ?? r.unit_id} > ${conceptOptionText(stripHtml(r.title), stripHtml(r.statement ?? ""))}`,
   }));
-  return { rows, order, unitOf, missing, text: new Map(rows.map((r) => [r.id, r.text])) };
+  const meta = new Map<string, ConceptMeta>(
+    c.rows.map((r) => [
+      r.id,
+      {
+        title: stripHtml(r.title),
+        statement: r.statement == null ? null : stripHtml(r.statement),
+        subjectId: r.subject_id ?? null,
+        subjectName: r.subject_name ?? null,
+        subjectOrder: r.subject_order ?? null,
+        unitName: r.unit_name ?? null,
+        unitOrder: r.unit_order ?? null,
+      },
+    ])
+  );
+  return { rows, order, unitOf, missing, text: new Map(rows.map((r) => [r.id, r.text])), meta };
 }
 
 // 실행 시작 시 순서 스냅샷 저장(--write 일 때만)
