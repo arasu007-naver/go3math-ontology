@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import { ConceptSearchDock } from "@/components/p2c/ConceptSearchDock";
+import { pageNumbers } from "@/lib/p2c/pageNumbers";
 import type { ConceptVM, DockConceptVM, ModelPicksVM, P2cRowVM, P2cSummary } from "@/lib/server/p2cQueries";
 
 // 기출문제 → 개념 검토(카드 #207 §14). 좌: 문제·S번호 해답, 우: Gemini·Claude 제안, 일치/JEV 결과, 수동 수정. J/K 이동, Enter 저장.
@@ -11,7 +12,7 @@ const STATUSES = ["auto_confirmed", "needs_review", "reviewed", "human_review", 
 const REASONS = ["model_failed", "jev_failed", "jev_invalid", "jev_low_conf", "order_missing", "truncated", "order_tie", "candidate_fallback", "hint_conflict"];
 const SOURCES = ["agreement", "jev", "manual"];
 const SUBJECTS = ["COMMON", "CALCULUS", "STATISTICS", "GEOMETRY", "GA_TYPE", "NA_TYPE", "A_TYPE", "B_TYPE"];
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 24;
 type Filters = { status: string; reason: string; source: string; subject: string; year: string };
 const EMPTY: Filters = { status: "", reason: "", source: "", subject: "", year: "" };
 
@@ -40,6 +41,12 @@ export default function Problem2ConceptsClient() {
   const [dockOpen, setDockOpen] = useState(false);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const resetTop = useRef(false);
+  const lockUntil = useRef(0);
+  const focusRef = useRef(0);
+
+  useEffect(() => {
+    focusRef.current = focus;
+  }, [focus]);
 
   const load = useCallback(async () => {
     const reset = resetTop.current;
@@ -69,18 +76,20 @@ export default function Problem2ConceptsClient() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 필터·쪽이 바뀌면 목록을 다시 읽는다
     void load();
   }, [load]);
-  // 스크롤로 화면에 주로 보이는 카드(50% 이상)를 focus 로 삼는다
+  // 스크롤 컨테이너 윗변을 지나고 있는 카드를 focus 로 삼는다(J/K 직후의 프로그램 스크롤은 무시)
   useEffect(() => {
     const root = scrollerRef.current;
     if (!root || !items.length) return;
-    const io = new IntersectionObserver(
-      (es) => {
-        for (const e of es) if (e.isIntersecting && e.intersectionRatio >= 0.5) setFocus(Number((e.target as HTMLElement).dataset.p2cRow));
-      },
-      { root, threshold: [0.5] }
-    );
-    root.querySelectorAll("[data-p2c-row]").forEach((el) => io.observe(el));
-    return () => io.disconnect();
+    const onScroll = () => {
+      if (Date.now() < lockUntil.current) return;
+      const top = root.getBoundingClientRect().top + 8;
+      for (const el of root.querySelectorAll<HTMLElement>("[data-p2c-row]")) {
+        const r = el.getBoundingClientRect();
+        if (r.top <= top && top < r.bottom) return setFocus(Number(el.dataset.p2cRow));
+      }
+    };
+    root.addEventListener("scroll", onScroll, { passive: true });
+    return () => root.removeEventListener("scroll", onScroll);
   }, [items]);
   useEffect(() => {
     api("/api/p2c/concepts").then((r) => (r.ok ? r.json() : [])).then(setAll).catch(() => {});
@@ -92,11 +101,11 @@ export default function Problem2ConceptsClient() {
       const t = e.target as HTMLElement;
       if (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA") return;
       if (e.key === "j" || e.key === "k") {
-        setFocus((f) => {
-          const n = Math.max(0, Math.min(items.length - 1, f + (e.key === "j" ? 1 : -1)));
-          document.querySelector(`[data-p2c-row="${n}"]`)?.scrollIntoView({ block: "start" });
-          return n;
-        });
+        const n = Math.max(0, Math.min(items.length - 1, focusRef.current + (e.key === "j" ? 1 : -1)));
+        lockUntil.current = Date.now() + 300;
+        focusRef.current = n;
+        setFocus(n);
+        document.querySelector(`[data-p2c-row="${n}"]`)?.scrollIntoView({ block: "start" });
       }
     };
     window.addEventListener("keydown", h);
@@ -150,18 +159,25 @@ export default function Problem2ConceptsClient() {
           </span>
         )}
       </div>
+      <div className="shrink-0 flex items-center gap-1 text-xs" data-testid="p2c-pagination">
+        <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-2 py-0.5 border border-white/10 rounded disabled:opacity-30">이전</button>
+        {pageNumbers(page, pages).map((n, i) =>
+          n === "…" ? (
+            <span key={`e${i}`} className="px-1 text-gray-500">…</span>
+          ) : (
+            <button key={n} data-testid={`p2c-page-${n}`} aria-current={n === page ? "page" : undefined} onClick={() => setPage(n)} className={`px-2 py-0.5 border rounded ${n === page ? "bg-orange-500/80 border-orange-500 text-white" : "border-white/10"}`}>{n}</button>
+          )
+        )}
+        <button disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className="px-2 py-0.5 border border-white/10 rounded disabled:opacity-30">다음</button>
+        <span className="ml-1">{page} / {pages}</span>
+        <span className="ml-auto text-gray-500">J/K 이동 · Enter 수동 수정 저장</span>
+      </div>
       {msg && <div className="shrink-0 text-xs text-red-300">{msg}</div>}
       {!items.length && !msg && <div className="shrink-0 text-xs text-gray-500">결과가 없습니다. CLI 로 실행하세요: npm run p2c -- run --scope pilot --call-models --write</div>}
-      <div ref={scrollerRef} data-testid="p2c-scroller" className="flex-1 min-h-0 overflow-y-auto snap-y snap-mandatory">
+      <div ref={scrollerRef} data-testid="p2c-scroller" className="flex-1 min-h-0 overflow-y-auto">
         {items.map((row, i) => (
           <Row key={row.id} idx={i} row={row} focused={i === focus} onFocus={() => setFocus(i)} all={all} onSaved={() => void load()} isCurrent={currentUnit?.problemId === row.id} onFab={() => openDock(row)} />
         ))}
-      </div>
-      <div className="shrink-0 flex items-center gap-2 text-xs">
-        <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-2 py-0.5 border border-white/10 rounded disabled:opacity-30">이전</button>
-        <span>{page} / {pages}</span>
-        <button disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className="px-2 py-0.5 border border-white/10 rounded disabled:opacity-30">다음</button>
-        <span className="text-gray-500">J/K 이동 · Enter 수동 수정 저장</span>
       </div>
       <ConceptSearchDock open={dockOpen} onClose={() => setDockOpen(false)} concepts={all} currentUnit={currentUnit} onAssign={assign} />
     </main>
@@ -213,7 +229,7 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
 
   const m = row.meta;
   return (
-    <div data-p2c-row={idx} onClick={onFocus} className="snap-start snap-always h-full shrink-0 overflow-y-auto box-border pb-2">
+    <div data-p2c-row={idx} onClick={onFocus}>
     <div className={`grid grid-cols-2 gap-3 rounded border p-2 ${isCurrent ? "border-sky-400 bg-sky-400/5" : focused ? "border-orange-500/60 bg-white/[0.03]" : "border-white/10"}`}>
       <div className="flex flex-col gap-1.5 text-xs min-w-0">
         <div className="relative flex flex-col gap-1.5 pr-9">
