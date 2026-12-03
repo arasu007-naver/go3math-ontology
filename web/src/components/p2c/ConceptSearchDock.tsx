@@ -10,7 +10,8 @@ type Props = {
   onClose: () => void;
   concepts: DockConceptVM[];
   currentUnit: { problemId: number; label: string } | null;
-  onAssign: (conceptId: string, role: "primary" | "secondary") => Promise<void>;
+  onAssign: (conceptId: string, role: "primary") => Promise<void>;
+  onAddSecondary: (conceptId: string) => string;
 };
 
 const byOrder = (a: number | null, b: number | null) => (a ?? Infinity) - (b ?? Infinity);
@@ -20,7 +21,7 @@ const cmpKey = (a: number[] | null, b: number[] | null) => {
   return 0;
 };
 
-export function ConceptSearchDock({ open, onClose, concepts, currentUnit, onAssign }: Props) {
+export function ConceptSearchDock({ open, onClose, concepts, currentUnit, onAssign, onAddSecondary }: Props) {
   const [subjectId, setSubjectId] = useState<string | null>(null);
   const [unitId, setUnitId] = useState<string | null>(null);
   const [conceptId, setConceptId] = useState<string | null>(null);
@@ -44,18 +45,28 @@ export function ConceptSearchDock({ open, onClose, concepts, currentUnit, onAssi
 
   if (!open) return null;
 
-  const assign = async (role: "primary" | "secondary") => {
+  const assign = async (role: "primary") => {
     if (!selected) return;
     setBusy(true);
     setErr(null);
     setOk(null);
     try {
       await onAssign(selected.id, role);
-      setOk(role === "primary" ? "주 개념으로 지정했습니다" : "보조 개념으로 지정했습니다");
+      setOk("주 개념으로 지정했습니다");
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+    }
+  };
+  const addSecondary = () => {
+    if (!selected) return;
+    setErr(null);
+    setOk(null);
+    try {
+      setOk(onAddSecondary(selected.id));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
     }
   };
   const chip = (on: boolean) => `px-2 py-0.5 rounded border text-xs ${on ? "bg-orange-500/80 border-orange-400 text-white" : "border-white/10 text-gray-300 hover:bg-white/10"}`;
@@ -81,7 +92,7 @@ export function ConceptSearchDock({ open, onClose, concepts, currentUnit, onAssi
       </div>
       <div className="flex gap-2">
         <button disabled={disabled} onClick={() => void assign("primary")} className="px-2 py-1 rounded bg-orange-500/80 text-white disabled:opacity-30">주 개념</button>
-        <button disabled={disabled} onClick={() => void assign("secondary")} className="px-2 py-1 rounded bg-sky-600/80 text-white disabled:opacity-30">보조 개념</button>
+        <button disabled={disabled} onClick={addSecondary} className="px-2 py-1 rounded bg-sky-600/80 text-white disabled:opacity-30">보조 개념</button>
       </div>
       <div className="relative">
         <button className="w-full text-left px-2 py-1 rounded border border-white/10 bg-white/5" onClick={() => setListOpen((v) => !v)}>

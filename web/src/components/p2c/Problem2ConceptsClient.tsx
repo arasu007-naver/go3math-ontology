@@ -103,7 +103,7 @@ export default function Problem2ConceptsClient() {
   }, [items.length]);
 
   const assign = useCallback(
-    async (conceptId: string, role: "primary" | "secondary") => {
+    async (conceptId: string, role: "primary") => {
       if (!currentUnit) throw new Error("문제를 먼저 고르세요.");
       const res = await api("/api/p2c/assign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ problemId: currentUnit.problemId, conceptId, role }) });
       if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `저장 실패 (HTTP ${res.status})`);
@@ -111,6 +111,17 @@ export default function Problem2ConceptsClient() {
     },
     [currentUnit, load]
   );
+  const adders = useRef(new Map<number, (id: string) => string>());
+  const registerAdder = useCallback((problemId: number, fn: ((id: string) => string) | null) => {
+    if (fn) adders.current.set(problemId, fn);
+    else adders.current.delete(problemId);
+  }, []);
+  const addSecondary = (conceptId: string) => {
+    if (!currentUnit) throw new Error("문제를 먼저 고르세요.");
+    const fn = adders.current.get(currentUnit.problemId);
+    if (!fn) throw new Error("현재 문제가 이 목록에 없습니다.");
+    return fn(conceptId);
+  };
   const openDock = (row: P2cRowVM) => {
     const m = row.meta;
     const info = [m.year && `${m.year}년`, m.month && `${m.month}월`, m.exam, m.subject, m.number != null && `${m.number}번`].filter(Boolean).join(" ");
@@ -166,15 +177,15 @@ export default function Problem2ConceptsClient() {
       {!items.length && !msg && <div className="shrink-0 text-xs text-gray-500">결과가 없습니다. CLI 로 실행하세요: npm run p2c -- run --scope pilot --call-models --write</div>}
       <div ref={scrollerRef} data-testid="p2c-scroller" className="flex-1 min-h-0 overflow-y-auto">
         {items.map((row, i) => (
-          <Row key={row.id} idx={i} row={row} focused={i === focus} onFocus={() => setFocus(i)} all={all} onSaved={() => void load()} isCurrent={currentUnit?.problemId === row.id} onFab={() => openDock(row)} />
+          <Row key={row.id} idx={i} row={row} focused={i === focus} onFocus={() => setFocus(i)} all={all} onSaved={() => void load()} isCurrent={currentUnit?.problemId === row.id} onFab={() => openDock(row)} registerAdder={registerAdder} />
         ))}
       </div>
-      <ConceptSearchDock open={dockOpen} onClose={() => setDockOpen(false)} concepts={all} currentUnit={currentUnit} onAssign={assign} />
+      <ConceptSearchDock open={dockOpen} onClose={() => setDockOpen(false)} concepts={all} currentUnit={currentUnit} onAssign={assign} onAddSecondary={addSecondary} />
     </main>
   );
 }
 
-function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { row: P2cRowVM; idx: number; focused: boolean; onFocus: () => void; all: DockConceptVM[]; onSaved: () => void; isCurrent: boolean; onFab: () => void }) {
+function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab, registerAdder }: { row: P2cRowVM; idx: number; focused: boolean; onFocus: () => void; all: DockConceptVM[]; onSaved: () => void; isCurrent: boolean; onFab: () => void; registerAdder: (problemId: number, fn: ((id: string) => string) | null) => void }) {
   const r = row.result;
   const [hl, setHl] = useState<Set<string>>(new Set());
   const [pick, setPick] = useState<string[]>(() => [...r.secondaryConceptIds]);
@@ -197,6 +208,32 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
   }, [row.concepts, all, pick, primaryId, secondaryKey]);
   const offered = useMemo(() => [...new Set([...(r.geminiConcepts ?? []), ...(r.claudeConcepts ?? []), ...row.candidateIds])], [r, row.candidateIds]);
     const jevModel = r.jevChoice && r.jevOptionMap ? r.jevOptionMap[r.jevChoice as "A" | "B"] : null;
+  const pickRef = useRef(pick);
+  useEffect(() => {
+    pickRef.current = pick;
+  });
+  const [forceOpen, setForceOpen] = useState(false);
+  const addSecondary = (conceptId: string): string => {
+    const cur = pickRef.current;
+    if (r.status === "applied") throw new Error("KG 에 반영된 문제는 여기서 바꾸지 않습니다.");
+    if (!r.primaryConceptId) throw new Error("주 개념을 먼저 정하세요.");
+    if (conceptId === r.primaryConceptId) throw new Error("이미 주 개념입니다.");
+    if (cur.includes(conceptId)) throw new Error("이미 수동 수정 목록에 있습니다.");
+    if (cur.length >= 2) throw new Error("보조 개념은 2개까지입니다. 수동 수정에서 하나를 빼고 다시 추가하세요.");
+    pickRef.current = [...cur, conceptId];
+    setPick(pickRef.current);
+    setForceOpen(true);
+    if (!offered.includes(conceptId)) setOutside(true);
+    return "수동 수정에 보조 개념으로 추가했습니다. '저장 (overridden)'으로 저장하세요.";
+  };
+  const adderRef = useRef(addSecondary);
+  useEffect(() => {
+    adderRef.current = addSecondary;
+  });
+  useEffect(() => {
+    registerAdder(row.id, (id) => adderRef.current(id));
+    return () => registerAdder(row.id, null);
+  }, [registerAdder, row.id]);
   const toggle = (id: string) => setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < 2 ? [...p, id] : p));
 
   const [deciding, setDeciding] = useState(false);
@@ -298,13 +335,19 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
             {r.finalUnitId && <span className="text-gray-500"> · 단원 {r.finalUnitId}</span>}
           </div>
         </div>
-        <details className="rounded border border-white/10 p-1.5" open={focused && (r.status === "human_review" || r.status === "needs_review")}>
+        <details className="rounded border border-white/10 p-1.5" open={forceOpen || (focused && (r.status === "human_review" || r.status === "needs_review"))} onToggle={(e) => setForceOpen(e.currentTarget.open)}>
           <summary className="cursor-pointer text-gray-400">수동 수정 (보조 개념 0~2개, 주 개념은 유지)</summary>
           <div className="flex flex-col gap-0.5 max-h-48 overflow-auto mt-1">
             {offered.map((id) => (
               <label key={id} className="flex gap-1.5 items-start">
                 <input type="checkbox" checked={pick.includes(id)} disabled={id === primaryId} onChange={() => toggle(id)} />
                 <span className={pick.includes(id) ? "text-white" : "text-gray-400"}>{id === primaryId && <b className="text-orange-300">주 </b>}{concepts[id]?.text ?? id}</span>
+              </label>
+            ))}
+            {pick.filter((id) => !offered.includes(id)).map((id) => (
+              <label key={id} className="flex gap-1.5 items-start">
+                <input type="checkbox" checked disabled={id === primaryId} onChange={() => toggle(id)} />
+                <span className="text-white">{concepts[id]?.text ?? id}</span>
               </label>
             ))}
           </div>
