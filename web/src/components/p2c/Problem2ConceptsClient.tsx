@@ -16,16 +16,6 @@ const PAGE_SIZE = 24;
 type Filters = { status: string; reason: string; source: string; subject: string; year: string };
 const EMPTY: Filters = { status: "", reason: "", source: "", subject: "", year: "" };
 
-const cmpKey = (a: number[] | null, b: number[] | null) => {
-  if (!a || !b) return a ? 1 : b ? -1 : 0;
-  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) - (b[i] ?? 0);
-  return 0;
-};
-// 서버의 rankByCurriculum 과 같은 규칙으로 미리보기만 한다(저장 때 서버가 다시 계산)
-function previewRank(ids: string[], c: Record<string, ConceptVM>) {
-  const s = [...ids].sort((a, b) => cmpKey(c[b]?.orderKey ?? null, c[a]?.orderKey ?? null) || (a.length - b.length || (a < b ? -1 : 1)));
-  return { primary: s[0], secondary: s.slice(1) };
-}
 const keyLabel = (k: number[] | null) => (k ? `과목${k[3]}·단원${k[4]}·깊이${k[5]}` : "순서 없음");
 
 export default function Problem2ConceptsClient() {
@@ -187,7 +177,7 @@ export default function Problem2ConceptsClient() {
 function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { row: P2cRowVM; idx: number; focused: boolean; onFocus: () => void; all: DockConceptVM[]; onSaved: () => void; isCurrent: boolean; onFab: () => void }) {
   const r = row.result;
   const [hl, setHl] = useState<Set<string>>(new Set());
-  const [pick, setPick] = useState<string[]>(() => (r.primaryConceptId ? [r.primaryConceptId, ...r.secondaryConceptIds] : []));
+  const [pick, setPick] = useState<string[]>(() => [...r.secondaryConceptIds]);
   const [outside, setOutside] = useState(false);
   const [search, setSearch] = useState("");
   const [reason, setReason] = useState("");
@@ -197,7 +187,7 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
   useEffect(() => {
     // 독 등으로 결과가 바뀌면 수동 수정 체크 상태를 새 결과에 맞춘다
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 재조회된 결과로 초기화
-    setPick(primaryId ? [primaryId, ...(secondaryKey ? secondaryKey.split(",") : [])] : []);
+    setPick(secondaryKey ? secondaryKey.split(",") : []);
   }, [primaryId, secondaryKey]);
   const concepts = useMemo(() => {
     const m = { ...row.concepts };
@@ -206,13 +196,25 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
     return m;
   }, [row.concepts, all, pick, primaryId, secondaryKey]);
   const offered = useMemo(() => [...new Set([...(r.geminiConcepts ?? []), ...(r.claudeConcepts ?? []), ...row.candidateIds])], [r, row.candidateIds]);
-  const preview = pick.length ? previewRank(pick, concepts) : null;
-  const jevModel = r.jevChoice && r.jevOptionMap ? r.jevOptionMap[r.jevChoice as "A" | "B"] : null;
-  const toggle = (id: string) => setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < 3 ? [...p, id] : p));
+    const jevModel = r.jevChoice && r.jevOptionMap ? r.jevOptionMap[r.jevChoice as "A" | "B"] : null;
+  const toggle = (id: string) => setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < 2 ? [...p, id] : p));
 
+  const [deciding, setDeciding] = useState(false);
+  const [decideErr, setDecideErr] = useState<string | null>(null);
+  const decide = async (conceptId: string) => {
+    setDecideErr(null);
+    setDeciding(true);
+    try {
+      const res = await api("/api/p2c/assign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ problemId: row.id, conceptId, role: "primary" }) });
+      if (!res.ok) return setDecideErr(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `저장 실패 (HTTP ${res.status})`);
+      onSaved();
+    } finally {
+      setDeciding(false);
+    }
+  };
   const save = async () => {
     setErr(null);
-    const res = await api("/api/p2c/override", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ problemId: row.id, conceptIds: pick, reason, allowOutside: outside }) });
+    const res = await api("/api/p2c/override", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ problemId: row.id, conceptIds: pick, reason, allowOutside: outside, mode: "secondary" }) });
     if (!res.ok) return setErr(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `저장 실패 (HTTP ${res.status})`);
     onSaved();
   };
@@ -221,7 +223,7 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
     const h = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.closest?.("[data-testid=p2c-concept-dock]")) return;
-      if (e.key === "Enter" && t.tagName !== "TEXTAREA" && t.tagName !== "SELECT" && pick.length) void save();
+      if (e.key === "Enter" && t.tagName !== "TEXTAREA" && t.tagName !== "SELECT" && r.primaryConceptId) void save();
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
@@ -280,7 +282,7 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
           ))}
         </div>
         {(["gemini", "claude"] as const).map((name) => (
-          <Proposal key={name} name={name} picks={row[name]} primary={name === "gemini" ? r.geminiPrimary : r.claudePrimary} order={name === "gemini" ? r.geminiConcepts : r.claudeConcepts} concepts={concepts} onHover={setHl} chosen={jevModel === name} />
+          <Proposal key={name} name={name} picks={row[name]} primary={name === "gemini" ? r.geminiPrimary : r.claudePrimary} order={name === "gemini" ? r.geminiConcepts : r.claudeConcepts} concepts={concepts} onHover={setHl} chosen={jevModel === name} showDecide={r.primaryAgree === false} onDecide={(id) => void decide(id)} decidedId={r.primaryConceptId} busy={deciding} />
         ))}
         <div className="rounded border border-white/10 p-1.5">
           {r.primaryAgree === true && <div className="text-emerald-300">주 개념 일치 → 보조 병합</div>}
@@ -289,6 +291,7 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
               불일치 → JEV {r.jevChoice ? `${r.jevChoice}(${jevModel}) 선택, confidence ${r.jevConfidence?.toFixed(2)}, 확률 ${JSON.stringify(r.jevProbabilities)}` : "판정 전/실패"}
             </div>
           )}
+          {decideErr && <div className="text-red-300" data-testid="p2c-row-error">{decideErr}</div>}
           <div className="mt-1">
             최종 주: <b className="text-orange-300">{r.primaryConceptId ? concepts[r.primaryConceptId]?.text ?? r.primaryConceptId : "-"}</b>
             {r.secondaryConceptIds.length > 0 && <> · 보조: {r.secondaryConceptIds.map((x) => concepts[x]?.text ?? x).join(" / ")}</>}
@@ -296,12 +299,12 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
           </div>
         </div>
         <details className="rounded border border-white/10 p-1.5" open={focused && (r.status === "human_review" || r.status === "needs_review")}>
-          <summary className="cursor-pointer text-gray-400">수동 수정 (1~3개, 주/보조는 교육과정 순서로 자동)</summary>
+          <summary className="cursor-pointer text-gray-400">수동 수정 (보조 개념 0~2개, 주 개념은 유지)</summary>
           <div className="flex flex-col gap-0.5 max-h-48 overflow-auto mt-1">
             {offered.map((id) => (
               <label key={id} className="flex gap-1.5 items-start">
-                <input type="checkbox" checked={pick.includes(id)} onChange={() => toggle(id)} />
-                <span className={pick.includes(id) ? "text-white" : "text-gray-400"}>{concepts[id]?.text ?? id}</span>
+                <input type="checkbox" checked={pick.includes(id)} disabled={id === primaryId} onChange={() => toggle(id)} />
+                <span className={pick.includes(id) ? "text-white" : "text-gray-400"}>{id === primaryId && <b className="text-orange-300">주 </b>}{concepts[id]?.text ?? id}</span>
               </label>
             ))}
           </div>
@@ -314,21 +317,19 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
               {search.length >= 1 &&
                 all.filter((c) => !offered.includes(c.id) && c.text.includes(search)).slice(0, 8).map((c) => (
                   <label key={c.id} className="flex gap-1.5 items-start">
-                    <input type="checkbox" checked={pick.includes(c.id)} onChange={() => toggle(c.id)} />
-                    <span className="text-gray-400">{c.text}</span>
+                    <input type="checkbox" checked={pick.includes(c.id)} disabled={c.id === primaryId} onChange={() => toggle(c.id)} />
+                    <span className="text-gray-400">{c.id === primaryId && <b className="text-orange-300">주 </b>}{c.text}</span>
                   </label>
                 ))}
             </div>
           )}
           <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="사유" className="mt-1 w-full bg-white/5 border border-white/10 rounded px-1.5 py-0.5" />
-          {preview && (
-            <div className="mt-1 text-gray-400">
-              → 주: {concepts[preview.primary]?.text ?? preview.primary}
-              {preview.secondary.length > 0 && <> / 보조: {preview.secondary.map((x) => concepts[x]?.text ?? x).join(", ")}</>}
-            </div>
-          )}
+          <div className="mt-1 text-gray-400">
+            → 주: {primaryId ? concepts[primaryId]?.text ?? primaryId : "-"} / 보조: {pick.length ? pick.map((x) => concepts[x]?.text ?? x).join(", ") : "없음"}
+          </div>
           {err && <div className="text-red-300">{err}</div>}
-          <button disabled={!pick.length} onClick={() => void save()} className="mt-1 px-2 py-0.5 rounded bg-orange-500/80 text-white disabled:opacity-30">저장 (overridden)</button>
+          <button disabled={!r.primaryConceptId} onClick={() => void save()} className="mt-1 px-2 py-0.5 rounded bg-orange-500/80 text-white disabled:opacity-30">저장 (overridden)</button>
+          {!r.primaryConceptId && <span className="ml-2 text-gray-400">주 개념을 먼저 정하세요.</span>}
         </details>
       </div>
     </div>
@@ -336,7 +337,7 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab }: { r
   );
 }
 
-function Proposal({ name, picks, primary, order, concepts, onHover, chosen }: { name: string; picks: ModelPicksVM | null; primary: string | null; order: string[] | null; concepts: Record<string, ConceptVM>; onHover: (s: Set<string>) => void; chosen: boolean }) {
+function Proposal({ name, picks, primary, order, concepts, onHover, chosen, showDecide, onDecide, decidedId, busy }: { name: string; picks: ModelPicksVM | null; primary: string | null; order: string[] | null; concepts: Record<string, ConceptVM>; onHover: (s: Set<string>) => void; chosen: boolean; showDecide: boolean; onDecide: (conceptId: string) => void; decidedId: string | null; busy: boolean }) {
   const byId = new Map((picks?.concepts ?? []).map((p) => [p.id, p]));
   return (
     <div className={`rounded border p-1.5 ${chosen ? "border-sky-400/60" : "border-white/10"}`}>
@@ -347,7 +348,22 @@ function Proposal({ name, picks, primary, order, concepts, onHover, chosen }: { 
         const p = byId.get(id);
         return (
           <div key={id} className="flex gap-1.5 items-start" onMouseEnter={() => onHover(new Set(p?.evidenceSteps ?? []))} onMouseLeave={() => onHover(new Set())}>
-            {id === primary ? <span className="px-1 rounded bg-orange-500/30 text-orange-200 shrink-0">주</span> : <span className="px-1 text-gray-600 shrink-0">보</span>}
+            {id === primary ? (
+              <>
+                <span className="px-1 rounded bg-orange-500/30 text-orange-200 shrink-0">주</span>
+                {showDecide && (
+                  <button
+                    type="button"
+                    data-testid={`p2c-decide-${name}`}
+                    disabled={decidedId === id || busy}
+                    onClick={(e) => { e.stopPropagation(); onDecide(id); }}
+                    className="px-1.5 rounded-full bg-red-600 text-white text-[11px] shrink-0 hover:bg-red-500 disabled:opacity-40"
+                  >
+                    결정
+                  </button>
+                )}
+              </>
+            ) : <span className="px-1 text-gray-600 shrink-0">보</span>}
             <span className="flex-1">{concepts[id]?.text ?? id}</span>
             <span className="text-gray-500 shrink-0">{keyLabel(concepts[id]?.orderKey ?? null)} · {p ? p.prob.toFixed(2) : "-"} · {(p?.evidenceSteps ?? []).join(",")}</span>
           </div>

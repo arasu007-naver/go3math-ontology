@@ -196,6 +196,27 @@ test("수동 수정: 주/보조 자동 계산, 후보 밖은 체크+사유 필�
   assert.throws(() => applyManual(null, { conceptIds: ["555"], reason: "x", allowOutside: true }, ctx), OverrideError);
 });
 
+test("보조 개념 등록(applySecondary): 주 개념 유지, 보조만 덮어씀", async () => {
+  const { applySecondary, applyManual, OverrideError } = await import("./override.ts");
+  const { order: o, unitOf } = fixtureOrder();
+  const ctx = { allowed: new Set(["101", "201", "203"]), known: new Set(["101", "201", "202", "203", "204"]), problemId: 1 };
+  const before = applyManual(null, { conceptIds: ["202"], reason: "x", allowOutside: true }, { ...ctx, order: o, unitOf });
+  const inp = (conceptIds: string[], reason = "", allowOutside = false) => ({ conceptIds, reason, allowOutside });
+  const code = (f: () => unknown, status: number) => assert.throws(f, (e) => e instanceof OverrideError && e.status === status);
+  const r = applySecondary({ ...before, reviewReasons: ["order_tie"] }, inp(["203", "101"]), ctx);
+  assert.deepEqual([r.status, r.decisionSource, r.primaryConceptId, r.finalUnitId, r.secondaryConceptIds, r.reviewReasons], ["overridden", "manual", "202", before.finalUnitId, ["203", "101"], []]);
+  assert.deepEqual(applySecondary(before, inp([]), ctx).secondaryConceptIds, []);
+  code(() => applySecondary(before, inp(["101", "201", "203"]), ctx), 400);
+  code(() => applySecondary(before, inp(["101", "101"]), ctx), 400);
+  code(() => applySecondary(before, inp(["202"], "x", true), ctx), 400);
+  code(() => applySecondary({ ...before, primaryConceptId: null }, inp(["101"]), ctx), 400);
+  code(() => applySecondary(null, inp(["101"]), ctx), 400);
+  code(() => applySecondary({ ...before, status: "applied" }, inp(["101"]), ctx), 409);
+  code(() => applySecondary(before, inp(["204"]), ctx), 400);
+  assert.deepEqual(applySecondary(before, inp(["204"], "해답", true), ctx).secondaryConceptIds, ["204"]);
+  code(() => applySecondary(before, inp(["555"], "x", true), ctx), 400);
+});
+
 test("역할 지정(applyAssign): 주/보조 직접 지정과 오류", async () => {
   const { applyAssign } = await import("./assign.ts");
   const { OverrideError } = await import("./override.ts");

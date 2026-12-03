@@ -1,6 +1,6 @@
 import { buildProblemInput } from "@/lib/p2c/input";
 import { applyAssign, type AssignRole } from "@/lib/p2c/assign";
-import { OverrideError, applyManual } from "@/lib/p2c/override";
+import { OverrideError, applyManual, applySecondary } from "@/lib/p2c/override";
 import { kgPool } from "@/lib/p2c/server/db";
 import { loadConceptPool, type ConceptPool } from "@/lib/p2c/server/kg";
 import { getRawProblems } from "@/lib/p2c/server/legacy";
@@ -145,6 +145,39 @@ export async function saveOverride(problemId: number, conceptIds: string[], reas
     );
     await client.query(`INSERT INTO p2c.manual_override (problem_id, before, after, reason, actor) VALUES ($1, $2, $3, $4, $5)`, [
       problemId, before ? JSON.stringify(before) : null, JSON.stringify(after), reason || null, actor,
+    ]);
+    await client.query("COMMIT");
+    return after;
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+export async function saveSecondary(problemId: number, conceptIds: string[], reason: string, allowOutside: boolean, actor: string): Promise<ProblemResult> {
+  const pool = await conceptPool();
+  const client = await db().connect();
+  try {
+    await client.query("BEGIN");
+    const cur = (await client.query(`SELECT * FROM p2c.problem_result WHERE problem_id = $1 FOR UPDATE`, [problemId])).rows[0];
+    const before = cur ? toResult(cur) : null;
+    const calls = await client.query(
+      `SELECT request_summary, output FROM p2c.model_call WHERE problem_id = $1 AND model_name <> 'jev' AND error IS NULL ORDER BY id DESC LIMIT 4`,
+      [problemId]
+    );
+    const allowed = new Set<string>([...(before?.geminiConcepts ?? []), ...(before?.claudeConcepts ?? [])]);
+    for (const c of calls.rows) for (const id of c.request_summary?.candidateIds ?? []) allowed.add(id);
+    const after = applySecondary(before, { conceptIds, reason, allowOutside }, { allowed, known: new Set(pool.rows.map((r) => r.id)), problemId });
+    const ph = RESULT_COLS.map((_, i) => `$${i + 1}`).join(",");
+    await client.query(
+      `INSERT INTO p2c.problem_result (${RESULT_COLS.join(",")}) VALUES (${ph})
+       ON CONFLICT (problem_id) DO UPDATE SET ${RESULT_COLS.slice(1).map((c) => `${c} = EXCLUDED.${c}`).join(", ")}, updated_at = now()`,
+      resultValues(after)
+    );
+    await client.query(`INSERT INTO p2c.manual_override (problem_id, before, after, reason, actor) VALUES ($1, $2, $3, $4, $5)`, [
+      problemId, before ? JSON.stringify(before) : null, JSON.stringify(after), reason.trim() || `보조개념 등록: ${conceptIds.join(",")}`, actor,
     ]);
     await client.query("COMMIT");
     return after;
