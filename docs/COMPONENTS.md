@@ -86,6 +86,7 @@
 - **p2c-schema.md**: `docs/p2c-schema.md`
 - **p2cSchemaNames**: `web/src/lib/p2c/schema-names.ts`
 - **db-setup-p2c**: `web/scripts/db-setup-p2c.mjs`
+- **db-import-book-indices**: `web/scripts/db-import-book-indices.ts`
 - **curriculum-seed.json**: `web/db/curriculum-seed.json`
 - **level-high.json**: `web/db/level-high.json`
 - **level-middle.json**: `web/db/level-middle.json`
@@ -170,6 +171,7 @@
 ## 유틸
 
 - **bookIndices**: `web/src/lib/bookIndices.ts`
+- **bookIndicesFile**: `web/src/lib/bookIndicesFile.ts`
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`
 - **format**: `web/src/lib/format.ts`
 - **toc**: `web/src/lib/toc.ts`

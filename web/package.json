@@ -17,7 +17,8 @@
     "p2c": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/p2c.ts",
     "db:import-middle": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-levels.mjs db/level-middle.json",
     "db:import-high": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-levels.mjs db/level-high.json",
-    "db:import-prereq": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-prereqs.mjs db/level-prereq.json"
+    "db:import-prereq": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-prereqs.mjs db/level-prereq.json",
+    "db:import-book-indices": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-book-indices.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
