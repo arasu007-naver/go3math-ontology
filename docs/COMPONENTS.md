@@ -222,6 +222,7 @@
 - **Go3 Math Ontology**: `go3math-ontology-26-10-05.md`
 - **exam_problems2concepts**: `specs/exam_problems2concepts.md`
 - **problem2concepts — 기출문제 → 개념 연동 구현 스펙 (v1.0)**: `docs/specs/207.md`
+- **index2concepts — 색인 → 개념 바인딩 스펙 (v1.0)**: `docs/specs/index2concepts.md`
 - **legacy2ontology: 선택한 개념들을 한 단원에 연결하는 ChapterDecisionDialog**: `docs/specs/chapter-decision-dialog.md`
 - **ChapterDecisionDialog Implementation Plan**: `docs/superpowers/plans/2026-12-05-chapter-decision-dialog.md`
 - **실행 가이드: NotebookLM 단원 콘텐츠 자동화**: `specs/execution-spec.md`
