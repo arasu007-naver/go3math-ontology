@@ -1,7 +1,7 @@
 import { Pool } from "pg";
-import type { DictionaryItem, FlashcardItem, QuizItem, BookIndexItem } from "./types";
-import { indexKey, linkIndexId, toPages } from "./bookIndices";
-import { isDescriptiveQuiz } from "./l2o/workLogUtil";
+import type { DictionaryItem, FlashcardItem, QuizItem, BookIndexItem } from "./types.ts";
+import { indexKey, linkIndexId, toPages } from "./bookIndices.ts";
+import { isDescriptiveQuiz } from "./l2o/workLogUtil.ts";
 
 const pool = new Pool(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {});
 
