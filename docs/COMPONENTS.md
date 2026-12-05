@@ -23,6 +23,7 @@
 - **Legacy2OntologyPage**: `web/src/app/legacy2ontology/page.tsx`
 - **Exam2ConceptsPage**: `web/src/app/exam2concepts/page.tsx`
 - **Problem2ConceptsPage**: `web/src/app/problem2concepts/page.tsx`
+- **Index2ConceptsPage**: `web/src/app/index2concepts/page.tsx`
 - **LoginPage**: `web/src/app/login/page.tsx`
 - **MdViewerPage**: `web/src/app/md-viewer/page.tsx`
 - **NetworkPage**: `web/src/app/network/page.tsx`
@@ -60,6 +61,7 @@
 - **ProblemRight**: `web/src/components/e2c/ProblemRight.tsx`
 - **Problem2ConceptsClient**: `web/src/components/p2c/Problem2ConceptsClient.tsx`
 - **ConceptSearchDock**: `web/src/components/p2c/ConceptSearchDock.tsx`
+- **Index2ConceptsClient**: `web/src/components/i2c/Index2ConceptsClient.tsx`
 
 ## 시각화
 
@@ -86,6 +88,11 @@
 - **p2c-schema.md**: `docs/p2c-schema.md`
 - **p2cSchemaNames**: `web/src/lib/p2c/schema-names.ts`
 - **db-setup-p2c**: `web/scripts/db-setup-p2c.mjs`
+- **i2c-schema.sql**: `web/db/i2c-schema.sql`
+- **i2c-schema.md**: `docs/i2c-schema.md`
+- **i2c-spec**: `docs/specs/index2concepts.md`
+- **i2cSchemaNames**: `web/src/lib/i2c/schema-names.ts`
+- **db-setup-i2c**: `web/scripts/db-setup-i2c.mjs`
 - **db-import-book-indices**: `web/scripts/db-import-book-indices.ts`
 - **curriculum-seed.json**: `web/db/curriculum-seed.json`
 - **level-high.json**: `web/db/level-high.json`
@@ -157,6 +164,18 @@
 - **p2cServerReport**: `web/src/lib/p2c/server/report.ts`
 - **p2cMain**: `web/src/lib/p2c/server/main.ts`
 - **p2c CLI**: `web/scripts/p2c.ts`
+- **i2cQueries**: `web/src/lib/server/i2cQueries.ts`
+- **i2cApiRoutes**: `web/src/app/api/i2c`
+- **i2cGeminiBinder**: `web/src/lib/i2c/adapters/gemini.ts`
+- **i2cClaudeBinder**: `web/src/lib/i2c/adapters/claude.ts`
+- **i2cJevAdapter**: `web/src/lib/i2c/adapters/jev.ts`
+- **i2cParse**: `web/src/lib/i2c/adapters/parse.ts`
+- **i2cDb**: `web/src/lib/i2c/server/db.ts`
+- **i2cKg**: `web/src/lib/i2c/server/kg.ts`
+- **i2cStore**: `web/src/lib/i2c/server/store.ts`
+- **i2cServerReport**: `web/src/lib/i2c/server/report.ts`
+- **i2cMain**: `web/src/lib/i2c/server/main.ts`
+- **i2c CLI**: `web/scripts/i2c.ts`
 - **agentPrompt**: `web/src/lib/server/agentPrompt.ts`
 - **agentQuery**: `web/src/lib/server/agentQuery.ts`
 - **agentTemplates**: `web/src/lib/server/agentTemplates.ts`
@@ -212,6 +231,18 @@
 - **p2cCli**: `web/src/lib/p2c/cli.ts`
 - **p2cTestkit**: `web/src/lib/p2c/testkit.ts`
 - **pageNumbers**: `web/src/lib/p2c/pageNumbers.ts`
+- **i2cTypes**: `web/src/lib/i2c/types.ts`
+- **i2cInput**: `web/src/lib/i2c/input.ts`
+- **i2cCandidates**: `web/src/lib/i2c/candidates.ts`
+- **i2cDecide**: `web/src/lib/i2c/decide.ts`
+- **i2cPrompt**: `web/src/lib/i2c/prompt.ts`
+- **i2cRunner**: `web/src/lib/i2c/runner.ts`
+- **i2cMemoryStore**: `web/src/lib/i2c/memoryStore.ts`
+- **i2cOverride**: `web/src/lib/i2c/override.ts`
+- **i2cApply**: `web/src/lib/i2c/apply.ts`
+- **i2cReport**: `web/src/lib/i2c/report.ts`
+- **i2cCli**: `web/src/lib/i2c/cli.ts`
+- **i2cTestkit**: `web/src/lib/i2c/testkit.ts`
 
 ## 문서
 

@@ -35,3 +35,25 @@ export function applyManual(before: IndexResult | null, input: OverrideInput, ct
 }
 
 export const isLocked = (r: IndexResult | null) => !!r && LOCKED.includes(r.status);
+
+// 개념 검색 독: 주/관련 개념을 직접 지정한다(후보 제약 없음, KG 에 있는 개념이면 된다).
+export type AssignRole = "primary" | "secondary";
+export function applyAssign(before: IndexResult | null, input: { conceptId: string; role: AssignRole }, ctx: { known: Set<string>; indexId: number }): IndexResult {
+  const { conceptId, role } = input;
+  if (!ctx.known.has(conceptId)) throw new OverrideError(`KG 에 없는 개념입니다: ${conceptId}`, 400);
+  if (before?.status === "applied") throw new OverrideError("KG 에 반영된 색인은 여기서 바꾸지 않습니다.", 409);
+  const base = before ?? emptyResult(ctx.indexId);
+  let primary = base.primaryConceptId;
+  let secondary = base.secondaryConceptIds;
+  if (role === "primary") {
+    primary = conceptId;
+    secondary = secondary.filter((x) => x !== conceptId);
+  } else {
+    if (!primary) throw new OverrideError("주 개념을 먼저 지정하세요.", 400);
+    if (conceptId === primary) throw new OverrideError("이미 주 개념입니다.", 400);
+    if (secondary.includes(conceptId)) throw new OverrideError("이미 관련 개념입니다.", 400);
+    if (secondary.length >= 2) throw new OverrideError("관련 개념은 2개까지입니다.", 400);
+    secondary = [...secondary, conceptId];
+  }
+  return { ...base, status: "overridden", decisionSource: "manual", primaryConceptId: primary, secondaryConceptIds: secondary, unbound: !primary };
+}
