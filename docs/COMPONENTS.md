@@ -52,6 +52,7 @@
 - **JobProgress**: `web/src/components/l2o/JobProgress.tsx`
 - **MigrateAllDialog**: `web/src/components/l2o/MigrateAllDialog.tsx`
 - **UnitDecisionDialog**: `web/src/components/l2o/UnitDecisionDialog.tsx`
+- **ChapterDecisionDialog**: `web/src/components/l2o/ChapterDecisionDialog.tsx`
 - **Exam2ConceptsClient**: `web/src/components/e2c/Exam2ConceptsClient.tsx`
 - **E2cJobBar**: `web/src/components/e2c/E2cJobBar.tsx`
 - **ErrorMessageModal**: `web/src/components/e2c/ErrorMessageModal.tsx`
@@ -126,6 +127,7 @@
 - **l2oOverride**: `web/src/lib/server/l2oOverride.ts`
 - **l2oSelect**: `web/src/lib/server/l2oSelect.ts`
 - **l2oUnits**: `web/src/lib/server/l2oUnits.ts`
+- **l2oBind**: `web/src/lib/server/l2oBind.ts`
 - **e2cLegacyDb**: `web/src/lib/server/e2cLegacyDb.ts`
 - **e2cPipeline**: `web/src/lib/server/e2cPipeline.ts`
 - **e2cJobs**: `web/src/lib/server/e2cJobs.ts`
@@ -173,6 +175,8 @@
 - **toc**: `web/src/lib/toc.ts`
 - **l2oDedupeUtil**: `web/src/lib/l2o/dedupe.ts`
 - **l2oUnitsUtil**: `web/src/lib/l2o/units.ts`
+- **l2oUnitTree**: `web/src/lib/l2o/unitTree.ts`
+- **l2oBindPlan**: `web/src/lib/l2o/bind.ts`
 - **e2cPrecedence**: `web/src/lib/e2c/precedence.ts`
 - **e2cVote**: `web/src/lib/e2c/vote.ts`
 - **e2cReview**: `web/src/lib/e2c/review.ts`
@@ -216,6 +220,8 @@
 - **Go3 Math Ontology**: `go3math-ontology-26-10-05.md`
 - **exam_problems2concepts**: `specs/exam_problems2concepts.md`
 - **problem2concepts — 기출문제 → 개념 연동 구현 스펙 (v1.0)**: `docs/specs/207.md`
+- **legacy2ontology: 선택한 개념들을 한 단원에 연결하는 ChapterDecisionDialog**: `docs/specs/chapter-decision-dialog.md`
+- **ChapterDecisionDialog Implementation Plan**: `docs/superpowers/plans/2026-12-05-chapter-decision-dialog.md`
 - **실행 가이드: NotebookLM 단원 콘텐츠 자동화**: `specs/execution-spec.md`
 - **Knowledge Graph DB 시각화 페이지 스펙**: `specs/knowledge-graph-visualization.md`
 - **math-concepts-to-kg-mapping-spec**: `specs/math-concepts-to-kg-mapping-spec.md`

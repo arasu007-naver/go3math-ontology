@@ -9,6 +9,7 @@ import JobProgress from "@/components/l2o/JobProgress";
 import HistoryDialog from "@/components/l2o/HistoryDialog";
 import MigrateAllDialog from "@/components/l2o/MigrateAllDialog";
 import UnitDecisionDialog from "@/components/l2o/UnitDecisionDialog";
+import ChapterDecisionDialog from "@/components/l2o/ChapterDecisionDialog";
 import { api } from "@/lib/api";
 import {
   SELECTORS,
@@ -204,6 +205,8 @@ export default function Legacy2OntologyClient({
     title: string;
   } | null>(null);
   const [historyGroup, setHistoryGroup] = useState<number | null>(null);
+  // 체크한 개념들 → 한 단원에 연결
+  const [chapterOpen, setChapterOpen] = useState(false);
   const runMigrateAll = async () => {
     const d: JobVM | null = await post("모두 이전", "/api/l2o/migrate-all", {
       confirm: true,
@@ -370,6 +373,23 @@ export default function Legacy2OntologyClient({
           busy={!!busy}
           onControl={controlJob}
           onClose={() => setJob(null)}
+        />
+      )}
+      {chapterOpen && (
+        <ChapterDecisionDialog
+          legacyIds={[...selected]}
+          rows={data.rows}
+          onClose={() => setChapterOpen(false)}
+          onDone={(msg, okIds, allOk) => {
+            showToast(msg);
+            setSelected((prev) => {
+              const next = new Set(prev);
+              for (const id of okIds) next.delete(id);
+              return next;
+            });
+            if (allOk) setChapterOpen(false);
+            router.refresh();
+          }}
         />
       )}
       {decide && (
@@ -615,6 +635,14 @@ export default function Legacy2OntologyClient({
             className="px-3 py-1 rounded-lg font-semibold bg-orange-500/80 text-white disabled:opacity-40"
           >
             같은 개념으로 묶기
+          </button>
+          <button
+            onClick={() => setChapterOpen(true)}
+            disabled={!!busy || jobRunning}
+            title="체크한 개념들을 2022 단원 하나에 연결합니다 (그룹이 없는 개념은 1인 그룹을 만듭니다)"
+            className="px-3 py-1 rounded-lg font-semibold bg-sky-500/80 text-white disabled:opacity-40"
+          >
+            단원에 연결
           </button>
           <button
             onClick={() => setSelected(new Set())}

@@ -354,6 +354,57 @@ export async function splitConcept(legacyId: number, actor: string) {
   });
 }
 
+// 일부 분리: 같은 그룹의 멤버 여러 개를 새 그룹 하나로 (단원에 연결할 때 체크한 개념만 떼어 낸다)
+export async function splitMembers(legacyIds: number[], actor: string) {
+  const ids = [...new Set(legacyIds)];
+  if (!ids.length) throw new EditError("떼어 낼 개념이 없습니다.");
+  return inTx(async (client) => {
+    const g = await groupOf(client, ids[0]);
+    for (const id of ids.slice(1))
+      if ((await groupOf(client, id)).id !== g.id) throw new EditError("떼어 낼 개념들이 같은 그룹이 아닙니다.");
+    const before = await membersOf(client, g.id);
+    if (ids.length >= before.length) throw new EditError("그룹 전체는 떼어 낼 수 없습니다.");
+    const rep = pickRepresentative((await getConceptsByIds(ids)).map(repInfo));
+    const r = await client.query(
+      `INSERT INTO l2o.dedupe_group (representative_legacy_id, method, status) VALUES ($1, 'manual', 'confirmed') RETURNING id`,
+      [rep]
+    );
+    const newId = Number(r.rows[0].id);
+    await client.query(`UPDATE l2o.dedupe_member SET group_id=$2, similarity=NULL, added_by=$3 WHERE legacy_concept_id = ANY($1::bigint[])`, [
+      ids,
+      newId,
+      actor,
+    ]);
+    await history(client, g.id, "split", { members: before }, { members: before.filter((x) => !ids.includes(x)), splitTo: newId }, actor);
+    await history(client, newId, "create", null, { members: ids, rep, from: g.id }, actor);
+    await repickRep(client, g.id, g.rep, actor);
+    return { groupId: newId, fromGroupId: g.id };
+  });
+}
+
+// 그룹이 없는 개념(중복제거 뒤에 추가된 is_on=1 개념)에 1인 그룹을 만든다. 제외(is_on=0)는 거부.
+export async function createSingleGroup(legacyId: number, actor: string) {
+  const [c] = await getConceptsByIds([legacyId]);
+  if (!c) throw new EditError(`원본 개념 #${legacyId} 를 찾을 수 없습니다.`);
+  if (!c.isOn) throw new EditError(`#${legacyId} 는 제외(is_on=0)된 개념입니다.`);
+  return inTx(async (client) => {
+    const has = await client.query(`SELECT group_id FROM l2o.dedupe_member WHERE legacy_concept_id = $1`, [legacyId]);
+    if (has.rows[0]) return { groupId: Number(has.rows[0].group_id) };
+    const r = await client.query(
+      `INSERT INTO l2o.dedupe_group (representative_legacy_id, method, status) VALUES ($1, 'manual', 'confirmed') RETURNING id`,
+      [legacyId]
+    );
+    const groupId = Number(r.rows[0].id);
+    await client.query(`INSERT INTO l2o.dedupe_member (legacy_concept_id, group_id, similarity, added_by) VALUES ($1, $2, NULL, $3)`, [
+      legacyId,
+      groupId,
+      actor,
+    ]);
+    await history(client, groupId, "create", null, { members: [legacyId], reason: "단원에 연결 (그룹 없음)" }, actor);
+    return { groupId };
+  });
+}
+
 // 대표 변경
 export async function setRepresentative(groupId: number, legacyId: number, actor: string) {
   return inTx(async (client) => {
