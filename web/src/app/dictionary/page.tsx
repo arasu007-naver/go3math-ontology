@@ -1041,7 +1041,7 @@ export default function DictionaryPage() {
             question: String(it.question || it["퀴즈"] || ""),
             options,
             correct_option_id: correctId,
-            explanation: String(it.explanation || it["답안"] || it.answer_and_explanation || ""),
+            explanation: String(it.explanation || it.model_answer || it.answer || it["답안"] || it.answer_and_explanation || ""),
             socratic_hints: Array.isArray(it.socratic_hints || it.socraticHints)
               ? (it.socratic_hints || it.socraticHints).map(String)
               : [],
@@ -1373,7 +1373,7 @@ export default function DictionaryPage() {
               question: String(it.question || it["퀴즈"] || ""),
               options,
               correct_option_id: correctId,
-              explanation: String(it.explanation || it["답안"] || it.answer_and_explanation || ""),
+              explanation: String(it.explanation || it.model_answer || it.answer || it["답안"] || it.answer_and_explanation || ""),
               socratic_hints: Array.isArray(it.socratic_hints || it.socraticHints)
                 ? (it.socratic_hints || it.socraticHints).map(String)
                 : [],
