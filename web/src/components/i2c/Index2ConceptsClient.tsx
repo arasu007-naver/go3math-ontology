@@ -1,5 +1,6 @@
 "use client";
 
+import { runBindFlow, type BindPost } from "@/lib/i2c/bindFlow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
@@ -69,23 +70,19 @@ export default function Index2ConceptsClient() {
     setBinding(true);
     setBindMsg(null);
     try {
-      const post = async (write: boolean) => {
+      const post: BindPost = async (write) => {
         const res = await api("/api/i2c/bind", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ write }) });
         const d = (await res.json().catch(() => null)) as (ApplySummary & { error?: string }) | null;
-        if (!res.ok || !d) {
-          setMsg(d?.error ?? `Bind 실패 (HTTP ${res.status})`);
-          return null;
-        }
-        return d;
+        if (!res.ok || !d) return { ok: false, error: d?.error ?? `Bind 실패 (HTTP ${res.status})` };
+        return { ok: true, summary: d };
       };
-      const dry = await post(false);
-      if (!dry) return;
-      if (dry.targets === 0) return setBindMsg("반영할 항목이 없습니다.");
-      if (!window.confirm(`대상 ${dry.targets}건(변경 없음 ${dry.unchanged}, 바인딩 없음 ${dry.unbound}) · 엣지 추가 ${dry.inserted}개 · 비활성화 ${dry.deactivated}개. KG(dev)에 반영할까요?`)) return;
-      const done = await post(true);
-      if (!done) return;
-      setBindMsg(`반영 완료: 대상 ${done.targets}건 / 추가 ${done.inserted} / 비활성화 ${done.deactivated} / applied ${done.applied}`);
-      await load();
+      const r = await runBindFlow(post, (t) => window.confirm(t));
+      if (r.kind === "error") setMsg(r.message);
+      else if (r.kind === "empty") setBindMsg(r.message);
+      else if (r.kind === "done") {
+        setBindMsg(r.message);
+        await load();
+      }
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e));
     } finally {

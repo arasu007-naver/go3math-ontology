@@ -1,4 +1,5 @@
 import { runApply, type ApplySummary } from "@/lib/i2c/apply";
+import { bindActor } from "@/lib/i2c/bindFlow";
 import { buildIndexInput } from "@/lib/i2c/input";
 import { OverrideError, applyAssign, applyManual, type AssignRole } from "@/lib/i2c/override";
 import { kgPool } from "@/lib/i2c/server/db";
@@ -177,7 +178,7 @@ export { OverrideError };
 export async function bindAll(write: boolean, actor: string): Promise<ApplySummary> {
   const client = await db().connect();
   try {
-    return await runApply(pgEdgeBackend(client, { actor: `i2c-web:${actor}` }), { write });
+    return await runApply(pgEdgeBackend(client, { actor: bindActor(actor) }), { write });
   } finally {
     client.release();
   }
