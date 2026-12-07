@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
+import type { ApplySummary } from "@/lib/i2c/apply";
 import { ConceptSearchDock } from "@/components/p2c/ConceptSearchDock";
 import { pageNumbers } from "@/lib/p2c/pageNumbers";
 import type { ConceptVM, DockConceptVM, I2cRowVM, I2cSummary, ModelPicksVM } from "@/lib/server/i2cQueries";
@@ -31,6 +32,8 @@ export default function Index2ConceptsClient() {
   const [all, setAll] = useState<DockConceptVM[]>([]);
   const [currentUnit, setCurrentUnit] = useState<{ problemId: number; label: string } | null>(null);
   const [dockOpen, setDockOpen] = useState(false);
+  const [binding, setBinding] = useState(false);
+  const [bindMsg, setBindMsg] = useState<string | null>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const resetTop = useRef(false);
   const lockUntil = useRef(0);
@@ -61,6 +64,34 @@ export default function Index2ConceptsClient() {
     setSum(d.summary);
     if (!reset) setFocus((f) => Math.min(f, Math.max(0, d.items.length - 1)));
   }, [page, filters]);
+
+  const bind = async () => {
+    setBinding(true);
+    setBindMsg(null);
+    try {
+      const post = async (write: boolean) => {
+        const res = await api("/api/i2c/bind", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ write }) });
+        const d = (await res.json().catch(() => null)) as (ApplySummary & { error?: string }) | null;
+        if (!res.ok || !d) {
+          setMsg(d?.error ?? `Bind 실패 (HTTP ${res.status})`);
+          return null;
+        }
+        return d;
+      };
+      const dry = await post(false);
+      if (!dry) return;
+      if (dry.targets === 0) return setBindMsg("반영할 항목이 없습니다.");
+      if (!window.confirm(`대상 ${dry.targets}건(변경 없음 ${dry.unchanged}, 바인딩 없음 ${dry.unbound}) · 엣지 추가 ${dry.inserted}개 · 비활성화 ${dry.deactivated}개. KG(dev)에 반영할까요?`)) return;
+      const done = await post(true);
+      if (!done) return;
+      setBindMsg(`반영 완료: 대상 ${done.targets}건 / 추가 ${done.inserted} / 비활성화 ${done.deactivated} / applied ${done.applied}`);
+      await load();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBinding(false);
+    }
+  };
 
   useEffect(() => {
     resetTop.current = true;
@@ -169,9 +200,11 @@ export default function Index2ConceptsClient() {
         )}
         <button disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className="px-2 py-0.5 border border-white/10 rounded disabled:opacity-30">다음</button>
         <span className="ml-1">{page} / {pages}</span>
+        <button type="button" data-testid="i2c-bind" disabled={binding} onClick={() => void bind()} className="px-2 py-0.5 rounded text-xs bg-emerald-600/80 text-white disabled:opacity-30">{binding ? "Bind 중…" : "Bind"}</button>
         <span className="ml-auto text-gray-500">J/K 이동 · Enter 수동 수정 저장</span>
       </div>
       {msg && <div className="shrink-0 text-xs text-red-300">{msg}</div>}
+      {bindMsg && <div className="shrink-0 text-xs text-emerald-300" data-testid="i2c-bind-result">{bindMsg}</div>}
       {!items.length && !msg && <div className="shrink-0 text-xs text-gray-500">결과가 없습니다. CLI 로 실행하세요: npm run i2c -- run --scope bundled --call-models --write</div>}
       <div ref={scrollerRef} data-testid="i2c-scroller" className="flex-1 min-h-0 overflow-y-auto">
         {items.map((row, i) => (

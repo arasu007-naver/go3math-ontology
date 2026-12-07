@@ -1,8 +1,9 @@
+import { runApply, type ApplySummary } from "@/lib/i2c/apply";
 import { buildIndexInput } from "@/lib/i2c/input";
 import { OverrideError, applyAssign, applyManual, type AssignRole } from "@/lib/i2c/override";
 import { kgPool } from "@/lib/i2c/server/db";
 import { loadConceptPool, type ConceptPool } from "@/lib/i2c/server/kg";
-import { RESULT_COLS, getRawBundles, resultValues, toResult } from "@/lib/i2c/server/store";
+import { RESULT_COLS, getRawBundles, pgEdgeBackend, resultValues, toResult } from "@/lib/i2c/server/store";
 import { BOOK, EXTERNAL_CATEGORIES, I2C } from "@/lib/i2c/schema-names";
 import type { IndexInput, IndexResult, Pick } from "@/lib/i2c/types";
 
@@ -171,3 +172,13 @@ export async function saveAssign(indexId: number, conceptId: string, role: Assig
 }
 
 export { OverrideError };
+
+// 확정된 i2c 결과를 kg.book_index_concept_edges 에 반영한다(CLI `i2c apply` 와 같은 runApply). dev 풀만 쓴다.
+export async function bindAll(write: boolean, actor: string): Promise<ApplySummary> {
+  const client = await db().connect();
+  try {
+    return await runApply(pgEdgeBackend(client, { actor: `i2c-web:${actor}` }), { write });
+  } finally {
+    client.release();
+  }
+}
