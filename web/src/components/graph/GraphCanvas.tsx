@@ -44,6 +44,10 @@ function formatNodeDisplayLabel(n: GraphNodeDTO): string {
   return n.label;
 }
 
+const MIN_ZOOM = 0.36;
+const MAX_ZOOM = 3;
+const clampZoom = (level: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, level));
+
 const GraphCanvas = forwardRef<
   GraphCanvasHandle,
   {
@@ -98,12 +102,12 @@ const GraphCanvas = forwardRef<
     zoomIn: () => {
       const c = cyRef.current;
       if (!c) return;
-      c.zoom({ level: c.zoom() * 1.25, renderedPosition: { x: c.width() / 2, y: c.height() / 2 } });
+      c.zoom({ level: clampZoom(c.zoom() * 1.25), renderedPosition: { x: c.width() / 2, y: c.height() / 2 } });
     },
     zoomOut: () => {
       const c = cyRef.current;
       if (!c) return;
-      c.zoom({ level: c.zoom() / 1.25, renderedPosition: { x: c.width() / 2, y: c.height() / 2 } });
+      c.zoom({ level: clampZoom(c.zoom() / 1.25), renderedPosition: { x: c.width() / 2, y: c.height() / 2 } });
     },
     centerNode: (id: string) => {
       const c = cyRef.current;
@@ -216,13 +220,15 @@ const GraphCanvas = forwardRef<
         elements,
         style: GRAPH_STYLESHEET,
         layout,
+        minZoom: MIN_ZOOM,
+        maxZoom: MAX_ZOOM,
       });
       cyRef.current = c;
 
       // tree 모드에서 노드 펼치기/접기 시 클릭한 노드의 화면 위치 고정
       const a = anchorRef.current;
       if (viewMode === "tree" && a && c.$id(a.id).nonempty()) {
-        c.zoom(a.zoom);
+        c.zoom(clampZoom(a.zoom));
         const p = c.$id(a.id).renderedPosition();
         c.panBy({ x: a.x - p.x, y: a.y - p.y });
       }
@@ -329,11 +335,11 @@ const GraphCanvas = forwardRef<
         expanding={expanding}
         onZoomIn={() => {
           const c = cyRef.current;
-          if (c) c.zoom({ level: c.zoom() * 1.25, renderedPosition: { x: c.width() / 2, y: c.height() / 2 } });
+          if (c) c.zoom({ level: clampZoom(c.zoom() * 1.25), renderedPosition: { x: c.width() / 2, y: c.height() / 2 } });
         }}
         onZoomOut={() => {
           const c = cyRef.current;
-          if (c) c.zoom({ level: c.zoom() / 1.25, renderedPosition: { x: c.width() / 2, y: c.height() / 2 } });
+          if (c) c.zoom({ level: clampZoom(c.zoom() / 1.25), renderedPosition: { x: c.width() / 2, y: c.height() / 2 } });
         }}
         onFit={() => cyRef.current?.fit(undefined, 36)}
         onCenterSelected={() => {
