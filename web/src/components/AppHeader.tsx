@@ -6,17 +6,11 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
 const NAV = [
-  { href: "/", label: "도서 입력" },
-  { href: "/dictionary", label: "딕셔너리" },
-  { href: "/network", label: "과목 그물" },
   { href: "/graph", label: "KG 그래프" },
-  { href: "/agent", label: "에이전트" },
-  { href: "/tables", label: "테이블" },
   { href: "/md-viewer", label: "MD 뷰어" },
-  { href: "/quiz-viewer", label: "퀴즈 뷰어" },
-  { href: "/aside", label: "Aside" },
   { href: "/legacy2ontology", label: "Legacy→KG" },
-  { href: "/utilities", label: "유틸리티" },
+  { href: "/problem2concepts", label: "Problem→Concepts" },
+  { href: "/index2concepts", label: "색인→Concepts" },
   { href: "/work-log", label: "작업 이력" },
 ];
 

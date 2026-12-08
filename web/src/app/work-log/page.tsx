@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Eye } from "lucide-react";
 import AppHeader from "@/components/AppHeader";
@@ -41,6 +42,17 @@ const ACTION: Record<string, string> = { create: "등록", update: "수정", del
 
 const timeOf = (iso: string) =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+
+const SHORTCUTS = [
+  { href: "/", label: "도서 입력" },
+  { href: "/dictionary", label: "딕셔너리" },
+  { href: "/network", label: "과목 그물" },
+  { href: "/agent", label: "에이전트" },
+  { href: "/tables", label: "테이블" },
+  { href: "/quiz-viewer", label: "퀴즈 뷰어" },
+  { href: "/aside", label: "Aside" },
+  { href: "/utilities", label: "유틸리티" },
+];
 
 // 작업 이력: 로그가 있는 하루(Asia/Seoul)가 한 페이지
 export default function WorkLogPage() {
@@ -97,6 +109,13 @@ export default function WorkLogPage() {
     <div className="min-h-screen flex flex-col">
       <AppHeader subtitle="작업 이력" />
       <main className="flex-1 p-6 max-w-5xl w-full mx-auto">
+        <nav aria-label="바로가기" className="flex flex-wrap items-center gap-2 mb-4">
+          {SHORTCUTS.map((s) => (
+            <Link key={s.href} href={s.href} className="px-3 py-1.5 rounded-lg border border-white/10 text-xs font-semibold text-gray-300 hover:bg-white/10 hover:text-white">
+              {s.label}
+            </Link>
+          ))}
+        </nav>
         <div className="flex flex-wrap items-center gap-3 mb-4">
           <span className="text-sm font-bold text-white">전체 {data?.total ?? 0}건</span>
           {data?.date && (
