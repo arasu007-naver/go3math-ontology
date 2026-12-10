@@ -9,7 +9,19 @@ function db() {
   if (pool) return pool;
   const uri = process.env.MARIADB_DSN;
   if (!uri) throw new Error("MARIADB_DSN 이 설정되지 않았습니다.");
-  pool = mysql.createPool({ uri, connectionLimit: 4, dateStrings: true });
+  // 원격 DB 라 오래 놀던 연결이 중간(NAT·서버 wait_timeout)에서 조용히 끊기면, 그 연결로 보낸 쿼리가
+  // 응답 없이 멈춰 페이지가 "Rendering…" 에서 안 넘어간다. 놀던 연결은 30초 뒤 닫고(maxIdle 0),
+  // TCP keepalive 를 10초부터 보내 끊긴 연결을 빨리 알아챈다.
+  pool = mysql.createPool({
+    uri,
+    connectionLimit: 4,
+    dateStrings: true,
+    maxIdle: 0,
+    idleTimeout: 30_000,
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 10_000,
+    connectTimeout: 10_000,
+  });
   pool.pool.on("connection", (conn) => conn.query("SET SESSION TRANSACTION READ ONLY"));
   return pool;
 }

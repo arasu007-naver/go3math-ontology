@@ -21,6 +21,7 @@
 - **DictionaryPage**: `web/src/app/dictionary/page.tsx`
 - **GraphPage**: `web/src/app/graph/page.tsx`
 - **Legacy2OntologyPage**: `web/src/app/legacy2ontology/page.tsx`
+- **Legacy2OntologyLoading**: `web/src/app/legacy2ontology/loading.tsx`
 - **Exam2ConceptsPage**: `web/src/app/exam2concepts/page.tsx`
 - **Problem2ConceptsPage**: `web/src/app/problem2concepts/page.tsx`
 - **Index2ConceptsPage**: `web/src/app/index2concepts/page.tsx`
