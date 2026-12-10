@@ -163,6 +163,8 @@
 - **e2cBatchGemini**: `web/src/lib/e2c/adapters/batch/gemini.ts`
 - **p2cQueries**: `web/src/lib/server/p2cQueries.ts`
 - **p2cApiRoutes**: `web/src/app/api/p2c`
+- **l2oFixRequestRoute**: `web/src/app/api/l2o/fix-request/route.ts`
+- **fixRequestHelper**: `web/src/lib/p2c/fixRequest.ts`
 - **p2cClaudeExtractor**: `web/src/lib/p2c/adapters/claude.ts`
 - **p2cGeminiExtractor**: `web/src/lib/p2c/adapters/gemini.ts`
 - **p2cJevAdapter**: `web/src/lib/p2c/adapters/jev.ts`

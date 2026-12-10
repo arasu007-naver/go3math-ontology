@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Pin } from "lucide-react";
+import { Bookmark, Pin } from "lucide-react";
 import MathView from "@/components/MathView";
 import GroupEditDialog from "@/components/l2o/GroupEditDialog";
 import JobProgress from "@/components/l2o/JobProgress";
@@ -719,10 +719,41 @@ function LeftConceptCell({
   onCheck: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [fix, setFix] = useState<{ busy: boolean; ok: boolean; msg: string | null }>({ busy: false, ok: false, msg: null });
   const c = row.legacy;
+  const requestFixOnce = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (fix.busy) return;
+    setFix({ busy: true, ok: false, msg: null });
+    try {
+      const r = await api("/api/l2o/fix-request", {
+        method: "POST",
+        body: JSON.stringify({ legacyId: c.id }),
+      });
+      if (r.ok) {
+        setFix({ busy: false, ok: true, msg: "수정 요청을 보냈습니다" });
+      } else {
+        const d = (await r.json().catch(() => ({}))) as { error?: string };
+        setFix({ busy: false, ok: false, msg: d.error || `수정 요청 실패 (HTTP ${r.status})` });
+      }
+    } catch {
+      setFix({ busy: false, ok: false, msg: "수정 요청 실패 (네트워크 오류)" });
+    }
+  };
   const long = c.statement.length > 120 || c.statement.split("\n").length > 3;
   return (
-    <div className="flex gap-2 min-w-0">
+    <div className="relative flex gap-2 min-w-0 pr-7">
+      <button
+        type="button"
+        aria-label="수정 요청"
+        title="수정 요청"
+        data-testid="l2o-fix-request"
+        onClick={requestFixOnce}
+        disabled={fix.busy}
+        className="absolute top-0 right-0 p-1 text-gray-400 hover:text-orange-400 disabled:opacity-50"
+      >
+        <Bookmark size={14} fill={fix.ok ? "currentColor" : "none"} />
+      </button>
       <input
         type="checkbox"
         checked={checked}
@@ -771,6 +802,14 @@ function LeftConceptCell({
               </a>
             ))}
           </div>
+        )}
+        {fix.msg && (
+          <p
+            data-testid="l2o-fix-request-msg"
+            className={`text-[10px] mt-1 ${fix.ok ? "text-emerald-400" : "text-red-400"}`}
+          >
+            {fix.msg}
+          </p>
         )}
       </div>
     </div>

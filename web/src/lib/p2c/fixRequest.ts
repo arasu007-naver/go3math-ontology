@@ -4,12 +4,17 @@ export function parseProblemId(body: unknown): number | null {
   return typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null;
 }
 
-export async function requestFix(problemId: number, token: string, baseUrl: string, fetchFn: typeof fetch = fetch): Promise<{ status: number; body: Record<string, unknown> }> {
+export function parseLegacyId(body: unknown): number | null {
+  const v = (body as { legacyId?: unknown } | null)?.legacyId;
+  return typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null;
+}
+
+export async function requestFix(problemId: number, token: string, baseUrl: string, fetchFn: typeof fetch = fetch, sourceType: "UNIT" | "MATH_CONCEPT" = "UNIT"): Promise<{ status: number; body: Record<string, unknown> }> {
   try {
     const res = await fetchFn(`${baseUrl}/api/unit-fix-requests`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ sourceType: "UNIT", sourceId: problemId }),
+      body: JSON.stringify({ sourceType, sourceId: problemId }),
       cache: "no-store",
     });
     if (res.status === 201) {
