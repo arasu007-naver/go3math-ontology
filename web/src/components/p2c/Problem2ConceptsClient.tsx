@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark } from "lucide-react";
+import { Wrench } from "lucide-react";
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import { ConceptSearchDock } from "@/components/p2c/ConceptSearchDock";
@@ -297,7 +297,7 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab, regis
             onClick={(e) => { e.stopPropagation(); onFocus(); void sendFix(); }}
             className="absolute top-0 right-8 flex h-7 w-7 items-center justify-center rounded-full bg-orange-500 text-white shadow-sm shadow-orange-500/30 hover:bg-orange-400 disabled:opacity-50"
           >
-            <Bookmark size={20} strokeWidth={3} fill={fixDone ? "currentColor" : "none"} />
+            <Wrench size={20} strokeWidth={3} fill={fixDone ? "currentColor" : "none"} />
           </button>
           <button
             type="button"

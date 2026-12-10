@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Bookmark, Pin } from "lucide-react";
+import { Pin, Wrench } from "lucide-react";
 import MathView from "@/components/MathView";
 import GroupEditDialog from "@/components/l2o/GroupEditDialog";
 import JobProgress from "@/components/l2o/JobProgress";
@@ -752,7 +752,7 @@ function LeftConceptCell({
         disabled={fix.busy}
         className="absolute top-0 right-0 flex h-7 w-7 items-center justify-center rounded-full bg-orange-500 text-white shadow-sm shadow-orange-500/30 hover:bg-orange-400 disabled:opacity-50"
       >
-        <Bookmark size={20} strokeWidth={3} fill={fix.ok ? "currentColor" : "none"} />
+        <Wrench size={20} strokeWidth={3} fill={fix.ok ? "currentColor" : "none"} />
       </button>
       <input
         type="checkbox"

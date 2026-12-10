@@ -5,7 +5,7 @@ import { OverrideError, applyAssign, applyManual, type AssignRole } from "@/lib/
 import { kgPool } from "@/lib/i2c/server/db";
 import { loadConceptPool, type ConceptPool } from "@/lib/i2c/server/kg";
 import { RESULT_COLS, getRawBundles, pgEdgeBackend, resultValues, toResult } from "@/lib/i2c/server/store";
-import { BOOK, EXTERNAL_CATEGORIES, I2C } from "@/lib/i2c/schema-names";
+import { BOOK, EXTERNAL_CATEGORIES, I2C, KG } from "@/lib/i2c/schema-names";
 import type { IndexInput, IndexResult, Pick } from "@/lib/i2c/types";
 
 // /index2concepts 검토 화면용 조회·수동 수정(dev DB). 색인 묶음은 읽기만 한다.
@@ -182,4 +182,15 @@ export async function bindAll(write: boolean, actor: string): Promise<ApplySumma
   } finally {
     client.release();
   }
+}
+
+// 수정요청 대상: 색인 항목의 주 개념 → 그 KG 개념의 legacy id(source_id, apiv3 MATH_CONCEPT 의 sourceId).
+// 주 개념이 없거나 legacy 원본이 없으면 null.
+export async function legacyIdOfPrimary(indexId: number): Promise<number | null> {
+  const r = await db().query(
+    `SELECT c.source_id FROM ${I2C.indexResult} r JOIN ${KG.concepts} c ON c.id = r.primary_concept_id::bigint
+      WHERE r.index_id = $1 AND c.source_id > 0`,
+    [indexId]
+  );
+  return r.rows[0] ? Number(r.rows[0].source_id) : null;
 }

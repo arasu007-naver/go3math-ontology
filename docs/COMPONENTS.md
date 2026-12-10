@@ -165,6 +165,7 @@
 - **p2cQueries**: `web/src/lib/server/p2cQueries.ts`
 - **p2cApiRoutes**: `web/src/app/api/p2c`
 - **l2oFixRequestRoute**: `web/src/app/api/l2o/fix-request/route.ts`
+- **i2cFixRequestRoute**: `web/src/app/api/i2c/fix-request/route.ts`
 - **fixRequestHelper**: `web/src/lib/p2c/fixRequest.ts`
 - **p2cClaudeExtractor**: `web/src/lib/p2c/adapters/claude.ts`
 - **p2cGeminiExtractor**: `web/src/lib/p2c/adapters/gemini.ts`
