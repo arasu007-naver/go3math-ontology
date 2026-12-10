@@ -1,7 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
 import MathView from "@/components/MathView";
+import { clampDockWidth, dockMaxWidth, DOCK_DEFAULT_WIDTH, DOCK_MIN_WIDTH } from "@/lib/p2c/dockWidth";
 import type { DockConceptVM } from "@/lib/server/p2cQueries";
 
 // 개념 검색 독(tutor-web ConceptListMenu 이식): 과목 칩 → 단원 칩 → 개념 드롭다운 → 제목·설명 → 주/보조 지정
@@ -29,6 +31,51 @@ export function ConceptSearchDock({ open, onClose, concepts, currentUnit, onAssi
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+
+  const [width, setWidth] = useState(DOCK_DEFAULT_WIDTH);
+  const [vw, setVw] = useState(1920);
+  const drag = useRef<{ x: number; w: number } | null>(null);
+
+  useEffect(() => {
+    const sync = () => {
+      setVw(window.innerWidth);
+      setWidth((w) => clampDockWidth(w, window.innerWidth));
+    };
+    sync();
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
+  }, []);
+  useEffect(() => () => { document.body.style.userSelect = ""; }, []);
+
+  const endDrag = (e: PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (!drag.current) return;
+    drag.current = null;
+    document.body.style.userSelect = "";
+  };
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, w: width };
+    document.body.style.userSelect = "none";
+  };
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (!drag.current) return;
+    setWidth(clampDockWidth(drag.current.w + (drag.current.x - e.clientX), window.innerWidth));
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const max = dockMaxWidth(window.innerWidth);
+    let next: number;
+    if (e.key === "ArrowLeft") next = width + 16;
+    else if (e.key === "ArrowRight") next = width - 16;
+    else if (e.key === "Home") next = DOCK_MIN_WIDTH;
+    else if (e.key === "End") next = max;
+    else return;
+    e.preventDefault();
+    setWidth(clampDockWidth(next, window.innerWidth));
+  };
 
   const subjects = useMemo(() => {
     const m = new Map<string, { id: string; name: string; order: number | null }>();
@@ -73,7 +120,26 @@ export function ConceptSearchDock({ open, onClose, concepts, currentUnit, onAssi
   const disabled = !selected || !currentUnit || busy;
 
   return (
-    <aside data-testid="p2c-concept-dock" className="fixed right-0 top-14 bottom-0 w-96 z-40 flex flex-col gap-2 p-3 overflow-auto bg-neutral-900 border-l border-white/10 text-xs text-gray-200 shadow-xl">
+    <aside data-testid="p2c-concept-dock" style={{ width: `${width}px` }} className="fixed right-0 top-14 bottom-0 z-40 bg-neutral-900 border-l border-white/10 text-xs text-gray-200 shadow-xl">
+      <div
+        data-testid="p2c-dock-handle"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="독 너비 조절"
+        aria-valuenow={width}
+        aria-valuemin={DOCK_MIN_WIDTH}
+        aria-valuemax={dockMaxWidth(vw)}
+        tabIndex={0}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onKeyDown={onKeyDown}
+        className="group absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 z-20 flex h-12 w-3 cursor-col-resize touch-none items-center justify-center outline-none"
+      >
+        <div className="h-12 w-1.5 rounded-full bg-white/30 group-hover:bg-orange-400 group-focus-visible:ring-2 group-focus-visible:ring-orange-400" />
+      </div>
+      <div className="flex h-full flex-col gap-2 p-3 overflow-auto">
       <div className="flex items-start gap-2">
         <div className="flex-1 min-w-0" data-testid="p2c-dock-header">
           {currentUnit ? <span className="font-mono text-gray-100">{currentUnit.label}</span> : <span className="text-gray-500">문제 카드의 FAB 로 문제를 고르세요</span>}
@@ -115,6 +181,7 @@ export function ConceptSearchDock({ open, onClose, concepts, currentUnit, onAssi
       )}
       {err && <div className="text-red-400" data-testid="p2c-dock-error">{err}</div>}
       {ok && !err && <div className="text-emerald-300" data-testid="p2c-dock-ok">{ok}</div>}
+      </div>
     </aside>
   );
 }

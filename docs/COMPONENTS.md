@@ -206,6 +206,7 @@
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`
 - **format**: `web/src/lib/format.ts`
 - **toc**: `web/src/lib/toc.ts`
+- **p2cDockWidth**: `web/src/lib/p2c/dockWidth.ts`
 - **l2oDedupeUtil**: `web/src/lib/l2o/dedupe.ts`
 - **l2oUnitsUtil**: `web/src/lib/l2o/units.ts`
 - **l2oUnitTree**: `web/src/lib/l2o/unitTree.ts`
