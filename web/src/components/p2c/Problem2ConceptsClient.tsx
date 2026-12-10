@@ -193,6 +193,22 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab, regis
   const [search, setSearch] = useState("");
   const [reason, setReason] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const [fixBusy, setFixBusy] = useState(false);
+  const [fixDone, setFixDone] = useState(false);
+  const [fixErr, setFixErr] = useState<string | null>(null);
+  const sendFix = async () => {
+    setFixBusy(true);
+    setFixErr(null);
+    try {
+      const res = await api("/api/p2c/fix-request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ problemId: row.id }) });
+      if (res.ok) setFixDone(true);
+      else setFixErr(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `수정 요청 실패 (HTTP ${res.status})`);
+    } catch (e) {
+      setFixErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setFixBusy(false);
+    }
+  };
   const primaryId = r.primaryConceptId;
   const secondaryKey = r.secondaryConceptIds.join(",");
   useEffect(() => {
@@ -271,7 +287,17 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab, regis
     <div data-p2c-row={idx} onClick={onFocus}>
     <div className={`grid grid-cols-2 gap-3 rounded border p-2 ${isCurrent ? "border-sky-400 bg-sky-400/5" : focused ? "border-orange-500/60 bg-white/[0.03]" : "border-white/10"}`}>
       <div className="flex flex-col gap-1.5 text-xs min-w-0">
-        <div className="relative flex flex-col gap-1.5 pr-9">
+        <div className="relative flex flex-col gap-1.5 pr-16">
+          <button
+            type="button"
+            aria-label="수정 요청"
+            data-testid="p2c-fix-request"
+            disabled={fixBusy}
+            onClick={(e) => { e.stopPropagation(); onFocus(); void sendFix(); }}
+            className={`absolute top-0 right-8 w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-50 ${fixDone ? "bg-white text-black" : "bg-white/10 text-white hover:bg-white/20"}`}
+          >
+            🔖
+          </button>
           <button
             type="button"
             aria-label="개념 검색"
@@ -281,6 +307,8 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab, regis
           >
             🔍
           </button>
+          {fixDone && <span data-testid="p2c-fix-request-msg" className="self-start text-[11px] text-emerald-300">수정 요청을 보냈습니다</span>}
+          {fixErr && <span data-testid="p2c-fix-request-msg" className="self-start text-[11px] text-red-400">{fixErr}</span>}
           {isCurrent && <span className="self-start px-1.5 rounded bg-sky-500/30 text-sky-200 text-[10px]">currentUnit</span>}
         <div className="flex gap-2 flex-wrap text-[11px] text-gray-400">
           <span className="font-mono text-gray-300">#{row.id}</span>
