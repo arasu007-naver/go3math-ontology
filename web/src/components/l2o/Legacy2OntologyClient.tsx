@@ -742,7 +742,7 @@ function LeftConceptCell({
   };
   const long = c.statement.length > 120 || c.statement.split("\n").length > 3;
   return (
-    <div className="relative flex gap-2 min-w-0 pr-7">
+    <div className="relative flex gap-2 min-w-0 pr-8">
       <button
         type="button"
         aria-label="수정 요청"
@@ -750,9 +750,9 @@ function LeftConceptCell({
         data-testid="l2o-fix-request"
         onClick={requestFixOnce}
         disabled={fix.busy}
-        className="absolute top-0 right-0 p-1 text-gray-400 hover:text-orange-400 disabled:opacity-50"
+        className="absolute top-0 right-0 flex h-7 w-7 items-center justify-center rounded-full bg-orange-500 text-white shadow-sm shadow-orange-500/30 hover:bg-orange-400 disabled:opacity-50"
       >
-        <Bookmark size={14} fill={fix.ok ? "currentColor" : "none"} />
+        <Bookmark size={20} strokeWidth={3} fill={fix.ok ? "currentColor" : "none"} />
       </button>
       <input
         type="checkbox"
