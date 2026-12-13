@@ -14,7 +14,7 @@ export const LAYOUT = {
   thumbnailWidth: 400,
 } as const;
 export const COMPOSE_VERSION = "c2w-compose-v1";
-export const RASTER_VERSION = "c2w-raster-v1";
+export const RASTER_VERSION = "c2w-raster-v2"; // v2: 수식 상자가 말풍선·내레이션과 겹치지 않게 배치
 export const SEGMENT_MAX_BYTES = 1.5 * 1024 * 1024; // §11 세그먼트당 1.5MB
 
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -32,7 +32,7 @@ export type PanelLayer = {
 export type Segment = { episodeNo: number; no: number; top: number; height: number; panelIds: string[] };
 export type QaIssue = { panelId: string | null; code:
     | "bubble_overflow" | "bubble_overlap" | "font_min" | "panel_too_tall" | "segment_cut" | "width" | "alt_missing" | "text_layer_missing"
-    | "formula_render_failed" | "segment_too_large"; detail: string };
+    | "formula_render_failed" | "formula_overlap" | "segment_too_large"; detail: string };
 export type Layout = { width: number; panels: PanelLayer[]; segments: Segment[]; episodeHeights: Record<number, number>; qa: QaIssue[] };
 
 const ratio = (aspect: string) => {
@@ -78,6 +78,29 @@ export function wrapText(text: string, maxWidth: number, font: number): string[]
 }
 
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+// 수식 상자: 말풍선·내레이션·앞 수식과 겹치면 원래 자리에서 가장 가까운 빈자리로 옮긴다(같은 x 에서 위아래 먼저, 그다음 좌우 끝).
+// 빈자리가 없으면 원래 자리 그대로 ok=false.
+export function placeFormulaBox(want: Rect, obstacles: Rect[], width: number, height: number, gap = 12): { rect: Rect; ok: boolean } {
+  const free = (r: Rect) => obstacles.every((o) => !overlaps(r, { x: o.x - gap, y: o.y - gap, w: o.w + gap * 2, h: o.h + gap * 2 }));
+  if (free(want)) return { rect: want, ok: true };
+  const maxY = Math.max(0, height - want.h);
+  const xs = [want.x, 0, Math.max(0, width - want.w)];
+  const ys = new Set<number>([0, maxY]);
+  for (const o of obstacles) for (const y of [o.y + o.h + gap, o.y - want.h - gap]) if (y >= 0 && y <= maxY) ys.add(Math.round(y));
+  for (let y = 0; y <= maxY; y += 10) ys.add(y);
+  let best: Rect | null = null;
+  let bestD = Infinity;
+  for (const x of xs) {
+    for (const y of ys) {
+      const r = { x, y, w: want.w, h: want.h };
+      if (!free(r)) continue;
+      const d = Math.abs(y - want.y) + Math.abs(x - want.x) * 2; // 좌우 이동은 더 비싸게(칠판 위치 유지)
+      if (d < bestD) [best, bestD] = [r, d];
+    }
+  }
+  return best ? { rect: best, ok: true } : { rect: want, ok: false };
+}
 
 export function placeBubbles(p: Panel, width: number, height: number, qa: QaIssue[]): PlacedBubble[] {
   const areas = p.reservedAreas.filter((a) => a.for !== "formula");

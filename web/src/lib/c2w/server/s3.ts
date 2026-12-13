@@ -8,6 +8,9 @@ export function s3Storage(env: Record<string, string | undefined> = process.env)
     region: "us-east-1",
     forcePathStyle: (env.S3_FORCE_PATH_STYLE || "true").toLowerCase() === "true",
     credentials: { accessKeyId: env.S3_ACCESS_KEY_ID || "", secretAccessKey: env.S3_SECRET_ACCESS_KEY || "" },
+    // 응답 없는 요청이 합성·렌더를 무기한 멈추지 않게 시간 제한을 둔다(넘으면 SDK 가 재시도, 기본 3회)
+    requestHandler: { connectionTimeout: 10_000, requestTimeout: 60_000 },
+    maxAttempts: 3,
   });
   const bucket = env.S3_BUCKET || "qoollastorage";
   return {

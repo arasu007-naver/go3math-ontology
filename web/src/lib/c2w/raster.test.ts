@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
 import { sha256 } from "../e2c/hash.ts";
-import { LAYOUT, layoutStoryboard, SEGMENT_MAX_BYTES, type PanelLayer } from "./layout.ts";
+import { LAYOUT, layoutStoryboard, placeFormulaBox, SEGMENT_MAX_BYTES, type PanelLayer } from "./layout.ts";
 import { mathToSvg } from "./mathSvg.ts";
-import { bubbleShape, panelOverlaySvg, sharpRasterizer } from "./raster.ts";
+import { bubbleShape, panelOverlaySvg, RASTER_VERSION, sharpRasterizer } from "./raster.ts";
 import { reviewScript, runCompose, runRender, runScriptStage } from "./runner.ts";
 import { memoryStorage } from "./server/s3.ts";
 import { ctxOf, fakeImage, fakeText, memoryStore, mockStoryboard, rawConcept } from "./testkit.ts";
@@ -117,7 +117,7 @@ test("render → compose: 합성 패널·화 스트립·세그먼트·썸네일 
   assert.equal(count("episode_strip"), 1);
   assert.equal(count("segment"), m.episodes[0].segments.length);
   assert.equal(count("thumbnail"), 1);
-  assert.equal(m.rasterVersion, "c2w-raster-v1");
+  assert.equal(m.rasterVersion, RASTER_VERSION);
   assert.match(m.thumbnailKey!, /thumbnail\.webp$/);
   assert.ok(m.panels.every((p) => p.composedKey && storage.objects.has(p.composedKey)));
   for (const s of m.episodes[0].segments) {
@@ -160,4 +160,40 @@ test("원본 패널을 못 읽으면 합성하지 않고 human_review", async ()
   assert.ok(c.qa.some((q) => q.code === "text_layer_missing"));
   assert.ok(c.reasons.includes("human_review"));
   assert.equal(store.assets.filter((a) => a.kind === "panel_composed").length, mockStoryboard("x").episodes[0].panels.length - 1);
+});
+
+test("수식에 < > 가 있어도 SVG 가 깨지지 않는다(MathJax data-latex 속성)", async () => {
+  const m = (await mathToSvg("M < \\frac{1}{n+1}, \; a > b", 32))!;
+  assert.ok(m);
+  assert.equal(/="[^"]*[<>][^"]*"/.test(m.svg), false);
+  const png = await sharp(Buffer.from(m.svg)).png().toBuffer(); // librsvg 파싱
+  assert.ok(png.length > 0);
+});
+
+test("수식 상자 배치: 말풍선과 겹치면 가장 가까운 빈자리로, 자리가 없으면 그대로 두고 알린다", () => {
+  const bubble = { x: 0, y: 0, w: 800, h: 120 };
+  const want = { x: 100, y: 60, w: 300, h: 60 };
+  const r = placeFormulaBox(want, [bubble], 800, 600);
+  assert.equal(r.ok, true);
+  assert.equal(r.rect.x, 100);
+  assert.ok(r.rect.y >= 120, `y=${r.rect.y}`); // 말풍선 아래로
+  assert.ok(r.rect.y <= 140);
+  assert.deepEqual(placeFormulaBox({ x: 100, y: 300, w: 300, h: 60 }, [bubble], 800, 600), { rect: { x: 100, y: 300, w: 300, h: 60 }, ok: true }); // 안 겹치면 그대로
+  const full = placeFormulaBox(want, [{ x: 0, y: 0, w: 800, h: 600 }], 800, 600);
+  assert.equal(full.ok, false);
+  assert.deepEqual(full.rect, want);
+});
+
+test("합성 SVG: 수식 상자가 내레이션 상자와 겹치지 않는다(e1p12 회귀)", async () => {
+  const layer: PanelLayer = {
+    panelId: "p", episodeNo: 1, width: 800, height: 600, top: 0, altText: "a",
+    bubbles: [{ speaker: null, kind: "narration", text: "4단계 검토 완료: 조건 충족 여부와 계산 정확성 확인", latex: [], rect: { x: 40, y: 20, w: 480, h: 110 }, lines: ["4단계 검토 완료: 조건 충족 여부와", "계산 정확성 확인"], fontSize: 28 }],
+    formulas: [{ latex: "a_1 = 2 > 0", x: 400, y: 80 }],
+  };
+  const { svg } = await panelOverlaySvg(layer);
+  const rects = [...svg.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="10"/g)].map((m) => ({ x: +m[1], y: +m[2], w: +m[3], h: +m[4] }));
+  assert.equal(rects.length, 1);
+  const f = rects[0];
+  const b = layer.bubbles[0].rect;
+  assert.ok(!(f.x < b.x + b.w && b.x < f.x + f.w && f.y < b.y + b.h && b.y < f.y + f.h), JSON.stringify(f));
 });

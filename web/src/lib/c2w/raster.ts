@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { LAYOUT, textWidth, RASTER_VERSION, SEGMENT_MAX_BYTES, type PanelLayer, type PlacedBubble, type QaIssue } from "./layout.ts";
+import { LAYOUT, placeFormulaBox, textWidth, RASTER_VERSION, SEGMENT_MAX_BYTES, type PanelLayer, type PlacedBubble, type QaIssue, type Rect } from "./layout.ts";
 import { mathToSvg } from "./mathSvg.ts";
 
 // §10~§11 합성 래스터화(sharp). 원본 패널 그림 위에 말풍선·내레이션·수식 SVG 를 얹고, 화 스트립·세그먼트·썸네일을 만든다.
@@ -112,7 +112,8 @@ export async function panelOverlaySvg(layer: PanelLayer): Promise<{ svg: string;
       out.push(r.svg);
     }
   }
-  // 칠판·종이 위 수식: 흰 바탕을 깔아 대비를 확보(§18 4.5:1)
+  // 칠판·종이 위 수식: 흰 바탕을 깔아 대비를 확보(§18 4.5:1). 말풍선·내레이션·앞 수식과 겹치지 않게 옮긴다.
+  const taken: Rect[] = layer.bubbles.map((b) => b.rect);
   for (const f of layer.formulas) {
     const m = await mathToSvg(f.latex, 40, INK, true);
     if (!m) {
@@ -120,8 +121,16 @@ export async function panelOverlaySvg(layer: PanelLayer): Promise<{ svg: string;
       continue;
     }
     const pad = 10;
-    const x = Math.max(0, Math.min(layer.width - m.width - pad * 2, f.x - m.width / 2 - pad));
-    const y = Math.max(0, Math.min(layer.height - m.height - pad * 2, f.y - m.height / 2 - pad));
+    const want: Rect = {
+      x: Math.max(0, Math.min(layer.width - m.width - pad * 2, f.x - m.width / 2 - pad)),
+      y: Math.max(0, Math.min(layer.height - m.height - pad * 2, f.y - m.height / 2 - pad)),
+      w: m.width + pad * 2,
+      h: m.height + pad * 2,
+    };
+    const placed = placeFormulaBox(want, taken, layer.width, layer.height);
+    if (!placed.ok) issues.push({ panelId: layer.panelId, code: "formula_overlap", detail: `수식 상자를 놓을 빈자리가 없어 말풍선과 겹칩니다: ${f.latex}` });
+    const { x, y } = placed.rect;
+    taken.push(placed.rect);
     out.push(`<rect x="${n(x)}" y="${n(y)}" width="${n(m.width + pad * 2)}" height="${n(m.height + pad * 2)}" rx="10" fill="#ffffff" fill-opacity="0.92" stroke="${STROKE}" stroke-width="2"/>`);
     out.push(m.svg.replace("<svg ", `<svg x="${n(x + pad)}" y="${n(y + pad)}" `));
   }

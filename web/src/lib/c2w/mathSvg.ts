@@ -34,7 +34,9 @@ export async function mathToSvg(latex: string, fontPx: number, color = "#111111"
     const width = Number(vw) * k;
     const height = Number(vh) * k;
     const baseline = (Number(vh) + Number(vy)) * k; // 기준선 아래 깊이
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width.toFixed(2)}" height="${height.toFixed(2)}" viewBox="${m[1]} ${vy} ${vw} ${vh}"><g fill="${color}" stroke="${color}" stroke-width="0">${inner.replace(/currentColor/g, color)}</g></svg>`;
+    // liteAdaptor 는 속성 값(data-latex 등)의 < > 를 이스케이프하지 않아 librsvg 파싱이 깨진다(예: "M < 1")
+    const body = inner.replace(/="([^"]*)"/g, (_, v: string) => `="${v.replace(/</g, "&lt;").replace(/>/g, "&gt;")}"`).replace(/currentColor/g, color);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width.toFixed(2)}" height="${height.toFixed(2)}" viewBox="${m[1]} ${vy} ${vw} ${vh}"><g fill="${color}" stroke="${color}" stroke-width="0">${body}</g></svg>`;
     return { svg, width, height, baseline };
   } catch {
     return null;
