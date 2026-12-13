@@ -5,7 +5,8 @@ import { approveBible, bibleGeneratePlan, loadBibleForRender, memoryBibleStore, 
 import { GateError, panelHash, reviewScript, runRender, runScriptStage } from "./runner.ts";
 import { memoryStorage } from "./server/s3.ts";
 import { parseCli } from "./cli.ts";
-import { ctxOf, fakeImage, fakeText, memoryStore, rawConcept } from "./testkit.ts";
+import { loadProvidedImages } from "./server/bibleImages.ts";
+import { ctxOf, fakeImage, fakeText, memoryStore, PLAIN_BIBLE, rawConcept } from "./testkit.ts";
 import type { ImageRequest } from "./types.ts";
 
 // §8 캐릭터 바이블·참조 시트. 이미지 API 는 가짜(유료 호출 0).
@@ -33,7 +34,7 @@ test("기본 바이블(D4): 학생 2 + 선생님, 스크립트와 같은 id, 형
 });
 
 test("시트 명세: 인물마다 정면·측면·3/4·전신·표정, 배경 4장. 정면 외에는 정면을 참조", () => {
-  const specs = sheetSpecs(DEFAULT_BIBLE);
+  const specs = sheetSpecs(PLAIN_BIBLE);
   assert.equal(specs.length, NSHEETS);
   assert.ok(specs.filter((s) => s.characterId).every((s) => (s.view === "front" ? s.dependsOn === null : s.dependsOn === `${s.characterId}:front`)));
   assert.ok(specs.every((s) => s.prompt.includes("글자·숫자·수식·말풍선 그리지 않음")));
@@ -43,7 +44,7 @@ test("시트 명세: 인물마다 정면·측면·3/4·전신·표정, 배경 4�
 
 test("bible 생성: 시트 전부 저장, 정면 다음 시트는 정면 이미지를 참조로, 미승인 새 버전", async () => {
   const { ctx, store, storage, reqs } = bctx();
-  const r = await runBible(ctx, DEFAULT_BIBLE);
+  const r = await runBible(ctx, PLAIN_BIBLE);
   assert.equal(r.refused, undefined);
   assert.equal(r.version, 1);
   assert.equal(r.generated.length, NSHEETS);
@@ -59,39 +60,39 @@ test("bible 생성: 시트 전부 저장, 정면 다음 시트는 정면 이미�
 
 test("bible 재실행: 같은 내용이면 해시로 재사용(호출 0), --regen 키만 다시 그리고 그 인물의 의존 시트도 다시", async () => {
   const { ctx, store } = bctx();
-  await runBible(ctx, DEFAULT_BIBLE);
-  const again = await runBible(ctx, DEFAULT_BIBLE); // 미승인 v1 을 이어서
+  await runBible(ctx, PLAIN_BIBLE);
+  const again = await runBible(ctx, PLAIN_BIBLE); // 미승인 v1 을 이어서
   assert.equal(again.version, 1);
   assert.equal(again.apiCalls, 0);
   assert.equal(again.reused.length, NSHEETS);
   await approveBible(store, 1, "tester@x");
-  assert.match((await runBible(ctx, DEFAULT_BIBLE)).refused!, /이미 승인/);
-  const regen = await runBible(ctx, DEFAULT_BIBLE, { regen: ["minjun:front"] });
+  assert.match((await runBible(ctx, PLAIN_BIBLE)).refused!, /이미 승인/);
+  const regen = await runBible(ctx, PLAIN_BIBLE, { regen: ["minjun:front"] });
   assert.equal(regen.version, 2);
   assert.deepEqual(regen.generated.sort(), VIEWS.map((v) => `minjun:${v}`).sort()); // 정면이 바뀌면 같은 인물의 나머지도
   assert.equal(regen.reused.length, NSHEETS - VIEWS.length);
-  assert.match((await runBible(ctx, DEFAULT_BIBLE, { regen: ["nobody:front"] })).refused!, /없는 시트 키/);
+  assert.match((await runBible(ctx, PLAIN_BIBLE, { regen: ["nobody:front"] })).refused!, /없는 시트 키/);
 });
 
 test("bible 실패: 정면이 막히면 그 인물 시트는 건너뛰고, 시트가 빠진 버전은 승인 거부", async () => {
   const image = fakeImage((r) => (r.panelId === "bible:teacher:front" ? { png: null, error: "no_image" } : {}));
   const { ctx, store } = bctx({ image });
-  const r = await runBible(ctx, DEFAULT_BIBLE);
+  const r = await runBible(ctx, PLAIN_BIBLE);
   assert.equal(r.failed.length, VIEWS.length);
   assert.ok(r.failed.some((f) => f.error.includes("참조 시트 없음")));
   await assert.rejects(approveBible(store, 1, "tester@x"), (e: unknown) => e instanceof GateError && /teacher:front/.test(e.message));
   // 안전 거부는 프롬프트를 한 번 완화해 다시
   let n = 0;
   const soft = fakeImage((q) => (q.panelId === "bible:bg:outdoor" && n++ === 0 ? { png: null, error: "safety_block" } : {}));
-  const s = await runBible(bctx({ image: soft }).ctx, DEFAULT_BIBLE);
+  const s = await runBible(bctx({ image: soft }).ctx, PLAIN_BIBLE);
   assert.equal(s.failed.length, 0);
   assert.equal(s.apiCalls, NSHEETS + 1);
 });
 
 test("bible 거부: 이미지 어댑터 없음·형식 오류는 버전을 만들지 않는다", async () => {
   const { ctx, store } = bctx({ image: null });
-  assert.match((await runBible(ctx, DEFAULT_BIBLE)).refused!, /이미지 어댑터/);
-  const bad = structuredClone(DEFAULT_BIBLE) as Bible;
+  assert.match((await runBible(ctx, PLAIN_BIBLE)).refused!, /이미지 어댑터/);
+  const bad = structuredClone(PLAIN_BIBLE) as Bible;
   bad.characters[0].hair = "";
   assert.match((await runBible(bctx().ctx, bad)).refused!, /hair/);
   assert.equal(store.rows.length, 0);
@@ -114,17 +115,17 @@ test("웹 바이블 생성 plan: off / mock / 실행 중 / 같은 내용 승인�
 });
 
 test("참조 고르기: 등장 인물마다 전신·정면, 최대 4장, 남으면 배경", () => {
-  const sheets: SheetImage[] = sheetSpecs(DEFAULT_BIBLE).map((s) => ({ key: s.key, characterId: s.characterId, view: s.view, mimeType: "image/png", data: new Uint8Array(1), sha256: s.key }));
+  const sheets: SheetImage[] = sheetSpecs(PLAIN_BIBLE).map((s) => ({ key: s.key, characterId: s.characterId, view: s.view, mimeType: "image/png", data: new Uint8Array(1), sha256: s.key }));
   assert.deepEqual(pickReferences(sheets, ["seoyeon"], "교실 칠판 앞").map((s) => s.key), ["seoyeon:full_body", "seoyeon:front", "bg:blackboard"]);
   assert.deepEqual(pickReferences(sheets, ["seoyeon", "minjun", "teacher"], "교실").map((s) => s.key), ["seoyeon:full_body", "minjun:full_body", "teacher:full_body", "seoyeon:front"]);
   assert.deepEqual(pickReferences(sheets, ["ghost"], "운동장").map((s) => s.key), ["bg:outdoor"]);
   assert.equal(backgroundOf("책상 위 노트"), "desk");
-  assert.match(castText(DEFAULT_BIBLE, ["minjun", "ghost"]), /민준.*안경/);
+  assert.match(castText(PLAIN_BIBLE, ["minjun", "ghost"]), /민준.*안경/);
 });
 
 test("렌더: 승인된 바이블만 쓰고, 패널마다 등장 인물 시트를 참조로, 바이블이 바뀌면 panel_hash 가 바뀐다", async () => {
   const { ctx: b, store: bs, storage } = bctx();
-  await runBible(b, DEFAULT_BIBLE);
+  await runBible(b, PLAIN_BIBLE);
   assert.equal(await loadBibleForRender(bs, storage), null); // 미승인은 렌더에 안 씀
   await approveBible(bs, 1, "tester@x");
   const bible = (await loadBibleForRender(bs, storage))!;
@@ -162,4 +163,47 @@ test("CLI bible: 범위 없이 실행, --regen·--bible-file 은 bible 에서만
   assert.equal((parseCli(["bible", "--write"]) as { exit: number }).exit, 2);
   assert.equal((parseCli(["render", "--ids", "1", "--regen", "x:y"]) as { exit: number }).exit, 2);
   assert.equal((parseCli(["bible", "--env", "prod", "--call-models"]) as { exit: number }).exit, 2);
+});
+
+test("사람이 준 전신 그림: 기본 바이블은 세 인물 모두 referenceImage 가 있고 파일이 있다", () => {
+  const provided = loadProvidedImages(DEFAULT_BIBLE);
+  assert.deepEqual(Object.keys(provided).sort(), DEFAULT_BIBLE.characters.map((c) => c.referenceImage!).sort());
+  for (const b of Object.values(provided)) assert.deepEqual([...b.slice(0, 4)], [137, 80, 78, 71]); // PNG
+  const bad = structuredClone(DEFAULT_BIBLE) as Bible;
+  bad.characters[0].referenceImage = "../secret.png";
+  assert.ok(validateBible(bad).some((x) => x.includes("referenceImage")));
+});
+
+test("사람이 준 전신 그림: 시트 명세에서 전신이 맨 앞(호출 없음), 나머지 시트는 그 전신을 참조", () => {
+  const specs = sheetSpecs(DEFAULT_BIBLE);
+  assert.equal(specs.length, NSHEETS);
+  for (const c of DEFAULT_BIBLE.characters) {
+    const mine = specs.filter((s) => s.characterId === c.id);
+    assert.equal(mine[0].key, `${c.id}:full_body`);
+    assert.equal(mine[0].provided, c.referenceImage);
+    assert.equal(mine[0].dependsOn, null);
+    assert.ok(mine.slice(1).every((s) => s.dependsOn === `${c.id}:full_body` && !s.provided && /전신 참조 그림/.test(s.prompt)));
+  }
+});
+
+test("사람이 준 전신 그림: 그대로 저장하고 다른 시트의 참조로 넣는다. 없으면 실패, 다시 돌리면 재사용", async () => {
+  const given = Object.fromEntries(DEFAULT_BIBLE.characters.map((c, i) => [c.referenceImage!, new Uint8Array([137, 80, 78, 71, 200 + i])]));
+  const { ctx, store, storage, reqs } = bctx();
+  const r = await runBible(ctx, DEFAULT_BIBLE, { provided: given });
+  assert.deepEqual(r.provided.sort(), ["minjun:full_body", "seoyeon:full_body", "teacher:full_body"]);
+  assert.equal(r.generated.length, NSHEETS - 3);
+  assert.equal(r.apiCalls, NSHEETS - 3);
+  assert.ok(!reqs.some((q) => q.panelId.endsWith(":full_body")));
+  const row = (await store.get(r.version!))!;
+  const tf = row.sheets.find((s) => s.key === "teacher:full_body")!;
+  assert.deepEqual(storage.objects.get(tf.storageKey)!.body, given["assets/c2w/characters/teacher.png"]);
+  assert.deepEqual(reqs.find((q) => q.panelId === "bible:teacher:front")!.references![0].data, given["assets/c2w/characters/teacher.png"]);
+  await approveBible(store, r.version!, "tester@x"); // 시트가 모두 있으므로 승인된다
+
+  const again = await runBible(bctx({ store, storage }).ctx, DEFAULT_BIBLE, { provided: given });
+  assert.match(again.refused!, /이미 승인/);
+
+  const missing = await runBible(bctx().ctx, DEFAULT_BIBLE, { provided: {} });
+  assert.ok(missing.failed.some((f) => f.key === "minjun:full_body" && /참조 이미지 없음/.test(f.error)));
+  assert.ok(missing.failed.some((f) => f.key === "minjun:front" && /참조 시트 없음/.test(f.error)));
 });

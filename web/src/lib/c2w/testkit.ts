@@ -3,6 +3,7 @@ import type { RawConceptData } from "./bundle.ts";
 import { mockOutline, mockStoryboard, TINY_PNG } from "./adapters/mock.ts";
 import { memoryStore } from "./memoryStore.ts";
 import type { RunCtx } from "./runner.ts";
+import { DEFAULT_BIBLE, type Bible } from "./bible.ts";
 import type { ImageModel, ImageOutput, ImageRequest, TextModel, TextOutput, TextRequest } from "./types.ts";
 export { memoryStore, mockOutline, mockStoryboard, TINY_PNG };
 
@@ -71,3 +72,10 @@ export function ctxOf(store = memoryStore(), writer: TextModel = fakeText("gemin
     ...over,
   };
 }
+
+// 사람이 준 참조 그림(referenceImage)이 없는 기본 바이블: 모든 시트를 모델로 그리는 경로를 시험한다
+export const PLAIN_BIBLE: Bible = { ...DEFAULT_BIBLE, characters: DEFAULT_BIBLE.characters.map((c) => {
+  const plain = { ...c };
+  delete plain.referenceImage;
+  return plain;
+}) };

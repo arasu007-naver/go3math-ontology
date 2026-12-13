@@ -2,14 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
 import { buildDetectBody, createGeminiDetector, createMockDetector, DETECT_PROMPT, toDetection } from "./adapters/detect.ts";
-import { DEFAULT_BIBLE } from "./bible.ts";
 import { memoryBibleStore, runBible } from "./bibleRunner.ts";
 import { visionImage } from "./raster.ts";
 import { reviewScript, runRender, runScriptStage } from "./runner.ts";
 import { memoryStorage } from "./server/s3.ts";
 import { textDetector } from "./server/models.ts";
 import { checkText, detectHash } from "./textCheck.ts";
-import { ctxOf, fakeImage, fakeText, memoryStore, rawConcept, TINY_PNG } from "./testkit.ts";
+import { ctxOf, fakeImage, fakeText, memoryStore, PLAIN_BIBLE, rawConcept, TINY_PNG } from "./testkit.ts";
 import type { TextDetection, TextDetector } from "./types.ts";
 
 // 이미지 안 글자 검출. HTTP·모델은 가짜(유료 호출 0).
@@ -123,7 +122,7 @@ test("바이블 시트에도 같은 검사: 글자면 다시 그리고, 판정 �
   const d = scripted((k) => (k === 0 ? hit("이름") : k === 1 ? { error: "schema" } : {}));
   const store = memoryBibleStore();
   const img = fakeImage((_r, k) => ({ png: new Uint8Array([137, 80, k & 255, k >> 8]) }));
-  const r = await runBible({ jobRunId: "b", env: "dev", store, image: img, storage: memoryStorage(), detectText: d, pricing: ctxOf().pricing }, DEFAULT_BIBLE);
+  const r = await runBible({ jobRunId: "b", env: "dev", store, image: img, storage: memoryStorage(), detectText: d, pricing: ctxOf().pricing }, PLAIN_BIBLE);
   assert.equal(r.failed.length, 0);
   assert.deepEqual(r.needsReview, [{ key: "seoyeon:front", error: "schema" }]);
   assert.equal(img.count, 20); // 19장 + 첫 시트 재생성 1

@@ -8,6 +8,7 @@ import { readThroughStore } from "../memoryStore.ts";
 import { BIBLE_PROMPT_VERSION, DEFAULT_BIBLE, sheetSpecs, validateBible, type Bible } from "../bible.ts";
 import { loadBibleForRender, memoryBibleStore, runBible } from "../bibleRunner.ts";
 import { pgBibleStore } from "./bibleStore.ts";
+import { loadProvidedImages } from "./bibleImages.ts";
 import { sharpRasterizer } from "../raster.ts";
 import { outlineRequest, PROMPT_VERSIONS } from "../prompt.ts";
 import { runCompose, runPublish, runRender, runScriptStage, type C2wStore, type Outcome, type RenderOutcome, type RunCtx } from "../runner.ts";
@@ -168,9 +169,10 @@ async function bibleCommand(o: CliOpts): Promise<number> {
   }
   const specs = sheetSpecs(bible);
   if (!o.callModels) {
-    const lines = specs.map((s) => JSON.stringify({ key: s.key, kind: s.kind, aspect: s.aspect, dependsOn: s.dependsOn, promptVersion: BIBLE_PROMPT_VERSION, prompt: s.prompt }));
+    const lines = specs.map((s) => JSON.stringify({ key: s.key, kind: s.kind, aspect: s.aspect, dependsOn: s.dependsOn, provided: s.provided ?? null, promptVersion: BIBLE_PROMPT_VERSION, prompt: s.prompt }));
     console.log(`dry-run 시트 ${specs.length}장: ${writeReport(`c2w-dryrun-bible-${today()}.jsonl`, lines.join("\n") + "\n")}`);
-    console.log(`예상 이미지 출력 비용 약 $${(specs.length * 0.0504).toFixed(2)}(2K 장당 $0.0504, 재생성 별도)`);
+    const drawn = specs.filter((s) => !s.provided).length; // 사람이 준 그림은 호출 없음
+    console.log(`예상 이미지 출력 비용 약 $${(drawn * 0.0504).toFixed(2)}(그릴 시트 ${drawn}장, 2K 장당 $0.0504, 재생성 별도)`);
     return 0;
   }
   const db = o.write ? kgPool(o.env) : null;
@@ -180,8 +182,8 @@ async function bibleCommand(o: CliOpts): Promise<number> {
   const jobRunId = db
     ? await createJobRun(db, { kind: jobKind(o), env: o.env, dryRun: false, callModels: true, scope: { bible: true, regen: o.regen }, versions: { bible: BIBLE_PROMPT_VERSION, mock: mockModels() }, total: specs.length, createdBy: "cli" })
     : null;
-  const r = await runBible({ jobRunId, env: o.env, store, image: imageModel(), storage, rasterizer: sharpRasterizer(), detectText: textDetector(), pricing: cfg.pricing }, bible, { regen: o.regen });
-  if (db && jobRunId) await finishJobRun(db, jobRunId, { status: r.refused ? "failed" : "done", processed: r.generated.length + r.reused.length, failed: r.failed.length, costUsd: r.costUsd, error: r.refused ?? null });
+  const r = await runBible({ jobRunId, env: o.env, store, image: imageModel(), storage, rasterizer: sharpRasterizer(), detectText: textDetector(), pricing: cfg.pricing }, bible, { regen: o.regen, provided: loadProvidedImages(bible) });
+  if (db && jobRunId) await finishJobRun(db, jobRunId, { status: r.refused ? "failed" : "done", processed: r.generated.length + r.reused.length + r.provided.length, failed: r.failed.length, costUsd: r.costUsd, error: r.refused ?? null });
   if (r.refused) {
     console.error(`거부: ${r.refused}`);
     return 2;
@@ -199,7 +201,7 @@ async function bibleCommand(o: CliOpts): Promise<number> {
     }
     console.log(`(--write 없음: DB·S3 에 쓰지 않았습니다) 시트 PNG: ${dir}`);
   }
-  console.log(`바이블 v${r.version}: 생성 ${r.generated.length}, 재사용 ${r.reused.length}, 실패 ${r.failed.length}, 호출 ${r.apiCalls}, 비용 $${r.costUsd.toFixed(4)}${jobRunId ? `, job ${jobRunId}` : ""}`);
+  console.log(`바이블 v${r.version}: 생성 ${r.generated.length}, 재사용 ${r.reused.length}, 제공 그림 ${r.provided.length}, 실패 ${r.failed.length}, 호출 ${r.apiCalls}, 비용 $${r.costUsd.toFixed(4)}${jobRunId ? `, job ${jobRunId}` : ""}`);
   if (o.write && !r.failed.length) console.log("다음: /concept2webtoon/bible 에서 시트를 보고 승인하세요.");
   return r.failed.length ? 1 : 0;
 }

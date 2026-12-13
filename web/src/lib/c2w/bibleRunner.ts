@@ -46,6 +46,8 @@ export type BibleOutcome = {
   version: number | null;
   generated: string[];
   reused: string[];
+  provided: string[]; // 사람이 준 그림(referenceImage)을 그대로 시트로 넣은 키
+
   failed: { key: string; error: string }[];
   needsReview: { key: string; error: string }[]; // 글자 검출기가 판정하지 못한 시트(승인 때 사람이 확인)
   apiCalls: number;
@@ -56,8 +58,9 @@ export type BibleOutcome = {
 export const bibleBase = (env: string, version: number) => `${(process.env.C2W_S3_PREFIX || "webtoon/").replace(/\/?$/, "/")}${env}/bible/v${version}/`.normalize("NFC");
 const soften = (p: string) => `${p}\n(부드럽고 안전한 학습 만화 캐릭터 시트)`;
 
-export async function runBible(ctx: BibleCtx, bible: Bible, opts: { regen?: string[] } = {}): Promise<BibleOutcome> {
-  const out: BibleOutcome = { version: null, generated: [], reused: [], failed: [], needsReview: [], apiCalls: 0, costUsd: 0 };
+// opts.provided: referenceImage 경로 → PNG 바이트(호출하는 쪽이 파일을 읽어 넘긴다. loadProvidedImages)
+export async function runBible(ctx: BibleCtx, bible: Bible, opts: { regen?: string[]; provided?: Record<string, Uint8Array> } = {}): Promise<BibleOutcome> {
+  const out: BibleOutcome = { version: null, generated: [], reused: [], provided: [], failed: [], needsReview: [], apiCalls: 0, costUsd: 0 };
   const errors = validateBible(bible);
   if (errors.length) return { ...out, refused: `바이블 형식 오류: ${errors.join(" / ")}` };
   if (!ctx.image) return { ...out, refused: "이미지 어댑터가 없습니다(--call-models 필요)." };
@@ -87,8 +90,13 @@ export async function runBible(ctx: BibleCtx, bible: Bible, opts: { regen?: stri
       out.failed.push({ key: spec.key, error: `참조 시트 없음(${spec.dependsOn})` });
       continue;
     }
+    const given = spec.provided ? opts.provided?.[spec.provided] : undefined;
+    if (spec.provided && !given) {
+      out.failed.push({ key: spec.key, error: `참조 이미지 없음(${spec.provided})` });
+      continue;
+    }
     const salt = regen.has(spec.key) ? `regen:v${row.version}` : "";
-    const h = sheetHash(spec, ctx.image.model, dep ? [dep.sha256] : [], salt);
+    const h = given ? sha256(JSON.stringify([spec.key, "provided", sha256(Buffer.from(given).toString("base64")), BIBLE_PROMPT_VERSION])) : sheetHash(spec, ctx.image.model, dep ? [dep.sha256] : [], salt);
     const cur = have.get(spec.key);
     const reuse = cur?.sheetHash === h ? cur : await ctx.store.findSheet(h);
     if (reuse) {
@@ -97,11 +105,12 @@ export async function runBible(ctx: BibleCtx, bible: Bible, opts: { regen?: stri
         bytes.set(spec.key, b);
         sheets.push(reuse.key === spec.key ? reuse : await ctx.store.saveSheet({ ...reuse, key: spec.key }));
         out.reused.push(spec.key);
+        await ctx.store.setSheets(row.version, sheets.map((s) => s.assetId)); // 검토 화면이 진행 중에도 보이게 한 장씩 연결
         continue;
       }
     }
     const refs = dep ? [{ mimeType: "image/png", data: bytes.get(dep.key)! }] : [];
-    const png = await generate(ctx, spec, style, refs, h, out);
+    const png = given ?? (await generate(ctx, spec, style, refs, h, out));
     if (!png) continue;
     const key = `${base}${spec.key.replace(":", "/")}.png`;
     await ctx.storage.put(key, png, "image/png");
@@ -112,7 +121,8 @@ export async function runBible(ctx: BibleCtx, bible: Bible, opts: { regen?: stri
     });
     bytes.set(spec.key, png);
     sheets.push(saved);
-    out.generated.push(spec.key);
+    (given ? out.provided : out.generated).push(spec.key);
+    await ctx.store.setSheets(row.version, sheets.map((s) => s.assetId));
   }
   await ctx.store.setSheets(row.version, sheets.map((s) => s.assetId));
   return out;

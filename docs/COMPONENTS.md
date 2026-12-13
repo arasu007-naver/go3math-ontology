@@ -221,6 +221,8 @@
 - **c2wLayout**: `web/src/lib/c2w/layout.ts`
 - **c2wBible**: `web/src/lib/c2w/bible.ts` (별칭: DEFAULT_BIBLE, 캐릭터 바이블, sheetSpecs, pickReferences)
 - **c2wBibleRunner**: `web/src/lib/c2w/bibleRunner.ts` (별칭: runBible, approveBible, loadBibleForRender, memoryBibleStore)
+- **c2wBibleImages**: `web/src/lib/c2w/server/bibleImages.ts` (별칭: loadProvidedImages, 바이블 참조 그림 읽기)
+- **c2wCharacterImages**: `web/assets/c2w/characters` (별칭: 캐릭터 전신 참조 그림, teacher.png, seoyeon.png, minjun.png)
 - **c2wRaster**: `web/src/lib/c2w/raster.ts` (별칭: sharpRasterizer, 합성 래스터화, measureText, bubbleShape)
 - **c2wMathSvg**: `web/src/lib/c2w/mathSvg.ts` (별칭: mathToSvg, MathJax SVG)
 - **c2wRunner**: `web/src/lib/c2w/runner.ts`

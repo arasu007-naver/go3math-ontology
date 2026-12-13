@@ -9,6 +9,7 @@ import { createJobRun, finishJobRun, loadConfig } from "@/lib/c2w/server/store";
 import { createLogger } from "@/lib/c2w/mask";
 import { C2W } from "@/lib/c2w/schema-names";
 import { pgBibleStore } from "@/lib/c2w/server/bibleStore";
+import { loadProvidedImages } from "@/lib/c2w/server/bibleImages";
 import { s3Storage } from "@/lib/c2w/server/s3";
 import { imageMode, mockStorage, perImageEstimate } from "@/lib/server/c2wImageService";
 
@@ -20,11 +21,12 @@ type Env = Record<string, string | undefined>;
 export type BibleLast = { jobRunId: string; version: number | null; generated: number; reused: number; failed: { key: string; error: string }[]; needsReview: { key: string; error: string }[]; costUsd: number; refused: string | null; error: string | null; finishedAt: string };
 const g = globalThis as unknown as { __c2wBibleRunning?: { jobRunId: string; startedAt: string } | null; __c2wBibleLast?: BibleLast | null };
 
+// 시트 수·예상 비용은 모델로 그릴 시트만 센다(referenceImage 로 준 전신은 호출 없음)
 export async function planBibleGenerate(env: Env = process.env): Promise<BiblePlan> {
   const mode = imageMode(env);
   return bibleGeneratePlan({
     mode, running: !!g.__c2wBibleRunning, latest: await pgBibleStore(db()).latest(), contentHash: bibleContentHash(DEFAULT_BIBLE),
-    sheets: sheetSpecs(DEFAULT_BIBLE).length, perImage: perImageEstimate(env), imageProvider: mode === "models" ? env.C2W_IMAGE_PROVIDER || "gemini" : mode === "mock" ? "mock" : null,
+    sheets: sheetSpecs(DEFAULT_BIBLE).filter((s) => !s.provided).length, perImage: perImageEstimate(env), imageProvider: mode === "models" ? env.C2W_IMAGE_PROVIDER || "gemini" : mode === "mock" ? "mock" : null,
   });
 }
 
@@ -42,9 +44,9 @@ export async function startBibleGenerate(opts: { confirmedUsd?: number }, actor:
   void (async () => {
     const last: BibleLast = { jobRunId, version: null, generated: 0, reused: 0, failed: [], needsReview: [], costUsd: 0, refused: null, error: null, finishedAt: "" };
     try {
-      const r = await runBible({ jobRunId, env: "dev", store: pgBibleStore(pool), image: imageModel(env), storage: s3Storage(env), rasterizer: sharpRasterizer(), detectText: textDetector(env), pricing: cfg.pricing }, DEFAULT_BIBLE);
+      const r = await runBible({ jobRunId, env: "dev", store: pgBibleStore(pool), image: imageModel(env), storage: s3Storage(env), rasterizer: sharpRasterizer(), detectText: textDetector(env), pricing: cfg.pricing }, DEFAULT_BIBLE, { provided: loadProvidedImages(DEFAULT_BIBLE) });
       Object.assign(last, { version: r.version, generated: r.generated.length, reused: r.reused.length, failed: r.failed, needsReview: r.needsReview, costUsd: r.costUsd, refused: r.refused ?? null });
-      await finishJobRun(pool, jobRunId, { status: r.refused ? "failed" : "done", processed: r.generated.length + r.reused.length, failed: r.failed.length, costUsd: r.costUsd, error: r.refused ?? null });
+      await finishJobRun(pool, jobRunId, { status: r.refused ? "failed" : "done", processed: r.generated.length + r.reused.length + r.provided.length, failed: r.failed.length, costUsd: r.costUsd, error: r.refused ?? null });
     } catch (e) {
       const msg = (e instanceof Error ? e.message : String(e)).slice(0, 300);
       log.error(`c2w bible: ${msg}`);
