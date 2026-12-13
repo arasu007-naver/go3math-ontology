@@ -174,7 +174,7 @@ const BUNDLE_REASONS: ReviewReason[] = ["no_index_bundle", "no_problem", "trunca
 const bundleReasons = (b: ConceptBundle): ReviewReason[] => b.flags.filter((f) => BUNDLE_REASONS.includes(f as ReviewReason)) as ReviewReason[];
 
 // 단계 1~4: 묶음 → 개요 → 스크립트 → 검증(·수정 1회) → script_review(사람 승인 대기). 이미지는 만들지 않는다.
-export async function runScriptStage(ctx: RunCtx, raw: RawConceptData, opts: { bundleOnly?: boolean } = {}): Promise<Outcome> {
+export async function runScriptStage(ctx: RunCtx, raw: RawConceptData, opts: { bundleOnly?: boolean; manuscript?: string } = {}): Promise<Outcome> {
   const conceptId = Number(raw.concept.id);
   const acc: Calls = { apiCalls: 0, costUsd: 0 };
   const job = (await ctx.store.getJob(conceptId)) ?? emptyJob(conceptId);
@@ -182,11 +182,13 @@ export async function runScriptStage(ctx: RunCtx, raw: RawConceptData, opts: { b
   // 사람 게이트를 지난 개념은 재실행이 되돌리지 않는다
   if (AFTER_SCRIPT_GATE.includes(job.status)) return out(job.status, { skippedLocked: true });
   const latest = await ctx.store.latestScript(conceptId);
-  if (latest?.manualEdit && job.status === "script_review") return out(job.status, { skippedLocked: true }); // 사람이 고친 스크립트 보존
+  if (!opts.manuscript && latest?.manualEdit && job.status === "script_review") return out(job.status, { skippedLocked: true }); // 사람이 고친 스크립트 보존
 
   const { bundle, skip } = buildBundle(raw);
+  const manuscript = opts.bundleOnly ? undefined : opts.manuscript;
+  const effHash = manuscript ? sha256(bundle.inputHash + "\u0000manuscript\u0000" + manuscript) : bundle.inputHash;
   job.bundle = bundle;
-  job.inputHash = bundle.inputHash;
+  job.inputHash = effHash;
   const reasons = bundleReasons(bundle);
   if (skip) {
     await setStatus(ctx, job, "skipped_no_content", reasons);
@@ -203,7 +205,7 @@ export async function runScriptStage(ctx: RunCtx, raw: RawConceptData, opts: { b
 
   // 같은 입력으로 이미 검토 대기 스크립트가 있으면 새로 만들지 않는다(T10)
   const sameModels = latest?.manualEdit || (latest?.writerModel === ctx.writer.model && latest?.verifierModel === ctx.verifier.model);
-  if (latest && latest.inputHash === bundle.inputHash && latest.verification && sameModels) {
+  if (latest && latest.inputHash === effHash && latest.verification && sameModels) {
     const passed = !hasErrors(latest.verification.issues);
     job.currentScriptId = latest.id;
     job.currentVersion = latest.version;
@@ -218,28 +220,28 @@ export async function runScriptStage(ctx: RunCtx, raw: RawConceptData, opts: { b
   };
 
   // 단계 2 개요(작성 모델)
-  const o = await callText<Outline>(ctx, ctx.writer, outlineRequest(bundle), validateOutline, conceptId, bundle.inputHash, acc);
+  const o = await callText<Outline>(ctx, ctx.writer, outlineRequest(bundle, manuscript), validateOutline, conceptId, effHash, acc);
   if (!o.json) return fail(o.error === "not_configured" || !o.error?.startsWith("schema") ? "model_failed" : "outline_invalid", o.error);
   const outline = normalizeOutline(o.json);
   await setStatus(ctx, job, "outlined");
 
   // 단계 3 스크립트(작성 모델)
-  const outlineHash = sha256(bundle.inputHash + JSON.stringify(outline));
-  const s = await callText<Storyboard>(ctx, ctx.writer, scriptRequest(bundle, outline), validateStoryboard, conceptId, outlineHash, acc);
+  const outlineHash = sha256(effHash + JSON.stringify(outline));
+  const s = await callText<Storyboard>(ctx, ctx.writer, scriptRequest(bundle, outline, manuscript), validateStoryboard, conceptId, outlineHash, acc);
   if (!s.json) return fail(s.error?.startsWith("schema") ? "script_invalid" : "model_failed", s.error);
   let { storyboard, unconverted } = normalizeStoryboard(s.json, conceptId);
   await setStatus(ctx, job, "scripted");
 
   // 단계 4 검증(검증 모델 + 코드 검사) → error 면 작성 모델이 1회 수정 → 재검증
   const verify = async (sb: Storyboard): Promise<Verification | null> => {
-    const v = await callText<Verification>(ctx, ctx.verifier, verifyRequest(bundle, sb), validateVerification, conceptId, sha256(bundle.inputHash + JSON.stringify(sb)), acc);
+    const v = await callText<Verification>(ctx, ctx.verifier, verifyRequest(bundle, sb), validateVerification, conceptId, sha256(effHash + JSON.stringify(sb)), acc);
     return v.json ? mergeVerification(v.json, codeCheck(sb)) : null;
   };
   let verification = await verify(storyboard);
   if (!verification) return fail("model_failed");
   if (hasErrors(verification.issues)) {
     const errs: Issue[] = verification.issues.filter((i) => i.severity === "error");
-    const r = await callText<Storyboard>(ctx, ctx.writer, reviseRequest(bundle, outline, storyboard, errs), validateStoryboard, conceptId, sha256(outlineHash + JSON.stringify(storyboard) + JSON.stringify(errs)), acc);
+    const r = await callText<Storyboard>(ctx, ctx.writer, reviseRequest(bundle, outline, storyboard, errs, manuscript), validateStoryboard, conceptId, sha256(outlineHash + JSON.stringify(storyboard) + JSON.stringify(errs)), acc);
     if (r.json) {
       ({ storyboard, unconverted } = normalizeStoryboard(r.json, conceptId));
       const v2 = await verify(storyboard);
@@ -249,7 +251,7 @@ export async function runScriptStage(ctx: RunCtx, raw: RawConceptData, opts: { b
   }
   const failed = hasErrors(verification.issues);
   const script = await ctx.store.insertScript({
-    conceptId, outline, storyboard, writerModel: ctx.writer.model, verifierModel: ctx.verifier.model, verification, inputHash: bundle.inputHash, manualEdit: false, approvedBy: null, approvedAt: null,
+    conceptId, outline, storyboard, writerModel: ctx.writer.model, verifierModel: ctx.verifier.model, verification, inputHash: effHash, manualEdit: false, approvedBy: null, approvedAt: null,
   });
   await ctx.store.markStale(conceptId, script.id); // T11: 이전 스크립트의 패널·합성본은 stale
   job.currentScriptId = script.id;

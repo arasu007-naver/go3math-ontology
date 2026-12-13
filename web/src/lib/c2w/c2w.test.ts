@@ -426,3 +426,44 @@ test("렌더 예산: 예산에 닿으면 남은 패널은 그리지 않고 budge
   assert.equal(r2.rendered.length, 9);
   assert.equal(r2.status, "rendered");
 });
+
+test("원고 스크립트: 프롬프트 반영·버전 +ms·캐시·잠금", async () => {
+  const store = memoryStore();
+  const reqs: { stage: string; user: string; system: string; promptVersion: string }[] = [];
+  const w = fakeText("gemini", (r) => (reqs.push(r), {}));
+  const v = fakeText("claude");
+  await runScriptStage(ctxOf(store, w, v), rawConcept(), { manuscript: "원고X" });
+  const o = reqs.find((r) => r.stage === "outline")!;
+  const s = reqs.find((r) => r.stage === "script")!;
+  assert.ok(o.user.includes("원고X") && s.user.includes("원고X"));
+  assert.ok(o.promptVersion.endsWith("+ms") && s.promptVersion.endsWith("+ms"));
+  assert.equal(store.scripts.length, 1);
+  await runScriptStage(ctxOf(store, w, v), rawConcept(), { manuscript: "원고Y" });
+  assert.equal(store.scripts.length, 2);
+  const n = w.count + v.count;
+  await runScriptStage(ctxOf(store, w, v), rawConcept(), { manuscript: "원고Y" });
+  assert.equal(w.count + v.count, n);
+  assert.equal(store.scripts.length, 2);
+});
+
+test("원고 없으면 요청이 기존과 같다, bundleOnly 는 호출 0회, manualEdit·잠금", async () => {
+  const reqs: { user: string; system: string; promptVersion: string }[] = [];
+  const store = memoryStore();
+  const w = fakeText("gemini", (r) => (reqs.push(r), {}));
+  await runScriptStage(ctxOf(store, w), rawConcept());
+  assert.ok(reqs.every((r) => !r.user.includes("원고 스크립트") && !r.promptVersion.endsWith("+ms") && !r.system.includes("원고 스크립트")));
+  // manualEdit 이어도 원고가 있으면 새 스크립트
+  const sb = structuredClone(store.scripts[0].storyboard) as Storyboard;
+  await editScript(store, 101, sb, "t@x");
+  const before = store.scripts.length;
+  await runScriptStage(ctxOf(store, w), rawConcept(), { manuscript: "새 원고" });
+  assert.equal(store.scripts.length, before + 1);
+  // 승인 이후 잠금
+  await reviewScript(store, 101, "approve", "t@x");
+  const r = await runScriptStage(ctxOf(store, w), rawConcept(), { manuscript: "또 다른" });
+  assert.ok(r.skippedLocked);
+  // bundleOnly
+  const w2 = fakeText("gemini");
+  await runScriptStage(ctxOf(memoryStore(), w2), rawConcept(), { bundleOnly: true, manuscript: "x" });
+  assert.equal(w2.count, 0);
+});

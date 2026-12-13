@@ -115,20 +115,25 @@ export const VERIFY_SCHEMA = {
   },
 };
 
-export const outlineRequest = (b: ConceptBundle): TextRequest => ({
+const MS_RULE = "원고 스크립트가 주어지면 그 장소·인물·진행 순서를 따른다. 칠판 내용은 imagePrompt 에 글자로 넣지 말고(칠판은 빈 면) formulas·narration·말풍선으로 옮긴다.";
+const msBlock = (m?: string) => (m ? `[원고 스크립트 — 사람이 쓴 원고. 장면·등장인물·칠판 내용·대사 순서를 이 원고에 맞춘다. 수학 내용은 개념 묶음과 어긋나지 않게 다듬는다]\n${m}\n\n` : "");
+const msSystem = (sys: string, m?: string) => (m ? `${sys}\n${MS_RULE}` : sys);
+const msVer = (v: string, m?: string) => (m ? `${v}+ms` : v);
+
+export const outlineRequest = (b: ConceptBundle, manuscript?: string): TextRequest => ({
   stage: "outline",
-  system: OUTLINE_SYSTEM,
-  user: `[개념 묶음]\n${bundleText(b)}`,
+  system: msSystem(OUTLINE_SYSTEM, manuscript),
+  user: `${msBlock(manuscript)}[개념 묶음]\n${bundleText(b)}`,
   schema: OUTLINE_SCHEMA,
-  promptVersion: PROMPT_VERSIONS.outline,
+  promptVersion: msVer(PROMPT_VERSIONS.outline, manuscript),
 });
 
-export const scriptRequest = (b: ConceptBundle, o: Outline): TextRequest => ({
+export const scriptRequest = (b: ConceptBundle, o: Outline, manuscript?: string): TextRequest => ({
   stage: "script",
-  system: SCRIPT_SYSTEM,
-  user: `[개념] ${b.title} (concept_id ${b.conceptId})\n[교육 개요]\n${JSON.stringify(o)}\n\n[개념 묶음]\n${bundleText(b)}`,
+  system: msSystem(SCRIPT_SYSTEM, manuscript),
+  user: `${msBlock(manuscript)}[개념] ${b.title} (concept_id ${b.conceptId})\n[교육 개요]\n${JSON.stringify(o)}\n\n[개념 묶음]\n${bundleText(b)}`,
   schema: STORYBOARD_SCHEMA,
-  promptVersion: PROMPT_VERSIONS.script,
+  promptVersion: msVer(PROMPT_VERSIONS.script, manuscript),
 });
 
 export const verifyRequest = (b: ConceptBundle, sb: Storyboard): TextRequest => ({
@@ -139,12 +144,12 @@ export const verifyRequest = (b: ConceptBundle, sb: Storyboard): TextRequest => 
   promptVersion: PROMPT_VERSIONS.verify,
 });
 
-export const reviseRequest = (b: ConceptBundle, o: Outline, sb: Storyboard, issues: Issue[]): TextRequest => ({
+export const reviseRequest = (b: ConceptBundle, o: Outline, sb: Storyboard, issues: Issue[], manuscript?: string): TextRequest => ({
   stage: "revise",
-  system: SCRIPT_SYSTEM + "\n지적 사항(issues)을 모두 반영해 스크립트 전체를 다시 출력한다. 지적이 없는 패널은 바꾸지 않는다.",
-  user: `[교육 개요]\n${JSON.stringify(o)}\n\n[현재 스크립트]\n${JSON.stringify(sb)}\n\n[지적 사항]\n${JSON.stringify(issues)}\n\n[개념 묶음]\n${bundleText(b)}`,
+  system: msSystem(SCRIPT_SYSTEM, manuscript) + "\n지적 사항(issues)을 모두 반영해 스크립트 전체를 다시 출력한다. 지적이 없는 패널은 바꾸지 않는다.",
+  user: `${msBlock(manuscript)}[교육 개요]\n${JSON.stringify(o)}\n\n[현재 스크립트]\n${JSON.stringify(sb)}\n\n[지적 사항]\n${JSON.stringify(issues)}\n\n[개념 묶음]\n${bundleText(b)}`,
   schema: STORYBOARD_SCHEMA,
-  promptVersion: PROMPT_VERSIONS.revise,
+  promptVersion: msVer(PROMPT_VERSIONS.revise, manuscript),
 });
 
 export const repairNote = (error: string) => `\n\n[이전 응답 오류] ${error}. 스키마와 규칙을 지켜 JSON 만 다시 출력하세요.`;

@@ -5,6 +5,7 @@ import { Check, Images, Layers, Pencil, X } from "lucide-react";
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import { layoutStoryboard } from "@/lib/c2w/layout";
+import { buildManuscript } from "@/lib/c2w/manuscript";
 import type { ConceptBundle, Issue, Outline, Panel, Storyboard, Verification } from "@/lib/c2w/types";
 import { C2W_STATUS_LABEL } from "./CartoonFab";
 
@@ -34,6 +35,12 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
   const [mode, setMode] = useState<"single" | "bundle">("single");
   const [bundle, setBundle] = useState<number[]>([]);
   const [listMsg, setListMsg] = useState<string | null>(null);
+  const [template, setTemplate] = useState<"basic" | "steps" | "list">("basic");
+  const [manuscript, setManuscript] = useState("");
+  const [lastFilled, setLastFilled] = useState("");
+  const [writing, setWriting] = useState(false);
+  const [writeMsg, setWriteMsg] = useState<{ text: string; error: boolean } | null>(null);
+  const [refresh, setRefresh] = useState(0);
 
   const loadList = useCallback(async () => {
     const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
@@ -65,11 +72,60 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
     if (mode === "bundle") setBundle((b) => (b.includes(id) ? b : [...b, id]));
     else setSelected(id);
   };
-  const titleOf = (id: number) => plain(items.find((i) => i.conceptId === id)?.title);
+  const titleOf = (id: number) => plain(items.find((i) => i.conceptId === id)?.title) || `#${id}`;
+
+  // 템플릿 대상 목록 = 가운데에 보이는 개념들
+  const list = mode === "bundle" ? bundle : selected ? [selected] : [];
+  const dirty = manuscript.trim() !== "" && manuscript !== lastFilled;
+  const applyTemplate = async (kind: "basic" | "steps" | "list") => {
+    if (kind !== "basic" && list.length === 0) return setWriteMsg({ text: "개념을 먼저 고르세요.", error: false });
+    if (dirty && !window.confirm("원고 스크립트를 템플릿으로 바꿀까요? 지금 내용은 사라집니다.")) return;
+    let text = "";
+    if (kind !== "basic") {
+      const concepts = await Promise.all(
+        list.map(async (id) => {
+          try {
+            const res = await api(`/api/c2w/jobs/${id}/detail`);
+            if (!res.ok) throw new Error();
+            const d = (await res.json()) as Detail;
+            return { title: plain(d.bundle?.title ?? d.view.title) || titleOf(id), statement: d.bundle?.statement ?? "" };
+          } catch {
+            return { title: titleOf(id), statement: "" };
+          }
+        }),
+      );
+      text = buildManuscript(kind, concepts);
+    }
+    setWriteMsg(null);
+    setManuscript(text);
+    setLastFilled(text);
+    setTemplate(kind);
+  };
+  const write = async () => {
+    if (!list.length || !manuscript.trim() || writing) return;
+    setWriting(true);
+    try {
+      const res = await api("/api/c2w/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conceptId: list[0], manuscript }) });
+      const body = (await res.json().catch(() => null)) as { error?: string; message?: string } | null;
+      if (res.ok) setWriteMsg({ text: body?.message ?? "", error: false });
+      else setWriteMsg({ text: body?.error ?? `원고 작성 요청 실패 (HTTP ${res.status})`, error: true });
+      await loadList();
+      setRefresh((n) => n + 1);
+    } catch {
+      setWriteMsg({ text: "원고 작성 요청 실패 (네트워크 오류)", error: true });
+    } finally {
+      setWriting(false);
+    }
+  };
+  const tplBtn = (k: "basic" | "steps" | "list", label: string) => (
+    <button type="button" onClick={() => void applyTemplate(k)} aria-pressed={template === k} data-testid={`c2w-template-${k}`} className={`rounded px-2 py-0.5 text-[11px] font-semibold ${template === k ? "bg-orange-500 text-white" : "bg-gray-700 text-gray-200"}`}>
+      {label}
+    </button>
+  );
 
   return (
-    <div className="flex h-[calc(100vh-56px)] text-gray-200">
-      <aside className="w-72 shrink-0 border-r border-white/10 flex flex-col">
+    <div className="grid grid-cols-[1fr_2fr_2fr] h-[calc(100vh-56px)] text-gray-200">
+      <aside className="min-w-0 min-h-0 overflow-y-auto border-r border-white/10 flex flex-col">
         <a href="/concept2webtoon/bible" className="block px-3 py-2 text-xs text-sky-300 border-b border-white/10" data-testid="c2w-bible-link">캐릭터 바이블 →</a>
         <div className="p-2 flex gap-1 border-b border-white/10">
           <select aria-label="상태" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} className="flex-1 bg-gray-800 text-xs rounded px-1 py-1">
@@ -136,18 +192,37 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
           ))}
         </ul>
       </aside>
-      <main className="flex-1 overflow-y-auto">
+      <section className="min-w-0 min-h-0 flex flex-col border-r border-white/10" data-testid="c2w-concept-col">
+        <div className="px-2 py-1 flex items-center justify-end gap-1 border-b border-white/10" data-testid="c2w-template-row">
+          {tplBtn("basic", "기본")}
+          {tplBtn("steps", "순서")}
+          {tplBtn("list", "열거")}
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto">
         {listMsg && <p className="px-4 py-2 text-xs text-amber-300 border-b border-white/10">{listMsg}</p>}
         {mode === "single" && !selected && <p className="p-6 text-sm text-gray-500">왼쪽에서 개념을 고르세요.</p>}
-        {mode === "single" && selected && <ConceptPane key={selected} conceptId={selected} onListChanged={loadList} msgTestId="c2w-msg" />}
+        {mode === "single" && selected && <ConceptPane key={`${selected}:${refresh}`} conceptId={selected} onListChanged={loadList} msgTestId="c2w-msg" />}
         {mode === "bundle" && bundle.length === 0 && <p className="p-6 text-sm text-gray-500" data-testid="c2w-bundle-empty">묶을 개념의 토글을 켜세요.</p>}
         {mode === "bundle" && bundle.map((id, i) => (
           <section key={id} className="border-b-4 border-white/10" data-testid="c2w-bundle-item" data-concept-id={id}>
             <h2 className="px-4 py-1 text-xs font-bold bg-white/5">{i + 1}. {titleOf(id)} <span className="text-gray-500 font-mono text-[10px]">#{id}</span></h2>
-            <ConceptPane conceptId={id} onListChanged={loadList} />
+            <ConceptPane key={i === 0 ? `${id}:${refresh}` : id} conceptId={id} onListChanged={loadList} />
           </section>
         ))}
-      </main>
+        </div>
+      </section>
+      <section className="min-w-0 min-h-0 flex flex-col" data-testid="c2w-manuscript-col">
+        <div className="px-2 py-1 flex items-center justify-between gap-2 border-b border-white/10" data-testid="c2w-manuscript-row">
+          <div className="min-w-0 text-[10px] text-gray-400 truncate">
+            원고 스크립트 <span data-testid="c2w-write-target">{list.length ? `대상 #${list[0]} ${titleOf(list[0])}` : ""}</span>
+          </div>
+          <button type="button" onClick={() => void write()} disabled={!manuscript.trim() || list.length === 0 || writing} data-testid="c2w-write" className="rounded px-2 py-0.5 text-[11px] font-semibold bg-orange-500 text-white disabled:opacity-40">
+            작성
+          </button>
+        </div>
+        {writeMsg && <p className={`px-3 py-1 text-xs ${writeMsg.error ? "text-red-400" : "text-amber-300"}`} data-testid="c2w-write-msg">{writeMsg.text}</p>}
+        <textarea value={manuscript} onChange={(e) => setManuscript(e.target.value)} placeholder="원고 스크립트를 쓰거나 템플릿을 고르세요." data-testid="c2w-manuscript" className="flex-1 min-h-0 resize-none bg-transparent p-3 text-xs font-mono outline-none" />
+      </section>
     </div>
   );
 }
@@ -213,8 +288,8 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
   const publishGate = v.status === "qa_review";
 
   return (
-    <div className="grid grid-cols-[minmax(280px,1fr)_minmax(420px,2fr)] gap-0 min-h-full">
-      <section className="border-r border-white/10 p-4 space-y-3 text-xs" data-testid="c2w-bundle">
+    <div className="min-h-full">
+      <section className="border-b border-white/10 p-4 space-y-3 text-xs" data-testid="c2w-bundle">
         <h2 className="text-sm font-bold">{plain(v.title)} <span className="text-gray-500 font-mono text-[10px]">#{v.conceptId}</span></h2>
         <div className="flex gap-1 flex-wrap items-center">
           <StatusChip status={v.status} />

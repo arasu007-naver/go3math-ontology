@@ -203,6 +203,7 @@
 - **i2cMain**: `web/src/lib/i2c/server/main.ts`
 - **i2c CLI**: `web/scripts/i2c.ts`
 - **c2wService**: `web/src/lib/server/c2wService.ts`
+- **c2wManuscript**: `web/src/lib/c2w/manuscript.ts` (별칭: buildManuscript, 원고 템플릿)
 - **c2wBibleService**: `web/src/lib/server/c2wBibleService.ts`
 - **c2wImageService**: `web/src/lib/server/c2wImageService.ts` (별칭: 웹 렌더·합성 버튼, planStep, startStep)
 - **c2wApiRoutes**: `web/src/app/api/c2w`

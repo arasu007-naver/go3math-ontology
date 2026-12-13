@@ -72,7 +72,8 @@ export async function conceptIdOf(input: { conceptId?: number; legacyId?: number
 }
 
 // 카툰 버튼: 이 개념으로 c2w 를 시작한다(백그라운드). 사람 게이트를 지난 개념은 다시 돌리지 않는다.
-export async function startConceptJob(conceptId: number, actor: string, env: Record<string, string | undefined> = process.env): Promise<{ job: JobView; started: boolean; message: string }> {
+export async function startConceptJob(conceptId: number, actor: string, env: Record<string, string | undefined> = process.env, opts: { manuscript?: string } = {}): Promise<{ job: JobView; started: boolean; message: string }> {
+  const manuscript = opts.manuscript;
   const cur = await getJobView(conceptId);
   if (!cur) throw new GateError("KG 개념이 없습니다.", 404);
   if (runners.has(conceptId)) return { job: cur, started: false, message: "이미 실행 중입니다." };
@@ -92,7 +93,7 @@ export async function startConceptJob(conceptId: number, actor: string, env: Rec
     try {
       const raw = await loadRawConcept(pool, conceptId);
       if (!raw) throw new Error("개념 원본을 읽지 못했습니다.");
-      const r = await runScriptStage(ctx, raw, { bundleOnly: mode === "dry_run" });
+      const r = await runScriptStage(ctx, raw, { bundleOnly: mode === "dry_run", manuscript });
       await finishJobRun(pool, jobRunId, { status: r.status === "paused" ? "paused" : "done", processed: 1, failed: r.status === "error" ? 1 : 0, costUsd: r.costUsd });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -103,7 +104,7 @@ export async function startConceptJob(conceptId: number, actor: string, env: Rec
     }
   })();
   const job = (await getJobView(conceptId))!;
-  return { job: { ...job, running: true, jobRunId, mode }, started: true, message: mode === "dry_run" ? "dry-run: 개념 묶음만 만듭니다(모델 호출 없음)." : mode === "mock" ? "모킹 모델로 스크립트까지 만듭니다." : "스크립트 생성을 시작했습니다." };
+  return { job: { ...job, running: true, jobRunId, mode }, started: true, message: manuscript ? (mode === "dry_run" ? "dry-run: 개념 묶음만 만듭니다(모델 호출 없음). 원고 스크립트는 모델 호출 모드에서만 쓰입니다." : mode === "mock" ? "모킹 모델로 원고 스크립트를 반영해 스크립트까지 만듭니다." : "원고 스크립트로 웹툰 스크립트 생성을 시작했습니다.") : mode === "dry_run" ? "dry-run: 개념 묶음만 만듭니다(모델 호출 없음)." : mode === "mock" ? "모킹 모델로 스크립트까지 만듭니다." : "스크립트 생성을 시작했습니다." };
 }
 
 // 검토 목록(§19): 상태·사유 필터
