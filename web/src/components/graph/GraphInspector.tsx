@@ -6,6 +6,7 @@ import { BookOpen, Check, Copy, ExternalLink, GitBranch, GraduationCap, Plus, Sp
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import type { GraphEdgeDTO, GraphNodeDTO } from "@/lib/server/kgGraphQueries";
+import { C2wStatusLine, useC2wJob } from "@/components/c2w/CartoonFab";
 import { AREA_COLOR, AREA_NAMES, LEVEL_NAME } from "./layouts";
 
 const CATEGORY_RANK: Record<string, number> = { 소단원: 1, 대단원: 2, 과목: 3 };
@@ -83,6 +84,47 @@ type FlashcardRow = {
   hint: string | null;
   formula: string | null;
 };
+
+function GraphConceptCard({ c, onSelectNode }: { c: ConceptSummary; onSelectNode: (id: string) => void }) {
+  const { state, start } = useC2wJob({ conceptId: c.conceptId });
+  return (
+    <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5 space-y-1 hover:border-sky-500/40 transition-colors">
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1 flex-wrap">
+          <span className="text-[10px] font-mono text-gray-500">#{c.sourceId}</span>
+          {c.conceptType && (
+            <span className="px-1.5 py-px rounded border border-white/10 text-[9px] text-gray-300">{c.conceptType}</span>
+          )}
+          {c.isPrimary ? (
+            <span className="px-1.5 py-px rounded bg-sky-500/20 text-[9px] text-sky-300 font-semibold">주단원</span>
+          ) : (
+            <span className="px-1.5 py-px rounded bg-white/10 text-[9px] text-gray-400">부단원</span>
+          )}
+          {c.confidence != null && <span className="text-[9px] text-gray-500">{Math.round(c.confidence * 100)}%</span>}
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-testid="graph-webtoon-source"
+            title="concept2webtoon 개념 목록에 추가"
+            onClick={start}
+            disabled={state.busy}
+            className={`text-[10px] px-1.5 py-px rounded border border-orange-500/40 bg-orange-500/10 text-orange-300 hover:bg-orange-500/20 disabled:opacity-50 ${state.busy ? "animate-pulse" : ""}`}
+          >
+            as Webtoon Source
+          </button>
+          <button type="button" onClick={() => onSelectNode(c.id)} className="text-[10px] text-sky-300 hover:underline shrink-0">
+            열기 →
+          </button>
+        </div>
+      </div>
+      <C2wStatusLine state={state} />
+      <MathView as="h4" text={c.title} className="text-xs font-semibold text-gray-100" />
+      {c.snippet && <MathView text={c.snippet} className="text-[11px] text-gray-400 line-clamp-2" />}
+      {c.rationale && <p className="text-[10px] text-gray-500 truncate">근거: {c.rationale}</p>}
+    </div>
+  );
+}
 
 export default function GraphInspector({
   selectedId,
@@ -334,47 +376,7 @@ export default function GraphInspector({
             ) : (
               <div className="space-y-2">
                 {concepts.map((c) => (
-                  <div
-                    key={c.id}
-                    className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5 space-y-1 hover:border-sky-500/40 transition-colors"
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1 flex-wrap">
-                        <span className="text-[10px] font-mono text-gray-500">#{c.sourceId}</span>
-                        {c.conceptType && (
-                          <span className="px-1.5 py-px rounded border border-white/10 text-[9px] text-gray-300">
-                            {c.conceptType}
-                          </span>
-                        )}
-                        {c.isPrimary ? (
-                          <span className="px-1.5 py-px rounded bg-sky-500/20 text-[9px] text-sky-300 font-semibold">
-                            주단원
-                          </span>
-                        ) : (
-                          <span className="px-1.5 py-px rounded bg-white/10 text-[9px] text-gray-400">
-                            부단원
-                          </span>
-                        )}
-                        {c.confidence != null && (
-                          <span className="text-[9px] text-gray-500">{Math.round(c.confidence * 100)}%</span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onSelectNode(c.id)}
-                        className="text-[10px] text-sky-300 hover:underline shrink-0"
-                      >
-                        열기 →
-                      </button>
-                    </div>
-                    <MathView as="h4" text={c.title} className="text-xs font-semibold text-gray-100" />
-                    {c.snippet && (
-                      <MathView text={c.snippet} className="text-[11px] text-gray-400 line-clamp-2" />
-                    )}
-                    {c.rationale && (
-                      <p className="text-[10px] text-gray-500 truncate">근거: {c.rationale}</p>
-                    )}
-                  </div>
+                  <GraphConceptCard key={c.id} c={c} onSelectNode={onSelectNode} />
                 ))}
               </div>
             )}

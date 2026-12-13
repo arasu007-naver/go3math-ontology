@@ -31,7 +31,9 @@ export const C2W_STATUS_LABEL: Record<string, string> = {
 type JobView = { conceptId: number; status: string; running: boolean; mode: string | null; error: string | null; reasons: string[] };
 export type C2wJobState = { busy: boolean; job: JobView | null; msg: string | null; err: boolean };
 
-export function useC2wJob(legacyId: number) {
+export function useC2wJob(target: number | { conceptId: number }) {
+  const body = JSON.stringify(typeof target === "number" ? { legacyId: target } : { conceptId: target.conceptId });
+  const failLabel = typeof target === "number" ? "웹툰 시작 실패" : "웹툰 소스 추가 실패";
   const [s, setS] = useState<C2wJobState>({ busy: false, job: null, msg: null, err: false });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -58,19 +60,19 @@ export function useC2wJob(legacyId: number) {
       if (s.busy) return;
       setS({ busy: true, job: null, msg: null, err: false });
       try {
-        const r = await api("/api/c2w/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ legacyId }) });
+        const r = await api("/api/c2w/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body });
         const d = (await r.json().catch(() => ({}))) as { job?: JobView; message?: string; error?: string };
         if (!r.ok || !d.job) {
-          setS({ busy: false, job: null, msg: d.error || `웹툰 시작 실패 (HTTP ${r.status})`, err: true });
+          setS({ busy: false, job: null, msg: d.error || `${failLabel} (HTTP ${r.status})`, err: true });
           return;
         }
         setS({ busy: d.job.running, job: d.job, msg: d.message ?? null, err: false });
         if (d.job.running) poll(d.job.conceptId);
       } catch {
-        setS({ busy: false, job: null, msg: "웹툰 시작 실패 (네트워크 오류)", err: true });
+        setS({ busy: false, job: null, msg: `${failLabel} (네트워크 오류)`, err: true });
       }
     },
-    [legacyId, poll, s.busy]
+    [body, failLabel, poll, s.busy]
   );
   return { state: s, start };
 }
