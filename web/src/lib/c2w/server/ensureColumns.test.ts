@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ensureC2wColumns, isC2wColumnError, resetEnsureC2wColumns } from "./ensureColumns.ts";
+import { errorResult } from "./errorResult.ts";
+import { GateError } from "../runner.ts";
 
 const fake = (failTimes = 0) => {
   const calls: string[] = [];
@@ -30,4 +32,18 @@ test("열 누락 오류를 알아본다", () => {
   assert.equal(isC2wColumnError(new Error('column "manuscript" does not exist')), true);
   assert.equal(isC2wColumnError(Object.assign(new Error('column "manuscript" of relation'), { code: "42703" })), true);
   assert.equal(isC2wColumnError(new Error('relation "c2w.script" does not exist')), false);
+});
+
+test("errorResult: 열 누락은 503 + db:c2w 안내", () => {
+  const r = errorResult(new Error('column "manuscript" does not exist'));
+  assert.equal(r.status, 503);
+  assert.match(r.error, /npm run db:c2w/);
+});
+
+test("errorResult: relation 누락은 기존 503 메시지, GateError는 자기 상태, 그 외 500", () => {
+  const rel = errorResult(new Error('relation "c2w.script" does not exist'));
+  assert.equal(rel.status, 503);
+  assert.match(rel.error, /스키마가 없습니다/);
+  assert.deepEqual(errorResult(new GateError("nope", 422)), { status: 422, error: "nope" });
+  assert.equal(errorResult(new Error("x")).status, 500);
 });
