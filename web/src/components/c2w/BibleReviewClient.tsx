@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Bible } from "@/lib/c2w/bible";
@@ -10,6 +10,8 @@ import type { Bible } from "@/lib/c2w/bible";
 
 type Sheet = { assetId: number; key: string; kind: string; characterId: string | null; view: string; width: number | null; height: number | null; bytes: number };
 type Version = { version: number; approvedBy: string | null; approvedAt: string | null; bible: Bible; expected: { key: string; kind: string; aspect: string }[]; sheets: Sheet[] };
+type Last = { jobRunId: string; version: number | null; generated: number; reused: number; failed: { key: string; error: string }[]; needsReview: { key: string; error: string }[]; costUsd: number; refused: string | null; error: string | null; finishedAt: string };
+type GenPlan = { allowed: boolean; reason: string | null; mode: string; sheets: number; estimateUsd: number; imageProvider: string | null; resumeVersion: number | null; running: boolean };
 const VIEW_LABEL: Record<string, string> = { front: "정면", side: "측면", three_quarter: "3/4", full_body: "전신", expressions: "표정", classroom: "교실", blackboard: "칠판", desk: "책상", outdoor: "야외" };
 const errOf = async (res: Response) => ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `HTTP ${res.status}`;
 
@@ -36,17 +38,53 @@ export default function BibleReviewClient() {
   const [selected, setSelected] = useState<number | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [plan, setPlan] = useState<GenPlan | null>(null);
+  const [running, setRunning] = useState(false);
+  const [last, setLast] = useState<Last | null>(null);
+  const latestRef = useRef<number | null>(null);
+  const wasRunning = useRef(false);
 
+  const loadPlan = useCallback(async () => {
+    const res = await api("/api/c2w/bible/generate");
+    if (res.ok) setPlan((await res.json()) as GenPlan);
+  }, []);
   const load = useCallback(async () => {
     const res = await api("/api/c2w/bible");
     if (!res.ok) return setMsg(await errOf(res));
-    const v = ((await res.json()) as { versions: Version[] }).versions;
+    const j = (await res.json()) as { versions: Version[]; generate?: { running: boolean; last: Last | null } };
+    const v = j.versions;
     setVersions(v);
-    setSelected((cur) => cur ?? v[0]?.version ?? null);
+    setRunning(!!j.generate?.running);
+    setLast(j.generate?.last ?? null);
+    const newest = v[0]?.version ?? null;
+    const prev = latestRef.current;
+    latestRef.current = newest;
+    setSelected((cur) => (cur == null || (cur === prev && newest !== prev) ? newest : cur));
   }, []);
   useEffect(() => {
     void load(); // eslint-disable-line react-hooks/set-state-in-effect -- 처음 열 때 서버에서 읽는다
-  }, [load]);
+    void loadPlan();
+  }, [load, loadPlan]);
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => void load(), 5000);
+    return () => clearInterval(t);
+  }, [running, load]);
+  useEffect(() => {
+    if (wasRunning.current && !running) void loadPlan();
+    wasRunning.current = running;
+  }, [running, loadPlan]);
+
+  const generate = async () => {
+    if (!plan) return;
+    const provider = plan.imageProvider ?? "이미지 모델";
+    if (!window.confirm(`캐릭터 참조 시트 최대 ${plan.sheets}장을 ${provider} 로 그립니다.\n예상 비용 최대 약 $${plan.estimateUsd.toFixed(2)}(재사용 시트는 0, 글자 재생성 별도). 시작할까요?`)) return;
+    setBusy(true);
+    const res = await api("/api/c2w/bible/generate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirmedUsd: plan.estimateUsd }) });
+    setBusy(false);
+    setMsg(res.ok ? ((await res.json()) as { message: string }).message : await errOf(res));
+    await Promise.all([load(), loadPlan()]);
+  };
 
   const cur = versions.find((v) => v.version === selected) ?? null;
   const approvedLatest = versions.find((v) => v.approvedBy)?.version ?? null;
@@ -65,9 +103,33 @@ export default function BibleReviewClient() {
     <div className="flex h-[calc(100vh-56px)] text-gray-200">
       <aside className="w-56 shrink-0 border-r border-white/10 overflow-y-auto">
         <a href="/concept2webtoon" className="block px-3 py-2 text-xs text-sky-300 border-b border-white/10">← 개념 웹툰 검토</a>
+        <div className="p-3 space-y-2 border-b border-white/10" data-testid="bible-generate">
+          <button
+            type="button"
+            onClick={generate}
+            disabled={!plan?.allowed || busy || running}
+            title={plan?.reason ?? undefined}
+            className="w-full text-xs px-3 py-1 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40"
+            data-testid="bible-generate-btn"
+          >
+            {plan?.resumeVersion ? `v${plan.resumeVersion} 이어서 생성` : "시트 생성"}
+          </button>
+          {plan?.reason && <p className="text-[11px] text-amber-300" data-testid="bible-generate-reason">{plan.reason}</p>}
+          {running && <p className="text-[11px] text-gray-300" data-testid="bible-generate-running">시트 생성 중…</p>}
+          {last && (
+            <div className="text-[11px] text-gray-300 space-y-1" data-testid="bible-generate-last">
+              <p>v{last.version}: 생성 {last.generated}, 재사용 {last.reused}, 실패 {last.failed.length}, 비용 ${last.costUsd}</p>
+              {last.refused && <p className="text-rose-300">{last.refused}</p>}
+              {last.error && <p className="text-rose-300">{last.error}</p>}
+              {[...last.failed, ...last.needsReview].map((f) => (
+                <p key={f.key} className="text-gray-400">{f.key}: {f.error}</p>
+              ))}
+            </div>
+          )}
+        </div>
         {versions.length === 0 && (
           <p className="p-3 text-xs text-gray-500">
-            바이블이 없습니다. <code className="text-gray-300">npm run c2w -- bible --call-models --write</code> 로 시트를 만드세요.
+            바이블이 없습니다. 위의 &apos;시트 생성&apos; 으로 만들거나 CLI(<code className="text-gray-300">npm run c2w -- bible --call-models --write</code>)를 쓰세요.
           </p>
         )}
         <ul data-testid="bible-versions">

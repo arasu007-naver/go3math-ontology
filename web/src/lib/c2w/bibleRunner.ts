@@ -193,7 +193,22 @@ export async function loadBibleForRender(store: BibleStore, storage: ObjectStora
 }
 
 // 테스트·--write 없는 실행용
-export function memoryBibleStore(): BibleStore & { rows: BibleRow[]; assets: SheetRef[]; calls: CallRecord[] } {
+// 웹 바이블 생성 계획(순수). 막는 사유는 순서대로 판단한다.
+export type BiblePlan = { allowed: boolean; reason: string | null; mode: "models" | "mock" | "off"; sheets: number; estimateUsd: number; imageProvider: string | null; resumeVersion: number | null; running: boolean };
+export function bibleGeneratePlan(i: { mode: "models" | "mock" | "off"; running: boolean; latest: Pick<BibleRow, "version" | "contentHash" | "approvedBy"> | null; contentHash: string; sheets: number; perImage: number; imageProvider?: string | null }): BiblePlan {
+  const same = i.latest && i.latest.contentHash === i.contentHash ? i.latest : null;
+  const plan: BiblePlan = {
+    allowed: false, reason: null, mode: i.mode, sheets: i.sheets, estimateUsd: Number((i.sheets * i.perImage).toFixed(4)),
+    imageProvider: i.imageProvider ?? null, resumeVersion: same && !same.approvedBy ? same.version : null, running: i.running,
+  };
+  if (i.running) return { ...plan, reason: "바이블 시트를 생성 중입니다." };
+  if (i.mode === "off") return { ...plan, reason: "웹 이미지 생성이 꺼져 있습니다(.env 에 C2W_WEB_RENDER=1)." };
+  if (i.mode === "mock") return { ...plan, reason: "모킹 모드에서는 바이블 시트를 만들지 않습니다(모킹 렌더는 바이블 없이 진행)." };
+  if (same?.approvedBy) return { ...plan, reason: `같은 내용의 v${same.version} 이 이미 승인되어 있습니다.` };
+  return { ...plan, allowed: true };
+}
+
+export function memoryBibleStore():BibleStore & { rows: BibleRow[]; assets: SheetRef[]; calls: CallRecord[] } {
   const rows: BibleRow[] = [];
   const assets: SheetRef[] = [];
   const calls: CallRecord[] = [];

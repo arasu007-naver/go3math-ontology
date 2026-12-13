@@ -536,7 +536,14 @@ function RunStep({ conceptId, step, running, onStarted }: { conceptId: number; s
       >
         <Icon size={14} strokeWidth={3} /> {step === "render" ? "패널 렌더" : "합성"}
       </button>
-      {plan?.reason && <p className="text-amber-300">{plan.reason}</p>}
+      {plan?.reason && (
+        <p className="text-amber-300">
+          {plan.reason}
+          {plan.reason.includes("캐릭터 바이블") && (
+            <a href="/concept2webtoon/bible" data-testid="c2w-bible-fix-link" className="ml-2 text-sky-300 underline">캐릭터 바이블 만들기·승인 →</a>
+          )}
+        </p>
+      )}
       {note && <p className="text-gray-300">{note}</p>}
     </div>
   );

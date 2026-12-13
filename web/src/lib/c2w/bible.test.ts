@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BACKGROUNDS, DEFAULT_BIBLE, VIEWS, backgroundOf, castText, pickReferences, sheetSpecs, validateBible, type Bible, type SheetImage } from "./bible.ts";
-import { approveBible, loadBibleForRender, memoryBibleStore, runBible, type BibleCtx } from "./bibleRunner.ts";
+import { approveBible, bibleGeneratePlan, loadBibleForRender, memoryBibleStore, runBible, type BibleCtx } from "./bibleRunner.ts";
 import { GateError, panelHash, reviewScript, runRender, runScriptStage } from "./runner.ts";
 import { memoryStorage } from "./server/s3.ts";
 import { parseCli } from "./cli.ts";
@@ -95,6 +95,22 @@ test("bible 거부: 이미지 어댑터 없음·형식 오류는 버전을 만�
   bad.characters[0].hair = "";
   assert.match((await runBible(bctx().ctx, bad)).refused!, /hair/);
   assert.equal(store.rows.length, 0);
+});
+
+test("웹 바이블 생성 plan: off / mock / 실행 중 / 같은 내용 승인됨 / 미승인 이어서 / 새로 생성", () => {
+  const base = { mode: "models" as const, running: false, latest: null, contentHash: "h", sheets: 10, perImage: 0.05 };
+  assert.match(bibleGeneratePlan({ ...base, mode: "off" }).reason!, /꺼져 있습니다/);
+  const mock = bibleGeneratePlan({ ...base, mode: "mock" });
+  assert.equal(mock.allowed, false);
+  assert.match(mock.reason!, /모킹 모드에서는 바이블 시트를 만들지 않습니다/);
+  assert.equal(bibleGeneratePlan({ ...base, running: true }).reason, "바이블 시트를 생성 중입니다.");
+  const done = bibleGeneratePlan({ ...base, latest: { version: 3, contentHash: "h", approvedBy: "a" } });
+  assert.equal(done.allowed, false);
+  assert.equal(done.reason, "같은 내용의 v3 이 이미 승인되어 있습니다.");
+  const resume = bibleGeneratePlan({ ...base, latest: { version: 2, contentHash: "h", approvedBy: null } });
+  assert.deepEqual([resume.allowed, resume.resumeVersion, resume.estimateUsd], [true, 2, 0.5]);
+  const fresh = bibleGeneratePlan({ ...base, latest: { version: 2, contentHash: "other", approvedBy: "a" } });
+  assert.deepEqual([fresh.allowed, fresh.resumeVersion], [true, null]);
 });
 
 test("참조 고르기: 등장 인물마다 전신·정면, 최대 4장, 남으면 배경", () => {
