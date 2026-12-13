@@ -6,8 +6,10 @@ import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import { layoutStoryboard } from "@/lib/c2w/layout";
 import { buildManuscript } from "@/lib/c2w/manuscript";
+import { MAX_EPISODES } from "@/lib/c2w/validate";
 import type { ConceptBundle, Issue, Outline, Panel, Storyboard, Verification } from "@/lib/c2w/types";
 import { C2W_STATUS_LABEL } from "./CartoonFab";
+import EditEplModal from "./EditEplModal";
 import WebtoonScriptListModal, { type ManuscriptItem } from "./WebtoonScriptListModal";
 
 // 개념 웹툰 검토(concept2webtoon.md §19). 왼쪽: 목록. 가운데: 개념 묶음. 오른쪽: 개요 → 스크립트 → 검증 → 세로 스크롤 미리보기 + 사람 게이트.
@@ -278,12 +280,17 @@ function ConceptPane({ conceptId, scriptId, onListChanged, msgTestId }: { concep
     return () => clearTimeout(t);
   }, [detail, loadDetail]);
 
-  const act = async (body: Record<string, unknown>) => {
+  const act = async (body: Record<string, unknown>): Promise<string | null> => {
     const res = await api("/api/c2w/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conceptId, ...body }) });
-    if (!res.ok) return setMsg(await errOf(res));
+    if (!res.ok) {
+      const e = await errOf(res);
+      setMsg(e);
+      return e;
+    }
     const d = (await res.json()) as { status: string; issues: Issue[] };
     setMsg(`저장했습니다: ${C2W_STATUS_LABEL[d.status] ?? d.status}${d.issues.length ? ` (코드 검사 ${d.issues.length}건)` : ""}`);
     await Promise.all([loadDetail(), onListChanged()]);
+    return null;
   };
 
   return (
@@ -299,10 +306,11 @@ function StatusChip({ status }: { status: string }) {
   return <span className={`px-1.5 py-px rounded border text-[10px] font-semibold ${tone}`} data-testid="c2w-status-chip">{C2W_STATUS_LABEL[status] ?? status}</span>;
 }
 
-function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<string, unknown>) => Promise<void>; onRefresh: () => Promise<void> }) {
+function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<string, unknown>) => Promise<string | null>; onRefresh: () => Promise<void> }) {
   const [reason, setReason] = useState("");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [addAt, setAddAt] = useState<{ index: number; label: string } | null>(null);
   const v = d.view;
   const sb = d.script?.storyboard ?? null;
   const panels = useMemo(() => sb?.episodes.flatMap((e) => e.panels) ?? [], [sb]);
@@ -315,8 +323,36 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
   const publishGate = v.status === "qa_review";
   const past = !!d.script && v.scriptId !== null && d.script.id !== v.scriptId; // 이전 버전 보기
 
+  const addBlock = !sb ? "" : v.running ? "실행 중에는 추가할 수 없습니다." : !scriptGate ? "스크립트 검토 단계에서만 추가할 수 있습니다." : sb.episodes.length >= MAX_EPISODES ? `에피소드는 최대 ${MAX_EPISODES}개입니다.` : "";
+  const addInitial = (index: number) => {
+    const base = sb!.episodes[Math.min(index, sb!.episodes.length - 1)]?.panels[0];
+    const ids = new Set(panels.map((p) => p.id));
+    let k = 1;
+    while (ids.has(`new${k}p1`)) k++;
+    return JSON.stringify({ panels: [{ ...(base ?? {}), id: `new${k}p1` }] }, null, 2);
+  };
+  const addEpisode = async (text: string): Promise<string | null> => {
+    if (!addAt || !sb) return null;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return "JSON 형식이 아닙니다.";
+    }
+    const np = Array.isArray(parsed) ? parsed : parsed && typeof parsed === "object" && Array.isArray((parsed as { panels?: unknown }).panels) ? (parsed as { panels: unknown[] }).panels : null;
+    if (!np || np.length === 0) return '{"panels":[...]} 형식의 패널 1개 이상이 필요합니다.';
+    const next = structuredClone(sb);
+    next.episodes.splice(addAt.index, 0, { no: 0, panels: np as Panel[] });
+    next.episodes.forEach((e, i) => { e.no = i + 1; });
+    const err = await onAct({ gate: "script", decision: "edit", storyboard: next, reason: addAt.label });
+    if (!err) setAddAt(null);
+    return err;
+  };
+  const addBtn = "rounded px-2 py-0.5 text-[10px] font-semibold bg-gray-700 text-gray-200 disabled:opacity-40";
+
   return (
     <div className="min-h-full">
+      {addAt && <EditEplModal title={addAt.label} initial={addInitial(addAt.index)} onClose={() => setAddAt(null)} onConfirm={addEpisode} />}
       <section className="border-b border-white/10 p-4 space-y-3 text-xs" data-testid="c2w-bundle">
         <h2 className="text-sm font-bold">{plain(v.title)} <span className="text-gray-500 font-mono text-[10px]">#{v.conceptId}</span></h2>
         <div className="flex gap-1 flex-wrap items-center">
@@ -421,7 +457,22 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
           <Block title={`스크립트 v${d.script.version}${d.script.manualEdit ? " (사람 수정)" : ""} · 작성 ${d.script.writerModel ?? "?"} / 검증 ${d.script.verifierModel ?? "?"} · 판정 ${d.script.verification?.verdict ?? "-"}`}>
             {(issuesBy.get("_") ?? []).map((i, k) => <IssueLine key={k} i={i} />)}
             <div className="grid gap-2 mt-2" data-testid="c2w-panels">
-              {panels.map((p) => <PanelCard key={p.id} p={p} issues={issuesBy.get(p.id) ?? []} />)}
+              {sb?.episodes.map((e, i) => (
+                <div key={i} className="grid gap-2" data-testid="c2w-episode" data-episode-index={i}>
+                  <div className="flex items-center justify-between" data-testid="c2w-episode-label">
+                    <span className="text-[11px] font-semibold text-gray-300">epl{i + 1}</span>
+                    {!past && (
+                      <button type="button" className={addBtn} disabled={!!addBlock} title={addBlock || undefined} data-testid="c2w-episode-add-before" onClick={() => setAddAt({ index: i, label: `epl${i + 1} 앞에 에피소드 추가` })}>앞에 추가</button>
+                    )}
+                  </div>
+                  {e.panels.map((p) => <PanelCard key={p.id} p={p} issues={issuesBy.get(p.id) ?? []} />)}
+                </div>
+              ))}
+              {!past && sb && (
+                <div className="flex justify-end" data-testid="c2w-episode-add-row">
+                  <button type="button" className={addBtn} disabled={!!addBlock} title={addBlock || undefined} data-testid="c2w-episode-add-after" onClick={() => setAddAt({ index: sb.episodes.length, label: "맨 뒤에 에피소드 추가" })}>뒤에 추가</button>
+                </div>
+              )}
             </div>
           </Block>
         )}

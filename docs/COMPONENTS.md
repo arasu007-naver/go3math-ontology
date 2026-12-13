@@ -69,6 +69,7 @@
 - **CartoonFabButton**: `web/src/components/c2w/CartoonFab.tsx` (별칭: 카툰 FAB, useC2wJob, C2wStatusLine)
 - **BibleReviewClient**: `web/src/components/c2w/BibleReviewClient.tsx` (별칭: 캐릭터 바이블 검토 화면)
 - **WebtoonScriptListModal**: `web/src/components/c2w/WebtoonScriptListModal.tsx` (별칭: 이전 작업 목록, 원고 목록 모달)
+- **EditEplModal**: `web/src/components/c2w/EditEplModal.tsx` (별칭: 에피소드 추가 모달, epl 추가)
 
 ## 시각화
 

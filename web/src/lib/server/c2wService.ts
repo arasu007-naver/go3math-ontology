@@ -83,7 +83,7 @@ export async function startConceptJob(conceptId: number, actor: string, env: Rec
   const cur = await getJobView(conceptId);
   if (!cur) throw new GateError("KG 개념이 없습니다.", 404);
   if (runners.has(conceptId)) return { job: cur, started: false, message: "이미 실행 중입니다." };
-  if (cur.status !== "none" && AFTER_SCRIPT_GATE.includes(cur.status as Status)) return { job: cur, started: false, message: `이미 스크립트가 승인되었습니다(${cur.status}). 검토 화면에서 이어 가세요.` };
+  if (!manuscript && cur.status !== "none" && AFTER_SCRIPT_GATE.includes(cur.status as Status)) return { job: cur, started: false, message: `이미 스크립트가 승인되었습니다(${cur.status}). 검토 화면에서 이어 가세요.` };
   const mode = runMode(env);
   const pool = await readyDb();
   const cfg = await loadConfig(pool);
@@ -99,7 +99,7 @@ export async function startConceptJob(conceptId: number, actor: string, env: Rec
     try {
       const raw = await loadRawConcept(pool, conceptId);
       if (!raw) throw new Error("개념 원본을 읽지 못했습니다.");
-      const r = await runScriptStage(ctx, raw, { bundleOnly: mode === "dry_run", manuscript });
+      const r = await runScriptStage(ctx, raw, { bundleOnly: mode === "dry_run", manuscript, force: !!manuscript });
       await finishJobRun(pool, jobRunId, { status: r.status === "paused" ? "paused" : "done", processed: 1, failed: r.status === "error" ? 1 : 0, costUsd: r.costUsd });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);

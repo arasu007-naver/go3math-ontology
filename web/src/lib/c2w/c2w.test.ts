@@ -481,3 +481,35 @@ test("원고 저장: 원고로 만든 스크립트에만 manuscript 가 남고 e
   await runScriptStage(ctxOf(s3), rawConcept(), { bundleOnly: true, manuscript: "x" });
   assert.equal(s3.scripts.length, 0);
 });
+
+test("force(원고 작성 재작업): 같은 원고도 모델을 다시 부르고 버전 +1, force 없으면 0회", async () => {
+  const store = memoryStore();
+  const w = fakeText("gemini");
+  const v = fakeText("claude");
+  await runScriptStage(ctxOf(store, w, v), rawConcept(), { manuscript: "원고Z" });
+  const n = w.count + v.count;
+  await runScriptStage(ctxOf(store, w, v), rawConcept(), { manuscript: "원고Z" });
+  assert.equal(w.count + v.count, n);
+  assert.equal(store.scripts.length, 1);
+  const r = await runScriptStage(ctxOf(store, w, v), rawConcept(), { manuscript: "원고Z", force: true });
+  assert.ok(r.apiCalls >= 1);
+  assert.equal(store.scripts.length, 2);
+});
+
+test("force: 승인 잠금을 풀고 새 스크립트, 원고 없으면 잠금 유지, bundleOnly 는 호출 0회", async () => {
+  const store = memoryStore();
+  const w = fakeText("gemini");
+  await runScriptStage(ctxOf(store, w), rawConcept());
+  await reviewScript(store, 101, "approve", "t@x");
+  const locked = await runScriptStage(ctxOf(store, w), rawConcept(), { force: true });
+  assert.ok(locked.skippedLocked);
+  const before = store.scripts.length;
+  const r = await runScriptStage(ctxOf(store, w), rawConcept(), { manuscript: "다시", force: true });
+  assert.ok(!r.skippedLocked);
+  assert.equal(store.scripts.length, before + 1);
+  assert.ok(r.status === "script_review" || r.status === "verify_failed");
+  const w2 = fakeText("gemini");
+  const b = await runScriptStage(ctxOf(memoryStore(), w2), rawConcept(), { bundleOnly: true, force: true, manuscript: "x" });
+  assert.equal(w2.count, 0);
+  assert.equal(b.apiCalls, 0);
+});
