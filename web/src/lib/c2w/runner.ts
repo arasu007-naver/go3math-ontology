@@ -42,6 +42,7 @@ export type ScriptRow = {
   manualEdit: boolean;
   approvedBy: string | null;
   approvedAt: string | null;
+  manuscript?: string | null; // 사람이 쓴 원고(원고로 만든 스크립트만)
 };
 export type CallRecord = {
   jobRunId: string | null;
@@ -251,7 +252,7 @@ export async function runScriptStage(ctx: RunCtx, raw: RawConceptData, opts: { b
   }
   const failed = hasErrors(verification.issues);
   const script = await ctx.store.insertScript({
-    conceptId, outline, storyboard, writerModel: ctx.writer.model, verifierModel: ctx.verifier.model, verification, inputHash: effHash, manualEdit: false, approvedBy: null, approvedAt: null,
+    conceptId, outline, storyboard, writerModel: ctx.writer.model, verifierModel: ctx.verifier.model, verification, inputHash: effHash, manualEdit: false, approvedBy: null, approvedAt: null, manuscript: manuscript ?? null,
   });
   await ctx.store.markStale(conceptId, script.id); // T11: 이전 스크립트의 패널·합성본은 stale
   job.currentScriptId = script.id;

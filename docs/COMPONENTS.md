@@ -68,6 +68,7 @@
 - **Concept2WebtoonClient**: `web/src/components/c2w/Concept2WebtoonClient.tsx`
 - **CartoonFabButton**: `web/src/components/c2w/CartoonFab.tsx` (별칭: 카툰 FAB, useC2wJob, C2wStatusLine)
 - **BibleReviewClient**: `web/src/components/c2w/BibleReviewClient.tsx` (별칭: 캐릭터 바이블 검토 화면)
+- **WebtoonScriptListModal**: `web/src/components/c2w/WebtoonScriptListModal.tsx` (별칭: 이전 작업 목록, 원고 목록 모달)
 
 ## 시각화
 
@@ -207,6 +208,7 @@
 - **c2wBibleService**: `web/src/lib/server/c2wBibleService.ts`
 - **c2wImageService**: `web/src/lib/server/c2wImageService.ts` (별칭: 웹 렌더·합성 버튼, planStep, startStep)
 - **c2wApiRoutes**: `web/src/app/api/c2w`
+- **c2wManuscriptsRoute**: `web/src/app/api/c2w/manuscripts/route.ts`
 - **webtoonsApiRoute**: `web/src/app/api/webtoons/[conceptId]/route.ts`
 - **c2wTypes**: `web/src/lib/c2w/types.ts`
 - **c2wBundle**: `web/src/lib/c2w/bundle.ts`

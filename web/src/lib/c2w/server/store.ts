@@ -16,7 +16,7 @@ export const toJob = (r: Row): ConceptJob => ({
 });
 export const toScript = (r: Row): ScriptRow => ({
   id: Number(r.id), conceptId: Number(r.concept_id), version: Number(r.version), outline: r.outline, storyboard: r.storyboard, writerModel: r.writer_model,
-  verifierModel: r.verifier_model, verification: r.verification, inputHash: r.input_hash, manualEdit: !!r.manual_edit, approvedBy: r.approved_by, approvedAt: iso(r.approved_at),
+  verifierModel: r.verifier_model, verification: r.verification, inputHash: r.input_hash, manualEdit: !!r.manual_edit, approvedBy: r.approved_by, approvedAt: iso(r.approved_at), manuscript: r.manuscript ?? null,
 });
 const toAsset = (r: Row): AssetRow => ({
   id: Number(r.id), conceptId: Number(r.concept_id), scriptId: Number(r.script_id), kind: r.kind, panelId: r.panel_id, storageKey: r.storage_key, sha256: r.sha256,
@@ -66,10 +66,10 @@ export function pgStore(db: pg.Pool): C2wStore {
     },
     async insertScript(s) {
       const r = await db.query(
-        `INSERT INTO ${C2W.script} (concept_id, version, outline, storyboard, writer_model, verifier_model, verification, input_hash, manual_edit)
-         SELECT $1, coalesce(max(version), 0) + 1, $2, $3, $4, $5, $6, $7, $8 FROM ${C2W.script} WHERE concept_id = $1
+        `INSERT INTO ${C2W.script} (concept_id, version, outline, storyboard, writer_model, verifier_model, verification, input_hash, manual_edit, manuscript)
+         SELECT $1, coalesce(max(version), 0) + 1, $2, $3, $4, $5, $6, $7, $8, $9 FROM ${C2W.script} WHERE concept_id = $1
          RETURNING *`,
-        [s.conceptId, j(s.outline), j(s.storyboard), s.writerModel, s.verifierModel, j(s.verification), s.inputHash, s.manualEdit]
+        [s.conceptId, j(s.outline), j(s.storyboard), s.writerModel, s.verifierModel, j(s.verification), s.inputHash, s.manualEdit, s.manuscript ?? null]
       );
       return toScript(r.rows[0]);
     },

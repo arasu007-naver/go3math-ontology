@@ -467,3 +467,17 @@ test("원고 없으면 요청이 기존과 같다, bundleOnly 는 호출 0회, m
   await runScriptStage(ctxOf(memoryStore(), w2), rawConcept(), { bundleOnly: true, manuscript: "x" });
   assert.equal(w2.count, 0);
 });
+
+test("원고 저장: 원고로 만든 스크립트에만 manuscript 가 남고 editScript 가 이어받는다", async () => {
+  const store = memoryStore();
+  await runScriptStage(ctxOf(store, fakeText("gemini"), fakeText("claude")), rawConcept(), { manuscript: "원고 원문\n둘째 줄" });
+  assert.equal(store.scripts[0].manuscript, "원고 원문\n둘째 줄");
+  const r = await editScript(store, 101, structuredClone(store.scripts[0].storyboard) as Storyboard, "t@x");
+  assert.equal(r.script.manuscript, "원고 원문\n둘째 줄");
+  const s2 = memoryStore();
+  await runScriptStage(ctxOf(s2), rawConcept());
+  assert.equal(s2.scripts[0].manuscript, null);
+  const s3 = memoryStore();
+  await runScriptStage(ctxOf(s3), rawConcept(), { bundleOnly: true, manuscript: "x" });
+  assert.equal(s3.scripts.length, 0);
+});

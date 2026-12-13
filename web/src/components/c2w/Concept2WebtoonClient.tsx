@@ -8,15 +8,16 @@ import { layoutStoryboard } from "@/lib/c2w/layout";
 import { buildManuscript } from "@/lib/c2w/manuscript";
 import type { ConceptBundle, Issue, Outline, Panel, Storyboard, Verification } from "@/lib/c2w/types";
 import { C2W_STATUS_LABEL } from "./CartoonFab";
+import WebtoonScriptListModal, { type ManuscriptItem } from "./WebtoonScriptListModal";
 
 // 개념 웹툰 검토(concept2webtoon.md §19). 왼쪽: 목록. 가운데: 개념 묶음. 오른쪽: 개요 → 스크립트 → 검증 → 세로 스크롤 미리보기 + 사람 게이트.
 // 스크립트 승인 전에는 이미지 생성을 하지 않는다(render 는 CLI 에서 script_approved 만).
 
 type Item = { conceptId: number; legacyId: number | null; title: string; unitName: string | null; status: string; reasons: string[]; version: number; costUsd: number; updatedAt: string; running: boolean };
 type Detail = {
-  view: { conceptId: number; title: string | null; status: string; reasons: string[]; running: boolean; mode: string | null; costUsd: number; error: string | null; version: number };
+  view: { conceptId: number; title: string | null; status: string; reasons: string[]; running: boolean; mode: string | null; costUsd: number; error: string | null; version: number; scriptId: number | null };
   bundle: ConceptBundle | null;
-  script: { id: number; version: number; outline: Outline | null; storyboard: Storyboard; verification: Verification | null; manualEdit: boolean; writerModel: string | null; verifierModel: string | null; approvedBy: string | null } | null;
+  script: { id: number; version: number; outline: Outline | null; storyboard: Storyboard; verification: Verification | null; manualEdit: boolean; writerModel: string | null; verifierModel: string | null; approvedBy: string | null; manuscript?: string | null } | null;
   versions: { id: number; version: number; manualEdit: boolean; approvedBy: string | null }[];
   reviews: { id: number; gate: string; decision: string; reason: string | null; actor: string; created_at: string }[];
   assets: { id: number; script_id: number | null; kind: string; panel_id: string | null; stale: boolean }[];
@@ -41,6 +42,8 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
   const [writing, setWriting] = useState(false);
   const [writeMsg, setWriteMsg] = useState<{ text: string; error: boolean } | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const [viewScriptId, setViewScriptId] = useState<number | null>(null);
+  const [listOpen, setListOpen] = useState(false);
 
   const loadList = useCallback(async () => {
     const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
@@ -54,6 +57,7 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
   }, [loadList]);
 
   const toggleMode = () => {
+    setViewScriptId(null);
     if (mode === "single") {
       setBundle(selected ? [selected] : []);
       setMode("bundle");
@@ -65,10 +69,12 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
   };
   const isOn = (id: number) => (mode === "bundle" ? bundle.includes(id) : selected === id);
   const onToggle = (id: number) => {
+    setViewScriptId(null);
     if (mode === "bundle") setBundle((b) => (b.includes(id) ? b.filter((x) => x !== id) : [...b, id]));
     else setSelected((s) => (s === id ? null : id));
   };
   const onPick = (id: number) => {
+    setViewScriptId(null);
     if (mode === "bundle") setBundle((b) => (b.includes(id) ? b : [...b, id]));
     else setSelected(id);
   };
@@ -103,6 +109,7 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
   };
   const write = async () => {
     if (!list.length || !manuscript.trim() || writing) return;
+    setViewScriptId(null);
     setWriting(true);
     try {
       const res = await api("/api/c2w/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conceptId: list[0], manuscript }) });
@@ -116,6 +123,20 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
     } finally {
       setWriting(false);
     }
+  };
+  const pickPast = (item: ManuscriptItem) => {
+    if (dirty && !window.confirm("원고 스크립트를 이전 작업으로 바꿀까요? 지금 내용은 사라집니다.")) return;
+    setListOpen(false);
+    if (mode === "bundle") {
+      setMode("single");
+      setBundle([]);
+    }
+    setSelected(item.conceptId);
+    setViewScriptId(item.scriptId);
+    setManuscript(item.manuscript);
+    setLastFilled(item.manuscript);
+    setTemplate("basic");
+    setWriteMsg(null);
   };
   const tplBtn = (k: "basic" | "steps" | "list", label: string) => (
     <button type="button" onClick={() => void applyTemplate(k)} aria-pressed={template === k} data-testid={`c2w-template-${k}`} className={`rounded px-2 py-0.5 text-[11px] font-semibold ${template === k ? "bg-orange-500 text-white" : "bg-gray-700 text-gray-200"}`}>
@@ -201,7 +222,7 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
         <div className="flex-1 min-h-0 overflow-y-auto">
         {listMsg && <p className="px-4 py-2 text-xs text-amber-300 border-b border-white/10">{listMsg}</p>}
         {mode === "single" && !selected && <p className="p-6 text-sm text-gray-500">왼쪽에서 개념을 고르세요.</p>}
-        {mode === "single" && selected && <ConceptPane key={`${selected}:${refresh}`} conceptId={selected} onListChanged={loadList} msgTestId="c2w-msg" />}
+        {mode === "single" && selected && <ConceptPane key={`${selected}:${refresh}:${viewScriptId ?? "cur"}`} conceptId={selected} scriptId={viewScriptId} onListChanged={loadList} msgTestId="c2w-msg" />}
         {mode === "bundle" && bundle.length === 0 && <p className="p-6 text-sm text-gray-500" data-testid="c2w-bundle-empty">묶을 개념의 토글을 켜세요.</p>}
         {mode === "bundle" && bundle.map((id, i) => (
           <section key={id} className="border-b-4 border-white/10" data-testid="c2w-bundle-item" data-concept-id={id}>
@@ -216,30 +237,36 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
           <div className="min-w-0 text-[10px] text-gray-400 truncate">
             원고 스크립트 <span data-testid="c2w-write-target">{list.length ? `대상 #${list[0]} ${titleOf(list[0])}` : ""}</span>
           </div>
-          <button type="button" onClick={() => void write()} disabled={!manuscript.trim() || list.length === 0 || writing} data-testid="c2w-write" className="rounded px-2 py-0.5 text-[11px] font-semibold bg-orange-500 text-white disabled:opacity-40">
-            작성
-          </button>
+          <div className="flex gap-1">
+            <button type="button" onClick={() => setListOpen(true)} data-testid="c2w-manuscript-list" className="rounded px-2 py-0.5 text-[11px] font-semibold bg-gray-700 text-gray-200">
+              목록
+            </button>
+            <button type="button" onClick={() => void write()} disabled={!manuscript.trim() || list.length === 0 || writing} data-testid="c2w-write" className="rounded px-2 py-0.5 text-[11px] font-semibold bg-orange-500 text-white disabled:opacity-40">
+              작성
+            </button>
+          </div>
         </div>
         {writeMsg && <p className={`px-3 py-1 text-xs ${writeMsg.error ? "text-red-400" : "text-amber-300"}`} data-testid="c2w-write-msg">{writeMsg.text}</p>}
         <textarea value={manuscript} onChange={(e) => setManuscript(e.target.value)} placeholder="원고 스크립트를 쓰거나 템플릿을 고르세요." data-testid="c2w-manuscript" className="flex-1 min-h-0 resize-none bg-transparent p-3 text-xs font-mono outline-none" />
       </section>
+      {listOpen && <WebtoonScriptListModal onClose={() => setListOpen(false)} onPick={pickPast} />}
     </div>
   );
 }
 
-function ConceptPane({ conceptId, onListChanged, msgTestId }: { conceptId: number; onListChanged: () => Promise<void>; msgTestId?: string }) {
+function ConceptPane({ conceptId, scriptId, onListChanged, msgTestId }: { conceptId: number; scriptId?: number | null; onListChanged: () => Promise<void>; msgTestId?: string }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   const loadDetail = useCallback(async () => {
-    const res = await api(`/api/c2w/jobs/${conceptId}/detail`);
+    const res = await api(`/api/c2w/jobs/${conceptId}/detail${scriptId ? `?scriptId=${scriptId}` : ""}`);
     if (!res.ok) {
       setDetail(null);
       return setMsg(await errOf(res));
     }
     setMsg(null);
     setDetail((await res.json()) as Detail);
-  }, [conceptId]);
+  }, [conceptId, scriptId]);
 
   useEffect(() => {
     void loadDetail(); // eslint-disable-line react-hooks/set-state-in-effect -- 개념이 정해지면 상세를 읽는다
@@ -286,6 +313,7 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
   }, [d.script]);
   const scriptGate = v.status === "script_review" || v.status === "verify_failed";
   const publishGate = v.status === "qa_review";
+  const past = !!d.script && v.scriptId !== null && d.script.id !== v.scriptId; // 이전 버전 보기
 
   return (
     <div className="min-h-full">
@@ -340,7 +368,10 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
       </section>
 
       <section className="p-4 space-y-4 text-xs">
-        {(scriptGate || publishGate) && (
+        {past && d.script && (
+          <p className="text-amber-300" data-testid="c2w-past-script">이전 스크립트 v{d.script.version}을 보고 있습니다(현재 v{v.version}). 승인·렌더는 현재 버전에서만 합니다.</p>
+        )}
+        {!past && (scriptGate || publishGate) && (
           <div className="rounded border border-amber-400/40 bg-amber-400/5 p-3 space-y-2" data-testid="c2w-gate">
             <p className="font-semibold text-amber-200">{scriptGate ? "★ 스크립트 승인 게이트 — 승인 전에는 이미지를 만들지 않습니다" : "★ 게시 승인 게이트"}</p>
             <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="사유(반려 시 필수)" className="w-full bg-gray-800 rounded px-2 py-1" />
@@ -373,7 +404,7 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
             )}
           </div>
         )}
-        {(v.status === "script_approved" || v.status === "rendered") && <RunStep conceptId={v.conceptId} step={v.status === "rendered" ? "compose" : "render"} running={v.running} onStarted={onRefresh} />}
+        {!past && (v.status === "script_approved" || v.status === "rendered") && <RunStep conceptId={v.conceptId} step={v.status === "rendered" ? "compose" : "render"} running={v.running} onStarted={onRefresh} />}
 
         {d.script?.outline && (
           <Block title="교육 개요">

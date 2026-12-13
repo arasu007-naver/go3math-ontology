@@ -44,6 +44,8 @@ create table if not exists c2w.script (                    -- 개요·스크립�
   created_at timestamptz default now(),
   unique (concept_id, version)
 );
+alter table c2w.script add column if not exists manuscript text;  -- 사람이 쓴 원고 스크립트(원고로 만든 스크립트만)
+create index if not exists c2w_script_manuscript on c2w.script (created_at desc, id desc) where manuscript is not null;
 
 create table if not exists c2w.model_call (                -- 모든 호출, 덮어쓰지 않음. 키·헤더는 저장하지 않는다
   id bigserial primary key,

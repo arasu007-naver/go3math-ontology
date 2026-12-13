@@ -136,7 +136,7 @@ export async function listJobs(f: { status?: string; reason?: string } = {}) {
   }));
 }
 
-export async function getDetail(conceptId: number) {
+export async function getDetail(conceptId: number, scriptId?: number) {
   const pool = db();
   const [view, job, scripts, reviews, assets] = await Promise.all([
     getJobView(conceptId),
@@ -147,7 +147,7 @@ export async function getDetail(conceptId: number) {
   ]);
   if (!view) return null;
   const all = scripts.rows.map(toScript);
-  const current = all.find((s) => s.id === view.scriptId) ?? all[0] ?? null;
+  const current = scriptId !== undefined ? (all.find((s) => s.id === scriptId) ?? null) : (all.find((s) => s.id === view.scriptId) ?? all[0] ?? null);
   return {
     view,
     bundle: job.rows[0] ? toJob(job.rows[0]).bundle : null,
@@ -156,6 +156,38 @@ export async function getDetail(conceptId: number) {
     reviews: reviews.rows,
     assets: assets.rows,
   };
+}
+
+// 원고 제목: 앞뒤 공백을 뺀 줄 가운데 '[' 로 시작하지 않는 첫 줄(없으면 첫 비어 있지 않은 줄), 최대 60자
+export function manuscriptTitle(text: string): string {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const t = lines.find((l) => !l.startsWith("[")) ?? lines[0] ?? "";
+  return t.length > 60 ? `${t.slice(0, 60)}…` : t;
+}
+
+// 원고로 만든 스크립트(원고 + 생성된 스크립트 쌍)를 최신순으로 페이지 조회
+export async function listManuscripts({ page, pageSize }: { page: number; pageSize: number }) {
+  const pool = db();
+  const [rows, cnt] = await Promise.all([
+    pool.query(
+      `SELECT s.id, s.concept_id, s.version, s.manuscript, s.storyboard->>'title' AS script_title, s.manual_edit, s.created_at,
+              c.title AS concept_title, (j.current_script_id = s.id) AS is_current, s.storyboard
+         FROM ${C2W.script} s LEFT JOIN ${KG.concepts} c ON c.id = s.concept_id LEFT JOIN ${C2W.conceptJob} j ON j.concept_id = s.concept_id
+        WHERE s.manuscript IS NOT NULL ORDER BY s.created_at DESC, s.id DESC LIMIT $1 OFFSET $2`,
+      [pageSize, (page - 1) * pageSize],
+    ),
+    pool.query(`SELECT count(*)::int AS n FROM ${C2W.script} WHERE manuscript IS NOT NULL`),
+  ]);
+  const items = rows.rows.map((r) => {
+    const eps: { panels?: unknown[] }[] = Array.isArray(r.storyboard?.episodes) ? r.storyboard.episodes : [];
+    return {
+      scriptId: Number(r.id), conceptId: Number(r.concept_id), conceptTitle: r.concept_title ?? "", version: Number(r.version),
+      manuscriptTitle: manuscriptTitle(r.manuscript), manuscript: r.manuscript as string, scriptTitle: (r.script_title as string | null) ?? null,
+      episodeCount: eps.length, panelCount: eps.reduce((n, e) => n + (Array.isArray(e.panels) ? e.panels.length : 0), 0),
+      manualEdit: !!r.manual_edit, isCurrent: !!r.is_current, createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+    };
+  });
+  return { items, total: (cnt.rows[0]?.n as number) ?? 0, page, pageSize };
 }
 
 // 사람 게이트: 모든 동작은 c2w.review 에 남는다
