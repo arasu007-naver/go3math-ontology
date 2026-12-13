@@ -1,0 +1,25 @@
+// 게시된 웹툰 뷰어용 데이터(순수 함수). 매니페스트의 세로 스크롤 세그먼트를 순서대로 늘어놓고,
+// 세그먼트마다 이미지 자산 id, 크기, 패널 대체 텍스트, 화면 낭독용 대사를 붙인다.
+import { DEFAULT_BIBLE } from "./bible.ts";
+import type { Manifest } from "./runner.ts";
+
+export type ViewerSegment = { key: string; assetId: number | null; width: number; height: number; alt: string; lines: string[] };
+export type ViewerEpisode = { no: number; segments: ViewerSegment[] };
+
+const NAMES = new Map(DEFAULT_BIBLE.characters.map((c) => [c.id, c.name]));
+
+export function viewerEpisodes(manifest: Manifest, assetIds: Map<string, number>): ViewerEpisode[] {
+  const alt = new Map(manifest.panels.map((p) => [p.id, p.altText?.trim() ?? ""]));
+  const text = new Map(manifest.textLayer.map((l) => [l.panelId, l.bubbles]));
+  return manifest.episodes.map((e) => ({
+    no: e.no,
+    segments: e.segments.map((s) => ({
+      key: s.key,
+      assetId: assetIds.get(s.key) ?? null,
+      width: manifest.width,
+      height: s.height,
+      alt: s.panelIds.map((id) => alt.get(id)).filter(Boolean).join(" / "),
+      lines: s.panelIds.flatMap((id) => (text.get(id) ?? []).map((b) => (b.speaker ? `${NAMES.get(b.speaker) ?? b.speaker}: ${b.text}` : b.text))),
+    })),
+  }));
+}

@@ -353,6 +353,9 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
           {v.running && <span className="text-[10px] text-sky-300 animate-pulse">진행 중…</span>}
           {v.mode && <span className="text-[10px] text-gray-400">모드 {v.mode}</span>}
           <span className="text-[10px] text-gray-400">비용 ${v.costUsd.toFixed(4)}</span>
+          {v.status === "published" && (
+            <a href={`/concept2webtoon/view/${v.conceptId}`} target="_blank" rel="noopener" data-testid="c2w-view-link" className="text-[10px] text-sky-300 underline">웹툰 보기 →</a>
+          )}
           {v.reasons.map((r) => (
             <span key={r} className="text-[10px] px-1 rounded bg-white/5 text-gray-300">{r}</span>
           ))}

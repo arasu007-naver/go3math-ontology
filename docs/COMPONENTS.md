@@ -27,6 +27,7 @@
 - **Index2ConceptsPage**: `web/src/app/index2concepts/page.tsx`
 - **Concept2WebtoonPage**: `web/src/app/concept2webtoon/page.tsx`
 - **BiblePage**: `web/src/app/concept2webtoon/bible/page.tsx` (별칭: 캐릭터 바이블 페이지)
+- **WebtoonViewPage**: `web/src/app/concept2webtoon/view/[conceptId]/page.tsx` (별칭: 웹툰 뷰어, 게시된 웹툰 보기)
 - **LoginPage**: `web/src/app/login/page.tsx`
 - **MdViewerPage**: `web/src/app/md-viewer/page.tsx`
 - **NetworkPage**: `web/src/app/network/page.tsx`
@@ -208,6 +209,8 @@
 - **c2wManuscript**: `web/src/lib/c2w/manuscript.ts` (별칭: buildManuscript, 원고 템플릿)
 - **c2wStoryboardEdit**: `web/src/lib/c2w/storyboardEdit.ts` (별칭: insertEpisode, insertPanels, parsePanelsInput, 패널 앞에 추가)
 - **c2wBibleService**: `web/src/lib/server/c2wBibleService.ts`
+- **c2wViewer**: `web/src/lib/c2w/viewer.ts` (별칭: viewerEpisodes)
+- **c2wViewerService**: `web/src/lib/server/c2wViewerService.ts` (별칭: publishedWebtoonView)
 - **c2wImageService**: `web/src/lib/server/c2wImageService.ts` (별칭: 웹 렌더·합성 버튼, planStep, startStep)
 - **c2wApiRoutes**: `web/src/app/api/c2w`
 - **c2wBibleGenerateRoute**: `web/src/app/api/c2w/bible/generate/route.ts` (별칭: 웹 바이블 시트 생성)
