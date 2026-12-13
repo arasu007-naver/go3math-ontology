@@ -184,3 +184,9 @@ export function sharpRasterizer(): Rasterizer {
     },
   };
 }
+
+// 글자 검출용 축소본: 긴 변 1,536px JPEG(업로드·토큰 절약, 글자 판독에는 충분)
+export async function visionImage(png: Uint8Array, maxSide = 1536): Promise<{ mimeType: string; data: Uint8Array }> {
+  const data = await sharp(png).resize({ width: maxSide, height: maxSide, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+  return { mimeType: "image/jpeg", data: new Uint8Array(data) };
+}

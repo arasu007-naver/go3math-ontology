@@ -4,9 +4,10 @@ import { callCost } from "../p2c/cost.ts";
 import {
   BIBLE_PROMPT_VERSION, bibleContentHash, sheetHash, sheetSpecs, styleText, validateBible, type Bible, type SheetImage, type SheetSpec,
 } from "./bible.ts";
-import { GateError, type CallRecord, type ObjectStorage, type RunCtx } from "./runner.ts";
+import { GateError, MAX_TEXT_REGEN, type CallRecord, type ObjectStorage, type RunCtx } from "./runner.ts";
 import type { Rasterizer } from "./raster.ts";
-import type { ImageModel } from "./types.ts";
+import type { ImageModel, TextDetector } from "./types.ts";
+import { checkText, describeText } from "./textCheck.ts";
 
 // §8 단계 5: 캐릭터 참조 시트 생성(`npm run c2w -- bible`) → 사람 승인(검토 화면) → 렌더 참조로 사용.
 // 승인된 버전은 고치지 않는다. 바이블을 바꾸면 새 버전이 생기고, 같은 시트는 해시로 재사용한다.
@@ -37,6 +38,7 @@ export type BibleCtx = {
   image: ImageModel | null;
   storage: ObjectStorage | null;
   rasterizer?: Rasterizer | null;
+  detectText?: TextDetector | null; // 시트에도 글자가 없어야 한다(명찰·노트 등)
   pricing: Record<string, Pricing>;
 };
 
@@ -45,6 +47,7 @@ export type BibleOutcome = {
   generated: string[];
   reused: string[];
   failed: { key: string; error: string }[];
+  needsReview: { key: string; error: string }[]; // 글자 검출기가 판정하지 못한 시트(승인 때 사람이 확인)
   apiCalls: number;
   costUsd: number;
   refused?: string;
@@ -54,7 +57,7 @@ export const bibleBase = (env: string, version: number) => `${(process.env.C2W_S
 const soften = (p: string) => `${p}\n(부드럽고 안전한 학습 만화 캐릭터 시트)`;
 
 export async function runBible(ctx: BibleCtx, bible: Bible, opts: { regen?: string[] } = {}): Promise<BibleOutcome> {
-  const out: BibleOutcome = { version: null, generated: [], reused: [], failed: [], apiCalls: 0, costUsd: 0 };
+  const out: BibleOutcome = { version: null, generated: [], reused: [], failed: [], needsReview: [], apiCalls: 0, costUsd: 0 };
   const errors = validateBible(bible);
   if (errors.length) return { ...out, refused: `바이블 형식 오류: ${errors.join(" / ")}` };
   if (!ctx.image) return { ...out, refused: "이미지 어댑터가 없습니다(--call-models 필요)." };
@@ -119,7 +122,9 @@ async function generate(ctx: BibleCtx, spec: SheetSpec, style: string, refs: { m
   const image = ctx.image!;
   let prompt = spec.prompt;
   let softened = false;
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  let textHits = 0;
+  let lastError = "no_image";
+  for (let attempt = 1; attempt <= 2 + MAX_TEXT_REGEN; attempt++) {
     const o = await image.generate({ panelId: `bible:${spec.key}`, prompt, aspect: spec.aspect, referenceHashes: [], references: refs });
     const cost = o.usage && image.provider !== "mock" ? callCost((ctx.pricing.gemini_image ? "gemini_image" : "gemini") as "gemini", o.usage, ctx.pricing) : 0;
     out.apiCalls++;
@@ -135,11 +140,25 @@ async function generate(ctx: BibleCtx, spec: SheetSpec, style: string, refs: { m
       prompt = soften(prompt);
       continue;
     }
-    if (o.png) return o.png;
-    out.failed.push({ key: spec.key, error: o.error ?? "no_image" });
-    return null;
+    if (!o.png) {
+      lastError = o.error ?? "no_image";
+      break;
+    }
+    const tc = await checkText(ctx, { conceptId: null, panelId: `bible:${spec.key}` }, o.png, attempt);
+    if (tc && !tc.cached) {
+      out.apiCalls++;
+      out.costUsd += tc.costUsd;
+    }
+    if (tc?.detection.error) out.needsReview.push({ key: spec.key, error: tc.detection.error });
+    else if (tc?.detection.hasText) {
+      textHits++;
+      lastError = describeText(tc.detection);
+      if (textHits > MAX_TEXT_REGEN) break; // 최초 1 + 재생성 2 → 실패로 남기고 사람이 --regen
+      continue;
+    }
+    return o.png;
   }
-  out.failed.push({ key: spec.key, error: "safety_block" });
+  out.failed.push({ key: spec.key, error: lastError });
   return null;
 }
 

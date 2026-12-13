@@ -214,7 +214,7 @@ test("T11 스크립트를 고치면 이전 패널은 stale, 새 버전이 생긴
 
 test("T12 이미지에 글자가 검출되면 재생성 최대 2회 → 사람 확인", async () => {
   const img = fakeImage();
-  const ctx = ctxOf(memoryStore(), fakeText("gemini"), fakeText("claude"), { image: img, detectText: async () => true });
+  const ctx = ctxOf(memoryStore(), fakeText("gemini"), fakeText("claude"), { image: img, detectText: { provider: "mock", model: "d", promptVersion: "v", detect: async () => ({ hasText: true, confidence: 0.9, items: [{ text: "x²", kind: "math" }], provider: "mock", model: "d", latencyMs: 0 }) } });
   await toApproved(ctx);
   const r = await runRender(ctx, 101);
   const panels = 14;

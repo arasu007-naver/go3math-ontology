@@ -10,11 +10,11 @@ import { loadBibleForRender, memoryBibleStore, runBible } from "../bibleRunner.t
 import { pgBibleStore } from "./bibleStore.ts";
 import { sharpRasterizer } from "../raster.ts";
 import { outlineRequest, PROMPT_VERSIONS } from "../prompt.ts";
-import { runCompose, runPublish, runRender, runScriptStage, type C2wStore, type Outcome, type RunCtx } from "../runner.ts";
+import { runCompose, runPublish, runRender, runScriptStage, type C2wStore, type Outcome, type RenderOutcome, type RunCtx } from "../runner.ts";
 import { PANEL_RANGE } from "../validate.ts";
 import { C2W } from "../schema-names.ts";
 import { listConceptIds, loadRawConcept } from "./kg.ts";
-import { imageModel, mockModels, textModels } from "./models.ts";
+import { imageModel, mockModels, textDetector, textModels } from "./models.ts";
 import { memoryStorage, s3Storage } from "./s3.ts";
 import { createJobRun, defaultConfig, finishJobRun, loadConfig, pgStore } from "./store.ts";
 
@@ -119,6 +119,7 @@ async function dispatch(o: CliOpts): Promise<number> {
   const ctx: RunCtx = {
     jobRunId, env: o.env, store, writer, verifier, image: o.callModels ? imageModel() : null, storage: o.write ? s3Storage() : memoryStorage(), rasterizer: sharpRasterizer(), pricing: cfg.pricing,
     budgetUsd: o.budgetUsd, spentUsd: 0, bible,
+    detectText: o.command === "render" && o.callModels ? textDetector() : null,
   };
   let processed = 0, failed = 0, cost = 0;
   let paused = false;
@@ -139,6 +140,11 @@ async function dispatch(o: CliOpts): Promise<number> {
     ctx.spentUsd = cost;
     if (r.status === "error" || r.refused) failed++;
     console.log(`${id}\t${r.status}${r.refused ? `\t거부: ${r.refused}` : ""}${r.reasons.length ? `\t${r.reasons.join(",")}` : ""}\t호출 ${r.apiCalls}\t$${r.costUsd.toFixed(4)}`);
+    if ("failedPanels" in r) {
+      const rr = r as RenderOutcome;
+      for (const f of rr.failedPanels) console.log(`  패널 실패\t${f.panelId}\t${f.error}`);
+      for (const f of rr.detectFailed) console.log(`  글자 검출 못 함(사람 확인)\t${f.panelId}\t${f.error}`);
+    }
     if (r.status === "paused") {
       paused = true;
       break;
@@ -174,13 +180,14 @@ async function bibleCommand(o: CliOpts): Promise<number> {
   const jobRunId = db
     ? await createJobRun(db, { kind: jobKind(o), env: o.env, dryRun: false, callModels: true, scope: { bible: true, regen: o.regen }, versions: { bible: BIBLE_PROMPT_VERSION, mock: mockModels() }, total: specs.length, createdBy: "cli" })
     : null;
-  const r = await runBible({ jobRunId, env: o.env, store, image: imageModel(), storage, rasterizer: sharpRasterizer(), pricing: cfg.pricing }, bible, { regen: o.regen });
+  const r = await runBible({ jobRunId, env: o.env, store, image: imageModel(), storage, rasterizer: sharpRasterizer(), detectText: textDetector(), pricing: cfg.pricing }, bible, { regen: o.regen });
   if (db && jobRunId) await finishJobRun(db, jobRunId, { status: r.refused ? "failed" : "done", processed: r.generated.length + r.reused.length, failed: r.failed.length, costUsd: r.costUsd, error: r.refused ?? null });
   if (r.refused) {
     console.error(`거부: ${r.refused}`);
     return 2;
   }
   for (const f of r.failed) console.log(`실패\t${f.key}\t${f.error}`);
+  for (const f of r.needsReview) console.log(`글자 검출 못 함(사람 확인)\t${f.key}\t${f.error}`);
   if (!o.write) {
     // 로컬 확인용: 메모리 저장소의 PNG 를 reports/ 에 쓴다
     const dir = path.join(REPORTS, `c2w-bible-${today()}`);

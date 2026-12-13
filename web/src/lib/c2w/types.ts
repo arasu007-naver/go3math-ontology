@@ -171,5 +171,21 @@ export interface ImageModel {
   model: string;
   generate(req: ImageRequest, signal?: AbortSignal): Promise<ImageOutput>;
 }
-// 이미지 안 글자 검출(OCR·비전 모델). 결과가 true 면 재생성.
-export type TextDetector = (png: Uint8Array) => Promise<boolean>;
+// §9·§13 이미지 안 글자 검출(비전 모델). hasText 면 재생성, error 면 그림은 두고 사람 확인으로 넘긴다.
+export const TEXT_KINDS = ["letters", "digits", "math", "speech_bubble", "watermark", "sign", "other"] as const;
+export type TextDetection = {
+  hasText: boolean;
+  confidence: number; // 0~1
+  items: { text: string; kind: (typeof TEXT_KINDS)[number] }[];
+  provider: string;
+  model: string;
+  latencyMs: number;
+  usage?: Usage;
+  error?: string;
+};
+export interface TextDetector {
+  provider: "gemini" | "mock";
+  model: string;
+  promptVersion: string;
+  detect(png: Uint8Array): Promise<TextDetection>;
+}

@@ -4,6 +4,7 @@ import { callCost } from "../p2c/cost.ts";
 import { buildBundle, type RawConceptData } from "./bundle.ts";
 import { COMPOSE_VERSION, LAYOUT, layoutStoryboard, RASTER_VERSION, SEGMENT_MAX_BYTES, textLayerCovers, type Layout } from "./layout.ts";
 import type { Rasterizer } from "./raster.ts";
+import { checkText, describeText } from "./textCheck.ts";
 import { castText, pickReferences, type Bible, type SheetImage } from "./bible.ts";
 import { maskJson, maskSecrets } from "./mask.ts";
 import { outlineRequest, PROMPT_VERSIONS, reviseRequest, scriptRequest, verifyRequest } from "./prompt.ts";
@@ -308,11 +309,14 @@ export const panelHash = (p: Panel, bibleHash: string, model: string) => sha256(
 export const storageBase = (env: string, conceptId: number, version: number) => `${(process.env.C2W_S3_PREFIX || "webtoon/").replace(/\/?$/, "/")}${env}/concepts/${conceptId}/v${version}/`.normalize("NFC");
 const soften = (prompt: string) => `${prompt}\n(부드럽고 안전한 학습 만화 장면, 폭력·선정성 없음)`;
 
-export type RenderOutcome = Outcome & { rendered: string[]; reused: string[]; failedPanels: { panelId: string; error: string }[]; textFlagged: string[]; imageCalls: number };
+export type RenderOutcome = Outcome & {
+  rendered: string[]; reused: string[]; failedPanels: { panelId: string; error: string }[]; textFlagged: string[]; imageCalls: number;
+  detectCalls: number; detectFailed: { panelId: string; error: string }[]; // 검출기 오류: 그림은 두고 사람 확인
+};
 
 export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderOutcome> {
   const job = await ctx.store.getJob(conceptId);
-  const base = { conceptId, apiCalls: 0, costUsd: 0, rendered: [], reused: [], failedPanels: [], textFlagged: [], imageCalls: 0 };
+  const base = { conceptId, apiCalls: 0, costUsd: 0, rendered: [], reused: [], failedPanels: [], textFlagged: [], imageCalls: 0, detectCalls: 0, detectFailed: [] };
   // T9: 스크립트 승인 전에는 거부, 이미지 호출 0회
   if (!job || job.status !== "script_approved" || !job.currentScriptId) {
     return { ...base, status: job?.status ?? "pending", reasons: job?.reviewReasons ?? [], scriptId: job?.currentScriptId ?? null, refused: "스크립트가 승인되지 않았습니다(script_approved 만 렌더)." };
@@ -356,18 +360,28 @@ export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderO
         lastError = o.error ?? "no_image";
         break;
       }
-      if (ctx.detectText && (await ctx.detectText(o.png))) {
-        textHits++;
-        lastError = "text_in_image";
-        if (textHits > MAX_TEXT_REGEN) break; // T12: 재생성 최대 2회 → 사람 확인
-        continue;
+      const tc = await checkText(ctx, { conceptId, panelId: p.id }, o.png, attempt);
+      if (tc) {
+        if (!tc.cached) {
+          r.detectCalls++;
+          r.apiCalls++;
+          r.costUsd += tc.costUsd;
+        }
+        if (tc.detection.error) {
+          r.detectFailed.push({ panelId: p.id, error: tc.detection.error }); // 판정 못 함: 통과시키지 않고 사람 확인
+        } else if (tc.detection.hasText) {
+          textHits++;
+          lastError = describeText(tc.detection);
+          if (textHits > MAX_TEXT_REGEN) break; // T12: 재생성 최대 2회 → 사람 확인
+          continue;
+        }
       }
       png = o.png;
       break;
     }
     if (!png) {
       r.failedPanels.push({ panelId: p.id, error: lastError });
-      if (lastError === "text_in_image") r.textFlagged.push(p.id);
+      if (lastError.startsWith("text_in_image")) r.textFlagged.push(p.id);
       continue;
     }
     const key = `${storageBase(ctx.env, conceptId, script.version)}panels/${p.id}.raw.png`;
@@ -376,7 +390,11 @@ export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderO
     await ctx.store.saveAsset({ conceptId, scriptId: script.id, kind: "panel_raw", panelId: p.id, storageKey: key, sha256: sha256(Buffer.from(png).toString("base64")), width: dim?.width || null, height: dim?.height || null, bytes: png.length, panelHash: ph, stale: false });
     r.rendered.push(p.id);
   }
-  const reasons: ReviewReason[] = [...(r.failedPanels.length ? (["image_failed"] as const) : []), ...(r.textFlagged.length ? (["text_in_image", "human_review"] as const) : [])];
+  const reasons: ReviewReason[] = [
+    ...(r.failedPanels.length ? (["image_failed"] as const) : []),
+    ...(r.textFlagged.length ? (["text_in_image", "human_review"] as const) : []),
+    ...(r.detectFailed.length ? (["human_review"] as const) : []),
+  ];
   job.reviewReasons = [...new Set(reasons)];
   job.lastJobRunId = ctx.jobRunId;
   if (!r.failedPanels.length) job.status = "rendered";

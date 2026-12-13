@@ -96,9 +96,21 @@ pending → bundled → outlined → scripted → (검증·수정 1회) → scri
   실제 이미지 호출인데 승인본이 없으면 exit 2(모킹은 바이블 없이 진행).
 - 시트 미리보기: `GET /api/c2w/assets/[id]`(로그인 필요, 비공개 버킷을 서버가 읽음).
 
-## 8. 아직 하지 않은 것
+## 8. 이미지 안 글자 검출
 
-- 이미지 안 글자 검출(OCR/비전 모델) 어댑터: 러너는 `detectText` 를 주입받는다(T12 는 가짜 검출기로 검증). 실제 검출기는 미구현.
+대사·수식은 합성 단계가 넣으므로 생성 그림(패널·바이블 시트)에는 글자가 없어야 한다. `render`·`bible` 을 `--call-models` 로 돌리면 그림마다 한 번 검사한다.
+
+- 검출기: Gemini 비전(`adapters/detect.ts`, 모델 `C2W_TEXT_DETECT_MODEL` 없으면 `GEMINI_MODEL`). 그림을 긴 변 1,536px JPEG 로 줄여 보내고
+  `{ has_text, confidence, items: [{ text, kind }] }` 를 받는다(kind: letters·digits·math·speech_bubble·watermark·sign·other).
+  확신도 `C2W_TEXT_DETECT_MIN`(기본 0.5) 미만이면 글자 없음으로 본다. 글자처럼 보이는 가짜 문자도 글자로 센다.
+- 글자 있음 → 다시 그린다(최초 1 + 재생성 2, T12). 세 번 다 글자면 그 컷은 실패(`text_in_image` + `human_review`)로 남고 사유에 검출된 글자를 적는다.
+- 검출기 오류(키 없음·HTTP·형식 오류) → 그림은 저장하고 `human_review`(렌더 `detectFailed`, 바이블 `needsReview`). 통과로 치지 않는다.
+- 기록: `c2w.model_call` stage `qa_vision`, prompt_version `c2w-detect-v1`, output 에 판정. 같은 그림·모델·프롬프트 버전이면 기록을 다시 써 호출 0.
+- `C2W_MOCK_MODELS=1` 이면 항상 글자 없음(유료 호출 0). `C2W_TEXT_DETECT=off` 면 끈다(그때는 검토 화면에서 사람이 본다).
+- 비용: 그림당 입력 수백 토큰 + 출력 수십 토큰(Gemini 단가, `c2w.config.pricing.gemini`). 재생성하면 검사도 다시 한다.
+
+## 9. 아직 하지 않은 것
+
 - OpenAI 이미지 어댑터: `C2W_IMAGE_PROVIDER=openai` 이면 `not_configured` 로 멈춘다.
 - `/api/webtoons/[conceptId]` 의 서명 URL(비공개 버킷): manifest 키만 돌려준다.
 - 단가: `c2w.config.pricing` 이 없으면 코드 기본값(Gemini·Claude 는 e2c 단가, 이미지 출력 $30/1M). 파일럿 전에 공식 요금표로 확인해 넣는다.
