@@ -224,6 +224,7 @@
 - **c2wGeminiText**: `web/src/lib/c2w/adapters/gemini.ts`
 - **c2wClaudeText**: `web/src/lib/c2w/adapters/claude.ts`
 - **c2wGeminiImage**: `web/src/lib/c2w/adapters/image.ts`
+- **c2wOpenAIImage**: `web/src/lib/c2w/adapters/openaiImage.ts` (별칭: createOpenAIImage, GPT Image 어댑터)
 - **c2wTextDetector**: `web/src/lib/c2w/adapters/detect.ts` (별칭: createGeminiDetector, 이미지 안 글자 검출)
 - **c2wTextCheck**: `web/src/lib/c2w/textCheck.ts` (별칭: checkText, qa_vision 기록)
 - **c2wMockAdapters**: `web/src/lib/c2w/adapters/mock.ts`

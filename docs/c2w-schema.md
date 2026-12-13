@@ -109,8 +109,17 @@ pending → bundled → outlined → scripted → (검증·수정 1회) → scri
 - `C2W_MOCK_MODELS=1` 이면 항상 글자 없음(유료 호출 0). `C2W_TEXT_DETECT=off` 면 끈다(그때는 검토 화면에서 사람이 본다).
 - 비용: 그림당 입력 수백 토큰 + 출력 수십 토큰(Gemini 단가, `c2w.config.pricing.gemini`). 재생성하면 검사도 다시 한다.
 
-## 9. 아직 하지 않은 것
+## 9. 이미지 공급자(D5 비교)
 
-- OpenAI 이미지 어댑터: `C2W_IMAGE_PROVIDER=openai` 이면 `not_configured` 로 멈춘다.
+- 기본 Gemini(`gemini-nano-banana-3`). `C2W_IMAGE_PROVIDER=openai` 면 OpenAI GPT Image(`adapters/openaiImage.ts`, 모델 `C2W_IMAGE_MODEL` 없으면 `gpt-image-2.5-sunburst`).
+  다른 값이면 시작하지 않는다(몰래 다른 공급자로 바꾸지 않음). 키는 `OPENAI_API_KEY`(.env)만, `Authorization` 헤더로만 보낸다.
+- 참조 시트가 없으면 `POST /v1/images/generations`, 있으면 `POST /v1/images/edits`(JSON `images[]` 에 base64 data URL). 패널 참조는 공급자와 상관없이 같은 규칙으로 최대 4장(비교를 같게).
+- 크기: 패널 비율을 1:3~3:1 로 자르고 긴 변을 `C2W_IMAGE_SIZE`(1K 1024 / 2K 2048 / 4K 3840)에 맞춰 16의 배수로(픽셀 655,360~8,294,400). `quality` 는 `C2W_OPENAI_QUALITY`(기본 auto).
+- 응답 `data[0].b64_json` → PNG. `moderation_blocked` → `safety_block`(러너가 프롬프트를 한 번 완화해 재요청), 429·5xx 는 재시도, 키가 없으면 `not_configured`.
+- 단가 `openai_image`: 입력 $8 / 출력 $30 per 1M(이미지 입력 기준, 텍스트 입력 $5 몫은 약간 높게 잡힘). 비용은 공급자별 키(`{provider}_image`)로 계산한다.
+- 출처(2026-12-13 확인): developers.openai.com/api/reference/resources/images/methods/generate, …/edit, docs/guides/image-generation.
+
+## 10. 아직 하지 않은 것
+
 - `/api/webtoons/[conceptId]` 의 서명 URL(비공개 버킷): manifest 키만 돌려준다.
 - 단가: `c2w.config.pricing` 이 없으면 코드 기본값(Gemini·Claude 는 e2c 단가, 이미지 출력 $30/1M). 파일럿 전에 공식 요금표로 확인해 넣는다.

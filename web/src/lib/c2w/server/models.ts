@@ -1,6 +1,7 @@
 import { createClaudeText } from "../adapters/claude.ts";
 import { createGeminiText } from "../adapters/gemini.ts";
 import { createGeminiImage } from "../adapters/image.ts";
+import { createOpenAIImage } from "../adapters/openaiImage.ts";
 import { createMockImage, createMockText } from "../adapters/mock.ts";
 import { createGeminiDetector, createMockDetector } from "../adapters/detect.ts";
 import { visionImage } from "../raster.ts";
@@ -19,10 +20,9 @@ export function textModels(env: Record<string, string | undefined> = process.env
 export function imageModel(env: Record<string, string | undefined> = process.env): ImageModel {
   if (mockModels(env)) return createMockImage();
   const provider = env.C2W_IMAGE_PROVIDER || "gemini";
-  if (provider !== "gemini") {
-    // OpenAI GPT Image 는 비교용 대안(D5). 어댑터가 없으면 not_configured 로 멈춘다(몰래 바꾸지 않음).
-    return { provider: "openai", model: env.C2W_IMAGE_MODEL || "gpt-image", async generate() { return { png: null, model: "gpt-image", latencyMs: 0, error: "not_configured" }; } };
-  }
+  // OpenAI GPT Image 는 비교용 대안(D5). 키(OPENAI_API_KEY)가 없으면 not_configured 로 멈춘다(다른 공급자로 몰래 바꾸지 않음).
+  if (provider === "openai") return createOpenAIImage({ model: env.C2W_IMAGE_MODEL || undefined });
+  if (provider !== "gemini") throw new Error(`C2W_IMAGE_PROVIDER 는 gemini 또는 openai 입니다: ${provider}`);
   return createGeminiImage();
 }
 

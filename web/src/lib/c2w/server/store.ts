@@ -134,6 +134,8 @@ export function defaultConfig(): C2wConfig {
       gemini: geminiPricing(),
       claude: DEFAULT_CONFIG.pricing.claude,
       gemini_image: { input: 2, output: 30, cachedInput: 0.2, cacheWrite: 0, batchDiscount: 0.5 },
+      // gpt-image-2.5: 이미지 입력 $8, 이미지 출력 $30 /1M(텍스트 입력 $5 는 이미지 입력 단가로 묶어 계산)
+      openai_image: { input: 8, output: 30, cachedInput: 2, cacheWrite: 0, batchDiscount: 0.5 },
     },
   };
 }

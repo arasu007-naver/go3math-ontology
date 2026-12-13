@@ -4,7 +4,7 @@ import { callCost } from "../p2c/cost.ts";
 import {
   BIBLE_PROMPT_VERSION, bibleContentHash, sheetHash, sheetSpecs, styleText, validateBible, type Bible, type SheetImage, type SheetSpec,
 } from "./bible.ts";
-import { GateError, MAX_TEXT_REGEN, type CallRecord, type ObjectStorage, type RunCtx } from "./runner.ts";
+import { GateError, imagePricingKey, MAX_TEXT_REGEN, type CallRecord, type ObjectStorage, type RunCtx } from "./runner.ts";
 import type { Rasterizer } from "./raster.ts";
 import type { ImageModel, TextDetector } from "./types.ts";
 import { checkText, describeText } from "./textCheck.ts";
@@ -126,7 +126,7 @@ async function generate(ctx: BibleCtx, spec: SheetSpec, style: string, refs: { m
   let lastError = "no_image";
   for (let attempt = 1; attempt <= 2 + MAX_TEXT_REGEN; attempt++) {
     const o = await image.generate({ panelId: `bible:${spec.key}`, prompt, aspect: spec.aspect, referenceHashes: [], references: refs });
-    const cost = o.usage && image.provider !== "mock" ? callCost((ctx.pricing.gemini_image ? "gemini_image" : "gemini") as "gemini", o.usage, ctx.pricing) : 0;
+    const cost = o.usage && image.provider !== "mock" ? callCost(imagePricingKey(image.provider, ctx.pricing), o.usage, ctx.pricing) : 0;
     out.apiCalls++;
     out.costUsd += cost;
     await ctx.store.saveCall({

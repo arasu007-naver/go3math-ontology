@@ -304,6 +304,9 @@ export async function reviewPublish(store: C2wStore, conceptId: number, decision
 
 // ── 단계 6 패널 이미지 ──
 export const RENDER_VERSION = "c2w-render-v1";
+// 이미지 단가 키: 공급자별(gemini_image, openai_image), 없으면 gemini_image → gemini
+export const imagePricingKey = (provider: string, pricing: Record<string, Pricing>) =>
+  (pricing[`${provider}_image`] ? `${provider}_image` : pricing.gemini_image ? "gemini_image" : "gemini") as "gemini";
 export const MAX_TEXT_REGEN = 2;
 export const panelHash = (p: Panel, bibleHash: string, model: string) => sha256(JSON.stringify([p.id, p.imagePrompt, p.aspect, p.characters.map((c) => c.id).sort(), bibleHash, model, RENDER_VERSION]));
 export const storageBase = (env: string, conceptId: number, version: number) => `${(process.env.C2W_S3_PREFIX || "webtoon/").replace(/\/?$/, "/")}${env}/concepts/${conceptId}/v${version}/`.normalize("NFC");
@@ -341,7 +344,7 @@ export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderO
       const refs = bible.sheets ? pickReferences(bible.sheets, p.characters.map((c) => c.id), p.background) : bible.references;
       const lead = [bible.style, bible.bible ? castText(bible.bible, p.characters.map((c) => c.id)) : ""].filter(Boolean).join("\n");
       const o = await ctx.image.generate({ panelId: p.id, prompt: `${lead ? lead + "\n" : ""}${prompt}\n장면: ${p.scene}`, aspect: p.aspect, referenceHashes: [bible.hash], references: refs });
-      const cost = o.usage && ctx.image.provider !== "mock" ? callCost((ctx.pricing.gemini_image ? "gemini_image" : "gemini") as "gemini", o.usage, ctx.pricing) : 0;
+      const cost = o.usage && ctx.image.provider !== "mock" ? callCost(imagePricingKey(ctx.image.provider, ctx.pricing), o.usage, ctx.pricing) : 0;
       r.imageCalls++;
       r.apiCalls++;
       r.costUsd += cost;
