@@ -31,47 +31,41 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
   const [items, setItems] = useState<Item[]>([]);
   const [filters, setFilters] = useState({ status: "", reason: "" });
   const [selected, setSelected] = useState<number | null>(initialConcept);
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [mode, setMode] = useState<"single" | "bundle">("single");
+  const [bundle, setBundle] = useState<number[]>([]);
+  const [listMsg, setListMsg] = useState<string | null>(null);
 
   const loadList = useCallback(async () => {
     const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
     const res = await api(`/api/c2w/jobs?${q}`);
-    if (!res.ok) return setMsg(await errOf(res));
+    if (!res.ok) return setListMsg(await errOf(res));
     setItems(((await res.json()) as { items: Item[] }).items);
   }, [filters]);
-
-  const loadDetail = useCallback(async (id: number) => {
-    const res = await api(`/api/c2w/jobs/${id}/detail`);
-    if (!res.ok) {
-      setDetail(null);
-      return setMsg(await errOf(res));
-    }
-    setMsg(null);
-    setDetail((await res.json()) as Detail);
-  }, []);
 
   useEffect(() => {
     void loadList(); // eslint-disable-line react-hooks/set-state-in-effect -- 목록은 필터가 바뀔 때마다 서버에서 읽는다
   }, [loadList]);
-  useEffect(() => {
-    if (selected) void loadDetail(selected); // eslint-disable-line react-hooks/set-state-in-effect -- 선택이 바뀌면 상세를 읽는다
-  }, [selected, loadDetail]);
-  // 실행 중이면 폴링
-  useEffect(() => {
-    if (!selected || !detail?.view.running) return;
-    const t = setTimeout(() => void loadDetail(selected), 1500);
-    return () => clearTimeout(t);
-  }, [selected, detail, loadDetail]);
 
-  const act = async (body: Record<string, unknown>) => {
-    if (!selected) return;
-    const res = await api("/api/c2w/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conceptId: selected, ...body }) });
-    if (!res.ok) return setMsg(await errOf(res));
-    const d = (await res.json()) as { status: string; issues: Issue[] };
-    setMsg(`저장했습니다: ${C2W_STATUS_LABEL[d.status] ?? d.status}${d.issues.length ? ` (코드 검사 ${d.issues.length}건)` : ""}`);
-    await Promise.all([loadDetail(selected), loadList()]);
+  const toggleMode = () => {
+    if (mode === "single") {
+      setBundle(selected ? [selected] : []);
+      setMode("bundle");
+    } else {
+      setSelected(bundle.length ? bundle[bundle.length - 1] : null);
+      setBundle([]);
+      setMode("single");
+    }
   };
+  const isOn = (id: number) => (mode === "bundle" ? bundle.includes(id) : selected === id);
+  const onToggle = (id: number) => {
+    if (mode === "bundle") setBundle((b) => (b.includes(id) ? b.filter((x) => x !== id) : [...b, id]));
+    else setSelected((s) => (s === id ? null : id));
+  };
+  const onPick = (id: number) => {
+    if (mode === "bundle") setBundle((b) => (b.includes(id) ? b : [...b, id]));
+    else setSelected(id);
+  };
+  const titleOf = (id: number) => plain(items.find((i) => i.conceptId === id)?.title);
 
   return (
     <div className="flex h-[calc(100vh-56px)] text-gray-200">
@@ -91,30 +85,110 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
             ))}
           </select>
         </div>
+        <div className="px-2 py-1 flex items-center justify-between border-b border-white/10" data-testid="c2w-mode-row">
+          <span className="text-[10px] text-gray-400" data-testid={mode === "bundle" ? "c2w-bundle-count" : undefined}>{mode === "bundle" ? `묶음 ${bundle.length}개` : ""}</span>
+          <button type="button" onClick={toggleMode} aria-pressed={mode === "bundle"} data-testid="c2w-mode-toggle" className={`rounded px-2 py-0.5 text-[11px] font-semibold ${mode === "bundle" ? "bg-orange-500 text-white" : "bg-gray-700 text-gray-200"}`}>
+            {mode === "bundle" ? "묶음 모드" : "개별 모드"}
+          </button>
+        </div>
         <ul className="overflow-y-auto flex-1" data-testid="c2w-list">
           {items.length === 0 && <li className="p-3 text-xs text-gray-500">아직 작업이 없습니다. Legacy→KG 목록의 카툰 버튼으로 시작하세요.</li>}
           {items.map((it) => (
             <li key={it.conceptId}>
-              <button onClick={() => setSelected(it.conceptId)} className={`w-full text-left px-3 py-2 border-b border-white/5 hover:bg-white/5 ${selected === it.conceptId ? "bg-orange-500/10" : ""}`}>
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => onPick(it.conceptId)}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    onPick(it.conceptId);
+                  }
+                }}
+                className={`w-full text-left px-3 py-2 border-b border-white/5 hover:bg-white/5 cursor-pointer ${isOn(it.conceptId) ? "bg-orange-500/10" : ""}`}
+              >
                 <div className="text-[10px] text-gray-500 font-mono">#{it.conceptId}{it.legacyId ? ` · legacy ${it.legacyId}` : ""} · v{it.version}</div>
-                <div className="text-xs font-semibold truncate">{plain(it.title)}</div>
+                <div className="flex items-center gap-1">
+                  <div className="text-xs font-semibold truncate flex-1 min-w-0">{plain(it.title)}</div>
+                  <button
+                    type="button"
+                    aria-label="묶음에 넣기"
+                    aria-pressed={isOn(it.conceptId)}
+                    data-testid="c2w-item-toggle"
+                    data-concept-id={it.conceptId}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggle(it.conceptId);
+                    }}
+                    className={`w-4 h-4 rounded-sm border shrink-0 flex items-center justify-center ${isOn(it.conceptId) ? "bg-orange-500 border-orange-500 text-white" : "border-gray-500"}`}
+                  >
+                    {isOn(it.conceptId) && <Check size={12} strokeWidth={3} />}
+                  </button>
+                </div>
                 <div className="text-[10px] text-gray-400 truncate">{it.unitName ?? "단원 없음"}</div>
                 <div className="flex gap-1 mt-0.5 flex-wrap items-center">
                   <StatusChip status={it.status} />
                   {it.running && <span className="text-[10px] text-sky-300">진행 중</span>}
                   <span className="text-[10px] text-gray-500">${it.costUsd.toFixed(3)}</span>
                 </div>
-              </button>
+              </div>
             </li>
           ))}
         </ul>
       </aside>
       <main className="flex-1 overflow-y-auto">
-        {msg && <p className="px-4 py-2 text-xs text-amber-300 border-b border-white/10" data-testid="c2w-msg">{msg}</p>}
-        {!detail && <p className="p-6 text-sm text-gray-500">왼쪽에서 개념을 고르세요.</p>}
-        {detail && <DetailView d={detail} onAct={act} onRefresh={async () => { if (selected) await Promise.all([loadDetail(selected), loadList()]); }} />}
+        {listMsg && <p className="px-4 py-2 text-xs text-amber-300 border-b border-white/10">{listMsg}</p>}
+        {mode === "single" && !selected && <p className="p-6 text-sm text-gray-500">왼쪽에서 개념을 고르세요.</p>}
+        {mode === "single" && selected && <ConceptPane key={selected} conceptId={selected} onListChanged={loadList} msgTestId="c2w-msg" />}
+        {mode === "bundle" && bundle.length === 0 && <p className="p-6 text-sm text-gray-500" data-testid="c2w-bundle-empty">묶을 개념의 토글을 켜세요.</p>}
+        {mode === "bundle" && bundle.map((id, i) => (
+          <section key={id} className="border-b-4 border-white/10" data-testid="c2w-bundle-item" data-concept-id={id}>
+            <h2 className="px-4 py-1 text-xs font-bold bg-white/5">{i + 1}. {titleOf(id)} <span className="text-gray-500 font-mono text-[10px]">#{id}</span></h2>
+            <ConceptPane conceptId={id} onListChanged={loadList} />
+          </section>
+        ))}
       </main>
     </div>
+  );
+}
+
+function ConceptPane({ conceptId, onListChanged, msgTestId }: { conceptId: number; onListChanged: () => Promise<void>; msgTestId?: string }) {
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const loadDetail = useCallback(async () => {
+    const res = await api(`/api/c2w/jobs/${conceptId}/detail`);
+    if (!res.ok) {
+      setDetail(null);
+      return setMsg(await errOf(res));
+    }
+    setMsg(null);
+    setDetail((await res.json()) as Detail);
+  }, [conceptId]);
+
+  useEffect(() => {
+    void loadDetail(); // eslint-disable-line react-hooks/set-state-in-effect -- 개념이 정해지면 상세를 읽는다
+  }, [loadDetail]);
+  // 실행 중이면 폴링
+  useEffect(() => {
+    if (!detail?.view.running) return;
+    const t = setTimeout(() => void loadDetail(), 1500);
+    return () => clearTimeout(t);
+  }, [detail, loadDetail]);
+
+  const act = async (body: Record<string, unknown>) => {
+    const res = await api("/api/c2w/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conceptId, ...body }) });
+    if (!res.ok) return setMsg(await errOf(res));
+    const d = (await res.json()) as { status: string; issues: Issue[] };
+    setMsg(`저장했습니다: ${C2W_STATUS_LABEL[d.status] ?? d.status}${d.issues.length ? ` (코드 검사 ${d.issues.length}건)` : ""}`);
+    await Promise.all([loadDetail(), onListChanged()]);
+  };
+
+  return (
+    <>
+      {msg && <p className="px-4 py-2 text-xs text-amber-300 border-b border-white/10" data-testid={msgTestId}>{msg}</p>}
+      {detail && <DetailView d={detail} onAct={act} onRefresh={async () => { await Promise.all([loadDetail(), onListChanged()]); }} />}
+    </>
   );
 }
 
