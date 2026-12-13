@@ -26,6 +26,7 @@
 - **Problem2ConceptsPage**: `web/src/app/problem2concepts/page.tsx`
 - **Index2ConceptsPage**: `web/src/app/index2concepts/page.tsx`
 - **Concept2WebtoonPage**: `web/src/app/concept2webtoon/page.tsx`
+- **BiblePage**: `web/src/app/concept2webtoon/bible/page.tsx` (별칭: 캐릭터 바이블 페이지)
 - **LoginPage**: `web/src/app/login/page.tsx`
 - **MdViewerPage**: `web/src/app/md-viewer/page.tsx`
 - **NetworkPage**: `web/src/app/network/page.tsx`
@@ -66,6 +67,7 @@
 - **Index2ConceptsClient**: `web/src/components/i2c/Index2ConceptsClient.tsx`
 - **Concept2WebtoonClient**: `web/src/components/c2w/Concept2WebtoonClient.tsx`
 - **CartoonFabButton**: `web/src/components/c2w/CartoonFab.tsx` (별칭: 카툰 FAB, useC2wJob, C2wStatusLine)
+- **BibleReviewClient**: `web/src/components/c2w/BibleReviewClient.tsx` (별칭: 캐릭터 바이블 검토 화면)
 
 ## 시각화
 
@@ -201,6 +203,7 @@
 - **i2cMain**: `web/src/lib/i2c/server/main.ts`
 - **i2c CLI**: `web/scripts/i2c.ts`
 - **c2wService**: `web/src/lib/server/c2wService.ts`
+- **c2wBibleService**: `web/src/lib/server/c2wBibleService.ts`
 - **c2wApiRoutes**: `web/src/app/api/c2w`
 - **webtoonsApiRoute**: `web/src/app/api/webtoons/[conceptId]/route.ts`
 - **c2wTypes**: `web/src/lib/c2w/types.ts`
@@ -209,6 +212,8 @@
 - **c2wValidate**: `web/src/lib/c2w/validate.ts`
 - **c2wPrompt**: `web/src/lib/c2w/prompt.ts`
 - **c2wLayout**: `web/src/lib/c2w/layout.ts`
+- **c2wBible**: `web/src/lib/c2w/bible.ts` (별칭: DEFAULT_BIBLE, 캐릭터 바이블, sheetSpecs, pickReferences)
+- **c2wBibleRunner**: `web/src/lib/c2w/bibleRunner.ts` (별칭: runBible, approveBible, loadBibleForRender, memoryBibleStore)
 - **c2wRaster**: `web/src/lib/c2w/raster.ts` (별칭: sharpRasterizer, 합성 래스터화, measureText, bubbleShape)
 - **c2wMathSvg**: `web/src/lib/c2w/mathSvg.ts` (별칭: mathToSvg, MathJax SVG)
 - **c2wRunner**: `web/src/lib/c2w/runner.ts`
@@ -225,6 +230,7 @@
 - **c2wStore**: `web/src/lib/c2w/server/store.ts`
 - **c2wModels**: `web/src/lib/c2w/server/models.ts`
 - **c2wS3**: `web/src/lib/c2w/server/s3.ts`
+- **c2wBibleStore**: `web/src/lib/c2w/server/bibleStore.ts` (별칭: pgBibleStore)
 - **c2wMain**: `web/src/lib/c2w/server/main.ts`
 - **c2w CLI**: `web/scripts/c2w.ts`
 - **agentPrompt**: `web/src/lib/server/agentPrompt.ts`

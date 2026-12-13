@@ -74,6 +74,7 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
   return (
     <div className="flex h-[calc(100vh-56px)] text-gray-200">
       <aside className="w-72 shrink-0 border-r border-white/10 flex flex-col">
+        <a href="/concept2webtoon/bible" className="block px-3 py-2 text-xs text-sky-300 border-b border-white/10" data-testid="c2w-bible-link">캐릭터 바이블 →</a>
         <div className="p-2 flex gap-1 border-b border-white/10">
           <select aria-label="상태" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} className="flex-1 bg-gray-800 text-xs rounded px-1 py-1">
             <option value="">상태 전체</option>

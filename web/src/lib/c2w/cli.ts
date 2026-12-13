@@ -16,6 +16,8 @@ export type CliOpts = {
   confirmProd: boolean;
   run?: string;
   budgetUsd: number | null;
+  bibleFile?: string; // bible: 사람이 고친 바이블 JSON(없으면 코드 기본안 D4)
+  regen: string[]; // bible: 다시 그릴 시트 키(seoyeon:front 등)
 };
 export type Parsed = { ok: true; opts: CliOpts } | { ok: false; exit: number; message: string };
 
@@ -28,7 +30,7 @@ export const USAGE = `사용: npm run c2w -- <명령> [옵션]
   compose                                단계 7~8 합성·레이아웃
   qa                                     단계 9 자동 검사
   publish                                단계 10 게시. approved 만
-  bible                                  캐릭터 참조 시트(승인 필요)
+  bible   [--bible-file x.json] [--regen seoyeon:front,..]  캐릭터 참조 시트 생성 → 검토 화면에서 승인
   report  --run <job id>                 리포트
 공통: --ids 1,2,3  --unit <unitId>  --call-models  --write  --env dev|prod  --confirm-prod  --budget USD(기본 C2W_BUDGET_USD)
 기본은 dry-run(프롬프트·요청 내용만 reports/ 에 저장, DB 쓰기·모델 호출 0). 승인은 검토 화면(/concept2webtoon)에서만 한다.`;
@@ -43,6 +45,7 @@ export function parseCli(argv: string[], env: Record<string, string | undefined>
       options: {
         scope: { type: "string" }, ids: { type: "string" }, unit: { type: "string" }, "call-models": { type: "boolean" }, write: { type: "boolean" },
         env: { type: "string" }, "confirm-prod": { type: "boolean" }, run: { type: "string" }, budget: { type: "string" }, help: { type: "boolean" },
+        "bible-file": { type: "string" }, regen: { type: "string" },
       },
     });
   } catch (e) {
@@ -64,7 +67,8 @@ export function parseCli(argv: string[], env: Record<string, string | undefined>
   const ids = (o.ids ?? "").split(",").map((x) => x.trim()).filter(Boolean).map(Number);
   if (ids.some((x) => !Number.isInteger(x) || x <= 0)) return { ok: false, exit: 2, message: "--ids 는 쉼표로 구분한 양의 정수입니다." };
   const effScope = scope ?? (ids.length ? "ids" : o.unit ? "unit" : null);
-  if (command !== "report" && !effScope) return { ok: false, exit: 2, message: `${command} 에는 --scope 또는 --ids / --unit 이 필요합니다.` };
+  if (command !== "bible" && (o["bible-file"] || o.regen)) return { ok: false, exit: 2, message: "--bible-file·--regen 은 bible 명령에서만 씁니다." };
+  if (command !== "report" && command !== "bible" && !effScope) return { ok: false, exit: 2, message: `${command} 에는 --scope 또는 --ids / --unit 이 필요합니다.` };
   if (effScope === "ids" && !ids.length) return { ok: false, exit: 2, message: "--scope ids 에는 --ids 가 필요합니다." };
   if (effScope === "unit" && !o.unit) return { ok: false, exit: 2, message: "--scope unit 에는 --unit 이 필요합니다." };
   if (command === "report" && !o.run) return { ok: false, exit: 2, message: "report 에는 --run <job id> 가 필요합니다." };
@@ -73,7 +77,8 @@ export function parseCli(argv: string[], env: Record<string, string | undefined>
   if (budgetUsd != null && !(budgetUsd > 0)) return { ok: false, exit: 2, message: "예산(--budget / C2W_BUDGET_USD)은 양수여야 합니다." };
   return {
     ok: true,
-    opts: { command, scope: effScope, ids, unit: o.unit, callModels: !!o["call-models"], write: !!o.write, env: envName, confirmProd: !!o["confirm-prod"], run: o.run, budgetUsd },
+    opts: { command, scope: effScope, ids, unit: o.unit, callModels: !!o["call-models"], write: !!o.write, env: envName, confirmProd: !!o["confirm-prod"], run: o.run, budgetUsd,
+      bibleFile: o["bible-file"], regen: (o.regen ?? "").split(",").map((x) => x.trim()).filter(Boolean) },
   };
 }
 

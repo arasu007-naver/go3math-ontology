@@ -5,6 +5,9 @@ import { buildBundle } from "../bundle.ts";
 import { jobKind, type CliOpts } from "../cli.ts";
 import { createLogger } from "../mask.ts";
 import { readThroughStore } from "../memoryStore.ts";
+import { BIBLE_PROMPT_VERSION, DEFAULT_BIBLE, sheetSpecs, validateBible, type Bible } from "../bible.ts";
+import { loadBibleForRender, memoryBibleStore, runBible } from "../bibleRunner.ts";
+import { pgBibleStore } from "./bibleStore.ts";
 import { sharpRasterizer } from "../raster.ts";
 import { outlineRequest, PROMPT_VERSIONS } from "../prompt.ts";
 import { runCompose, runPublish, runRender, runScriptStage, type C2wStore, type Outcome, type RunCtx } from "../runner.ts";
@@ -13,7 +16,7 @@ import { C2W } from "../schema-names.ts";
 import { listConceptIds, loadRawConcept } from "./kg.ts";
 import { imageModel, mockModels, textModels } from "./models.ts";
 import { memoryStorage, s3Storage } from "./s3.ts";
-import { createJobRun, finishJobRun, loadConfig, pgStore } from "./store.ts";
+import { createJobRun, defaultConfig, finishJobRun, loadConfig, pgStore } from "./store.ts";
 
 // npm run c2w -- <명령>. 기본 dry-run: 묶음·프롬프트만 reports/ 에 JSONL 로 남긴다(DB 쓰기 0, 모델 호출 0).
 const log = createLogger();
@@ -49,10 +52,7 @@ export async function main(o: CliOpts): Promise<number> {
 }
 
 async function dispatch(o: CliOpts): Promise<number> {
-  if (o.command === "bible") {
-    console.error("bible: 캐릭터 바이블·참조 시트는 파일럿 전에 사람이 승인해야 합니다. 생성 명령은 아직 구현하지 않았습니다(docs/c2w-schema.md 후속 작업).");
-    return 3;
-  }
+  if (o.command === "bible") return bibleCommand(o);
   const db = kgPool(o.env);
   if (o.command === "report") {
     const j = (await db.query(`SELECT * FROM ${C2W.jobRun} WHERE id = $1`, [o.run])).rows[0];
@@ -106,9 +106,19 @@ async function dispatch(o: CliOpts): Promise<number> {
     ? await createJobRun(db, { kind: jobKind(o), env: o.env, dryRun: false, callModels: o.callModels, scope: { scope: o.scope, ids: o.ids, unit: o.unit }, versions: { prompts: PROMPT_VERSIONS, mock: mockModels() }, total: ids.length, createdBy: "cli" })
     : null;
   const { writer, verifier } = textModels();
+  // 렌더는 승인된 캐릭터 바이블의 시트를 참조로 넣는다(§9.1). 실제 이미지 호출인데 승인본이 없으면 시작하지 않는다.
+  let bible: RunCtx["bible"] = undefined;
+  if (o.command === "render" && o.callModels) {
+    bible = (await loadBibleForRender(pgBibleStore(db), s3Storage())) ?? undefined;
+    if (!bible && !mockModels()) {
+      console.error("승인된 캐릭터 바이블이 없습니다. npm run c2w -- bible --call-models --write 로 시트를 만들고 /concept2webtoon/bible 에서 승인하세요.");
+      return 2;
+    }
+    if (bible) console.log(`캐릭터 바이블 v${bible.version} (시트 ${bible.sheets?.length ?? 0}장)`);
+  }
   const ctx: RunCtx = {
     jobRunId, env: o.env, store, writer, verifier, image: o.callModels ? imageModel() : null, storage: o.write ? s3Storage() : memoryStorage(), rasterizer: sharpRasterizer(), pricing: cfg.pricing,
-    budgetUsd: o.budgetUsd, spentUsd: 0,
+    budgetUsd: o.budgetUsd, spentUsd: 0, bible,
   };
   let processed = 0, failed = 0, cost = 0;
   let paused = false;
@@ -140,3 +150,49 @@ async function dispatch(o: CliOpts): Promise<number> {
   return 0;
 }
 
+// §8 bible: 기본 dry-run 은 시트 프롬프트만 JSONL 로. --call-models 만이면 PNG 를 reports/ 에 저장(DB·S3 쓰기 0).
+// --write 면 S3 + c2w.character_bible 새 버전(미승인). 승인은 검토 화면(/concept2webtoon/bible)에서만.
+async function bibleCommand(o: CliOpts): Promise<number> {
+  let bible: Bible = DEFAULT_BIBLE;
+  if (o.bibleFile) bible = JSON.parse(fs.readFileSync(path.resolve(o.bibleFile), "utf8")) as Bible;
+  const errors = validateBible(bible);
+  if (errors.length) {
+    console.error(`바이블 형식 오류:\n- ${errors.join("\n- ")}`);
+    return 2;
+  }
+  const specs = sheetSpecs(bible);
+  if (!o.callModels) {
+    const lines = specs.map((s) => JSON.stringify({ key: s.key, kind: s.kind, aspect: s.aspect, dependsOn: s.dependsOn, promptVersion: BIBLE_PROMPT_VERSION, prompt: s.prompt }));
+    console.log(`dry-run 시트 ${specs.length}장: ${writeReport(`c2w-dryrun-bible-${today()}.jsonl`, lines.join("\n") + "\n")}`);
+    console.log(`예상 이미지 출력 비용 약 $${(specs.length * 0.0504).toFixed(2)}(2K 장당 $0.0504, 재생성 별도)`);
+    return 0;
+  }
+  const db = o.write ? kgPool(o.env) : null;
+  const cfg = db ? await loadConfig(db) : defaultConfig();
+  const store = db ? pgBibleStore(db) : memoryBibleStore();
+  const storage = o.write ? s3Storage() : memoryStorage();
+  const jobRunId = db
+    ? await createJobRun(db, { kind: jobKind(o), env: o.env, dryRun: false, callModels: true, scope: { bible: true, regen: o.regen }, versions: { bible: BIBLE_PROMPT_VERSION, mock: mockModels() }, total: specs.length, createdBy: "cli" })
+    : null;
+  const r = await runBible({ jobRunId, env: o.env, store, image: imageModel(), storage, rasterizer: sharpRasterizer(), pricing: cfg.pricing }, bible, { regen: o.regen });
+  if (db && jobRunId) await finishJobRun(db, jobRunId, { status: r.refused ? "failed" : "done", processed: r.generated.length + r.reused.length, failed: r.failed.length, costUsd: r.costUsd, error: r.refused ?? null });
+  if (r.refused) {
+    console.error(`거부: ${r.refused}`);
+    return 2;
+  }
+  for (const f of r.failed) console.log(`실패\t${f.key}\t${f.error}`);
+  if (!o.write) {
+    // 로컬 확인용: 메모리 저장소의 PNG 를 reports/ 에 쓴다
+    const dir = path.join(REPORTS, `c2w-bible-${today()}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const row = (await store.get(r.version!))!;
+    for (const s of row.sheets) {
+      const b = await storage.get!(s.storageKey);
+      if (b) fs.writeFileSync(path.join(dir, `${s.key.replace(":", "-")}.png`), b);
+    }
+    console.log(`(--write 없음: DB·S3 에 쓰지 않았습니다) 시트 PNG: ${dir}`);
+  }
+  console.log(`바이블 v${r.version}: 생성 ${r.generated.length}, 재사용 ${r.reused.length}, 실패 ${r.failed.length}, 호출 ${r.apiCalls}, 비용 $${r.costUsd.toFixed(4)}${jobRunId ? `, job ${jobRunId}` : ""}`);
+  if (o.write && !r.failed.length) console.log("다음: /concept2webtoon/bible 에서 시트를 보고 승인하세요.");
+  return r.failed.length ? 1 : 0;
+}

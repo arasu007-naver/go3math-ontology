@@ -4,6 +4,7 @@ import { callCost } from "../p2c/cost.ts";
 import { buildBundle, type RawConceptData } from "./bundle.ts";
 import { COMPOSE_VERSION, LAYOUT, layoutStoryboard, RASTER_VERSION, SEGMENT_MAX_BYTES, textLayerCovers, type Layout } from "./layout.ts";
 import type { Rasterizer } from "./raster.ts";
+import { castText, pickReferences, type Bible, type SheetImage } from "./bible.ts";
 import { maskJson, maskSecrets } from "./mask.ts";
 import { outlineRequest, PROMPT_VERSIONS, reviseRequest, scriptRequest, verifyRequest } from "./prompt.ts";
 import {
@@ -43,7 +44,7 @@ export type ScriptRow = {
 };
 export type CallRecord = {
   jobRunId: string | null;
-  conceptId: number;
+  conceptId: number | null; // 바이블 시트는 개념이 없다
   panelId: string | null;
   stage: Stage;
   provider: string;
@@ -117,7 +118,8 @@ export type RunCtx = {
   pricing: Record<string, Pricing>;
   budgetUsd?: number | null;
   spentUsd?: number;
-  bible?: { version: number; hash: string; style: string; references?: { mimeType: string; data: Uint8Array }[] };
+  // 승인된 캐릭터 바이블(bibleRunner.loadBibleForRender). sheets 가 있으면 패널마다 등장 인물 시트를 참조로 고른다.
+  bible?: { version: number; hash: string; style: string; references?: { mimeType: string; data: Uint8Array }[]; bible?: Bible; sheets?: SheetImage[] };
   onStage?: (s: Status) => void | Promise<void>;
 };
 
@@ -317,7 +319,7 @@ export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderO
   }
   if (!ctx.image) throw new Error("이미지 어댑터가 없습니다.");
   const script = (await ctx.store.getScript(job.currentScriptId))!;
-  const bible = ctx.bible ?? { version: 0, hash: "none", style: "" };
+  const bible: NonNullable<RunCtx["bible"]> = ctx.bible ?? { version: 0, hash: "none", style: "" };
   const r: RenderOutcome = { ...base, status: job.status, reasons: [], scriptId: script.id };
   for (const p of script.storyboard.episodes.flatMap((e) => e.panels)) {
     const ph = panelHash(p, bible.hash, ctx.image.model);
@@ -332,7 +334,9 @@ export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderO
     let lastError = "";
     let textHits = 0;
     for (let attempt = 1; attempt <= 1 + MAX_TEXT_REGEN + 1; attempt++) {
-      const o = await ctx.image.generate({ panelId: p.id, prompt: `${prompt}\n장면: ${p.scene}`, aspect: p.aspect, referenceHashes: [bible.hash], references: bible.references });
+      const refs = bible.sheets ? pickReferences(bible.sheets, p.characters.map((c) => c.id), p.background) : bible.references;
+      const lead = [bible.style, bible.bible ? castText(bible.bible, p.characters.map((c) => c.id)) : ""].filter(Boolean).join("\n");
+      const o = await ctx.image.generate({ panelId: p.id, prompt: `${lead ? lead + "\n" : ""}${prompt}\n장면: ${p.scene}`, aspect: p.aspect, referenceHashes: [bible.hash], references: refs });
       const cost = o.usage && ctx.image.provider !== "mock" ? callCost((ctx.pricing.gemini_image ? "gemini_image" : "gemini") as "gemini", o.usage, ctx.pricing) : 0;
       r.imageCalls++;
       r.apiCalls++;

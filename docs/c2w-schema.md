@@ -80,9 +80,24 @@ pending → bundled → outlined → scripted → (검증·수정 1회) → scri
 - 예약 영역이 없는 말풍선은 글에 맞춰 폭을 줄이고 앞 말풍선 아래로 내린다(겹침 방지). 예약 영역끼리 겹치면 그대로 `bubble_overlap`.
 - 테스트(`raster.test.ts`)는 글꼴이 기계마다 달라 골든 이미지 대신 크기·픽셀 표본·결정성(같은 입력 → 같은 바이트)으로 확인한다.
 
-## 7. 아직 하지 않은 것
+## 7. 캐릭터 바이블(bible)
 
-- `bible`(캐릭터 바이블·참조 시트 생성): 명령은 exit 3 으로 안내만 한다. 파일럿 전에 사람이 승인한 시트가 있어야 한다.
+`npm run c2w -- bible [--bible-file x.json] [--regen seoyeon:front,..] [--call-models] [--write]`
+
+- 바이블 내용은 `bible.ts` 의 `DEFAULT_BIBLE`(D4: seoyeon 질문 학생, minjun 설명 학생, teacher). 고치려면 JSON 으로 저장해 `--bible-file` 로 넘긴다(`validateBible` 이 확인).
+- 시트 19장: 인물마다 정면·측면·3/4·전신·표정(5칸), 배경 참조 4장(교실·칠판·책상·야외). 정면을 먼저 그리고 나머지는 정면을 참조 이미지로 넣는다.
+- 플래그 없음: 시트 프롬프트만 `reports/c2w-dryrun-bible-*.jsonl`(예상 약 $0.96). `--call-models` 만: PNG 를 `reports/c2w-bible-<날짜>/` 에 저장(DB·S3 쓰기 0).
+  `--call-models --write`: S3 `webtoon/{env}/bible/v{n}/{인물}/{view}.png` + `c2w.asset`(character_sheet·style_ref, concept_id 없음, panel_id = 시트 키, panel_hash = 시트 해시) + `c2w.character_bible` 새 버전(미승인).
+- 같은 내용의 미승인 최신 버전이 있으면 이어서 채운다. 같은 시트 해시는 다시 그리지 않는다(호출 0). `--regen 키` 는 그 시트를 새로 그리며, 정면이 바뀌면 같은 인물의 다른 시트도 다시 그린다.
+- 호출 기록은 `c2w.model_call`(stage `image`, concept_id NULL, panel_id `bible:<키>`, prompt_version `c2w-bible-v1`).
+- **승인은 `/concept2webtoon/bible` 에서만**(`POST /api/c2w/bible`). 19장이 모두 있어야 승인된다. 승인본은 고치지 않고, 바꾸려면 새 버전을 만든다.
+- 렌더(`render --call-models`)는 승인된 최신 버전을 읽어 패널마다 등장 인물 시트(전신 → 정면 순, 최대 4장, 남으면 배경)를 참조로 넣고,
+  프롬프트 앞에 화풍·등장 인물 설명(좌우 소품 포함)을 붙인다. 바이블 해시가 panel_hash 에 들어가 바이블이 바뀌면 패널을 다시 그린다.
+  실제 이미지 호출인데 승인본이 없으면 exit 2(모킹은 바이블 없이 진행).
+- 시트 미리보기: `GET /api/c2w/assets/[id]`(로그인 필요, 비공개 버킷을 서버가 읽음).
+
+## 8. 아직 하지 않은 것
+
 - 이미지 안 글자 검출(OCR/비전 모델) 어댑터: 러너는 `detectText` 를 주입받는다(T12 는 가짜 검출기로 검증). 실제 검출기는 미구현.
 - OpenAI 이미지 어댑터: `C2W_IMAGE_PROVIDER=openai` 이면 `not_configured` 로 멈춘다.
 - `/api/webtoons/[conceptId]` 의 서명 URL(비공개 버킷): manifest 키만 돌려준다.
