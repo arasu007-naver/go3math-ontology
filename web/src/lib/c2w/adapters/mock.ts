@@ -1,0 +1,70 @@
+import { type BeatKind, type ImageModel, type Outline, type Panel, type Storyboard, type TextModel, type TextOutput } from "../types.ts";
+
+// 모킹 어댑터: 유료 호출 없이 파이프라인을 끝까지 돌려 보는 용도(테스트, dev 서버의 C2W_MOCK_MODELS=1).
+// 결과는 입력만으로 정해진다(같은 입력 → 같은 출력). 실제 수학 내용은 만들지 않는다.
+const titleOf = (user: string) => /\[concept\] ([^\n(]+)/.exec(user)?.[1]?.trim() ?? /\[개념\] ([^\n(]+)/.exec(user)?.[1]?.trim() ?? "개념";
+
+export function mockOutline(title: string): Outline {
+  return {
+    learningGoals: [`${title}의 뜻을 설명할 수 있다`],
+    beats: [
+      { kind: "hook", summary: `${title}가 왜 필요한지 묻는 장면`, sources: ["concept"] },
+      { kind: "intuition", summary: "그림으로 감 잡기", visual: "그래프를 가리키는 학생", sources: ["concept"] },
+      { kind: "definition", summary: `${title}의 정의`, formulas: ["f(x)"], sources: ["concept"] },
+      { kind: "example", problem: "간단한 예제", steps: ["정의를 적용한다"], sources: ["concept"] },
+      { kind: "misconception", wrong: "흔한 오해", right: "바른 이해", sources: ["concept"] },
+      { kind: "summary_quiz", items: [{ q: "확인 문제", a: "정답" }], sources: ["concept"] },
+    ],
+    prereqRecap: [],
+    episodeCount: 1,
+  };
+}
+
+const PLAN: [BeatKind, number][] = [["hook", 2], ["intuition", 3], ["definition", 2], ["example", 3], ["misconception", 2], ["summary_quiz", 2]];
+
+export function mockStoryboard(title: string, conceptId = 0): Storyboard {
+  const panels: Panel[] = [];
+  for (const [beat, n] of PLAN) {
+    for (let k = 0; k < n; k++) {
+      const no = String(panels.length + 1).padStart(2, "0");
+      const quizRole = beat === "summary_quiz" ? (k === 0 ? "question" : "answer") : undefined;
+      panels.push({
+        id: `e1p${no}`,
+        beat,
+        shot: beat === "definition" ? "diagram" : k === 0 ? "wide" : "medium",
+        scene: `${title} — ${beat} 장면 ${k + 1}`,
+        characters: [{ id: k % 2 ? "minjun" : "seoyeon", expression: "curious", pose: "pointing", position: "left" }],
+        background: "classroom",
+        imagePrompt: "글자 없이, 교실 칠판 앞에서 학생이 빈 칠판을 가리키는 장면, 오른쪽 위는 비워 둔다",
+        reservedAreas: [{ for: "bubble", x: 0.05, y: 0.04, w: 0.55, h: 0.22 }],
+        bubbles: [{ speaker: k % 2 ? "minjun" : "seoyeon", text: beat === "definition" ? "정의를 식으로 쓰면 $f(x)$ 야." : `${title}, 같이 볼까?`, kind: "speech" }],
+        narration: null,
+        formulas: beat === "definition" ? [{ latex: "f(x)", anchor: "board", x: 0.6, y: 0.3 }] : [],
+        altText: `${title} ${beat} 장면: 학생이 칠판을 가리키며 말한다`,
+        aspect: "4:3",
+        ...(quizRole ? { quizRole } : {}),
+      });
+    }
+  }
+  return { conceptId, title, episodes: [{ no: 1, panels }] };
+}
+
+export function createMockText(provider: "mock" = "mock", model = "mock-text"): TextModel {
+  return {
+    provider,
+    model,
+    async generate(r, validate): Promise<TextOutput> {
+      const title = titleOf(r.user);
+      const json = r.stage === "outline" ? mockOutline(title) : r.stage === "verify" ? { verdict: "pass", issues: [] } : mockStoryboard(title);
+      const bad = validate(json);
+      return { json, raw: { mock: true, stage: r.stage }, model, latencyMs: 0, usage: { inputTokens: 0, outputTokens: 0 }, ...(bad ? { error: bad } : {}) };
+    },
+  };
+}
+
+// 1×1 투명 PNG
+export const TINY_PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64"));
+
+export function createMockImage(model = "mock-image"): ImageModel {
+  return { provider: "mock", model, async generate() { return { png: TINY_PNG, model, latencyMs: 0, usage: { inputTokens: 0, outputTokens: 0 } }; } };
+}

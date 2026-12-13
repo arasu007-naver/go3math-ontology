@@ -1,0 +1,161 @@
+import { inlineFormulas } from "./latex.ts";
+import type { BubbleKind, Panel, Storyboard } from "./types.ts";
+
+// §10 말풍선 배치·줄바꿈, §11 세로 스크롤 레이아웃. 순수 계산(이미지 합성은 이 결과를 따른다).
+export const LAYOUT = {
+  width: 800, // D7
+  gap: 120,
+  quizAnswerGap: 400,
+  segmentMax: 2000,
+  font: 28,
+  minFont: 22,
+  lineHeight: 1.35,
+  pad: 16,
+  thumbnailWidth: 400,
+} as const;
+export const COMPOSE_VERSION = "c2w-compose-v1";
+
+export type Rect = { x: number; y: number; w: number; h: number };
+export type PlacedBubble = { speaker: string | null; kind: BubbleKind; text: string; latex: string[]; rect: Rect; lines: string[]; fontSize: number };
+export type PanelLayer = {
+  panelId: string;
+  episodeNo: number;
+  width: number;
+  height: number;
+  top: number; // 화 스트립 안의 y
+  bubbles: PlacedBubble[];
+  formulas: { latex: string; x: number; y: number }[];
+  altText: string;
+};
+export type Segment = { episodeNo: number; no: number; top: number; height: number; panelIds: string[] };
+export type QaIssue = { panelId: string | null; code: "bubble_overflow" | "bubble_overlap" | "font_min" | "panel_too_tall" | "segment_cut" | "width" | "alt_missing" | "text_layer_missing"; detail: string };
+export type Layout = { width: number; panels: PanelLayer[]; segments: Segment[]; episodeHeights: Record<number, number>; qa: QaIssue[] };
+
+const ratio = (aspect: string) => {
+  const [a, b] = aspect.split(":").map(Number);
+  return a > 0 && b > 0 ? a / b : 4 / 3;
+};
+
+// 글자 폭 추정: 한글·전각 1em, 그 외 0.55em, 수식 $..$ 는 글자 수 × 0.6em
+export function textWidth(s: string, font: number): number {
+  let w = 0;
+  for (const ch of s.replace(/\$/g, "")) w += /[ㄱ-힣　-〿＀-￯]/.test(ch) ? font : ch === " " ? font * 0.3 : font * 0.55;
+  return w;
+}
+
+// 한국어 어절 단위 줄바꿈. 한 어절이 폭보다 길면 글자 단위로 자른다.
+export function wrapText(text: string, maxWidth: number, font: number): string[] {
+  const lines: string[] = [];
+  let cur = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const next = cur ? `${cur} ${word}` : word;
+    if (textWidth(next, font) <= maxWidth) {
+      cur = next;
+      continue;
+    }
+    if (cur) lines.push(cur);
+    if (textWidth(word, font) <= maxWidth) cur = word;
+    else {
+      let piece = "";
+      for (const ch of word) {
+        if (textWidth(piece + ch, font) > maxWidth && piece) {
+          lines.push(piece);
+          piece = ch;
+        } else piece += ch;
+      }
+      cur = piece;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+export function placeBubbles(p: Panel, width: number, height: number, qa: QaIssue[]): PlacedBubble[] {
+  const areas = p.reservedAreas.filter((a) => a.for !== "formula");
+  const texts: { speaker: string | null; kind: BubbleKind; text: string }[] = [...p.bubbles.map((b) => ({ speaker: b.speaker, kind: b.kind, text: b.text })), ...(p.narration ? [{ speaker: null, kind: "narration" as const, text: p.narration }] : [])];
+  const placed: PlacedBubble[] = [];
+  let fallbackY = 0.03;
+  texts.forEach((t, i) => {
+    const a = areas[i] ?? { x: 0.05, y: fallbackY, w: 0.6, h: 0.18 };
+    if (!areas[i]) fallbackY += 0.21; // 상단부터 빈 영역
+    const rect: Rect = { x: a.x * width, y: a.y * height, w: a.w * width, h: a.h * height };
+    const inner = rect.w - LAYOUT.pad * 2;
+    let font: number = LAYOUT.font;
+    let lines = wrapText(t.text, inner, font);
+    const need = () => lines.length * font * LAYOUT.lineHeight + LAYOUT.pad * 2;
+    while (need() > rect.h && font > LAYOUT.minFont) {
+      font -= 1;
+      lines = wrapText(t.text, inner, font);
+    }
+    if (font === LAYOUT.minFont && need() > rect.h) qa.push({ panelId: p.id, code: "font_min", detail: `말풍선 ${i + 1}: 최소 글자 크기에서도 넘쳐 말풍선을 키웠습니다` });
+    if (need() > rect.h) rect.h = need(); // 넘치면 말풍선을 키운다
+    if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > width + 0.5 || rect.y + rect.h > height + 0.5) qa.push({ panelId: p.id, code: "bubble_overflow", detail: `말풍선 ${i + 1} 이 패널 밖으로 나갑니다` });
+    for (const prev of placed) if (overlaps(prev.rect, rect)) qa.push({ panelId: p.id, code: "bubble_overlap", detail: `말풍선 ${placed.indexOf(prev) + 1}·${i + 1} 이 겹칩니다` });
+    placed.push({ speaker: t.speaker, kind: t.kind, text: t.text, latex: inlineFormulas(t.text), rect: round(rect), lines, fontSize: font });
+  });
+  return placed;
+}
+const round = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) });
+
+// 패널 크기: 실제 이미지가 있으면 그 비율, 없으면 aspect. 폭은 LAYOUT.width 에 맞춘다.
+export function layoutStoryboard(sb: Storyboard, imageSize: (panelId: string) => { width: number; height: number } | null = () => null, width: number = LAYOUT.width): Layout {
+  const qa: QaIssue[] = [];
+  const panels: PanelLayer[] = [];
+  const segments: Segment[] = [];
+  const episodeHeights: Record<number, number> = {};
+  for (const e of sb.episodes) {
+    let y = 0;
+    let seg: Segment | null = null;
+    e.panels.forEach((p, i) => {
+      const img = imageSize(p.id);
+      const h = Math.round(img ? (width * img.height) / img.width : width / ratio(p.aspect));
+      const gap = i === 0 ? 0 : p.quizRole === "answer" ? LAYOUT.quizAnswerGap : LAYOUT.gap;
+      const top = y + gap;
+      if (h > LAYOUT.segmentMax) qa.push({ panelId: p.id, code: "panel_too_tall", detail: `패널 높이 ${h}px > ${LAYOUT.segmentMax}px` });
+      // 세그먼트: 높이 최대 2,000px, 패널 중간을 자르지 않는다(간격은 앞 세그먼트 끝에 붙인다)
+      if (!seg || top + h - seg.top > LAYOUT.segmentMax) {
+        if (seg) seg.height = top - seg.top;
+        seg = { episodeNo: e.no, no: segments.filter((s) => s.episodeNo === e.no).length + 1, top, height: 0, panelIds: [] };
+        segments.push(seg);
+      }
+      seg.panelIds.push(p.id);
+      seg.height = top + h - seg.top;
+      if (!p.altText?.trim()) qa.push({ panelId: p.id, code: "alt_missing", detail: "altText 없음" });
+      panels.push({
+        panelId: p.id,
+        episodeNo: e.no,
+        width,
+        height: h,
+        top,
+        bubbles: placeBubbles(p, width, h, qa),
+        formulas: p.formulas.map((f) => ({ latex: f.latex, x: Math.round(f.x * width), y: Math.round(f.y * h) })),
+        altText: p.altText,
+      });
+      y = top + h;
+    });
+    episodeHeights[e.no] = y;
+  }
+  // 세그먼트 경계가 패널을 자르지 않는지 확인(T15)
+  for (const p of panels) {
+    const s = segments.find((x) => x.panelIds.includes(p.panelId))!;
+    if (p.top < s.top || p.top + p.height > s.top + s.height) qa.push({ panelId: p.panelId, code: "segment_cut", detail: "세그먼트 경계가 패널을 자릅니다" });
+    if (p.width !== width) qa.push({ panelId: p.panelId, code: "width", detail: `폭 ${p.width}` });
+  }
+  return { width, panels, segments, episodeHeights, qa };
+}
+
+// §18 텍스트 레이어: 모든 대사·내레이션·수식이 들어 있는지(T20)
+export function textLayerCovers(sb: Storyboard, layout: Layout): QaIssue[] {
+  const out: QaIssue[] = [];
+  for (const e of sb.episodes) {
+    for (const p of e.panels) {
+      const l = layout.panels.find((x) => x.panelId === p.id);
+      const texts = new Set(l?.bubbles.map((b) => b.text) ?? []);
+      const ok = !!l && p.bubbles.every((b) => texts.has(b.text)) && (!p.narration || texts.has(p.narration)) && p.formulas.every((f) => l.formulas.some((x) => x.latex === f.latex));
+      if (!ok) out.push({ panelId: p.id, code: "text_layer_missing", detail: "텍스트 레이어에 빠진 대사·수식이 있습니다" });
+    }
+  }
+  return out;
+}

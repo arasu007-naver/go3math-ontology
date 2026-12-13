@@ -9,6 +9,7 @@ import JobProgress from "@/components/l2o/JobProgress";
 import HistoryDialog from "@/components/l2o/HistoryDialog";
 import MigrateAllDialog from "@/components/l2o/MigrateAllDialog";
 import UnitDecisionDialog from "@/components/l2o/UnitDecisionDialog";
+import { C2wStatusLine, CartoonFabButton, useC2wJob } from "@/components/c2w/CartoonFab";
 import ChapterDecisionDialog from "@/components/l2o/ChapterDecisionDialog";
 import { api } from "@/lib/api";
 import {
@@ -721,6 +722,7 @@ function LeftConceptCell({
   const [open, setOpen] = useState(false);
   const [fix, setFix] = useState<{ busy: boolean; ok: boolean; msg: string | null }>({ busy: false, ok: false, msg: null });
   const c = row.legacy;
+  const webtoon = useC2wJob(c.id);
   const requestFixOnce = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (fix.busy) return;
@@ -742,7 +744,9 @@ function LeftConceptCell({
   };
   const long = c.statement.length > 120 || c.statement.split("\n").length > 3;
   return (
-    <div className="relative flex gap-2 min-w-0 pr-8">
+    <div className="relative flex gap-2 min-w-0 pr-16">
+      {/* 카툰 FAB: 수정 요청 버튼 바로 왼쪽. 이 개념으로 개념 웹툰(c2w) 스크립트 생성을 시작한다 */}
+      <CartoonFabButton state={webtoon.state} onClick={webtoon.start} className="absolute top-0 right-8" />
       <button
         type="button"
         aria-label="수정 요청"
@@ -811,6 +815,7 @@ function LeftConceptCell({
             {fix.msg}
           </p>
         )}
+        <C2wStatusLine state={webtoon.state} />
       </div>
     </div>
   );

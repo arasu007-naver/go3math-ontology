@@ -1,0 +1,70 @@
+# c2w (concept2webtoon) 스키마·운영 메모
+
+스펙: [`docs/specs/concept2webtoon.md`](specs/concept2webtoon.md) (v1.0). 코드: `web/src/lib/c2w`, 검토 화면 `/concept2webtoon`, CLI `npm run c2w`.
+
+## 1. 읽는 원본(실제 이름, dev 조회 2026-12-13)
+
+이름은 `web/src/lib/c2w/schema-names.ts` 한 곳에 둔다. 개념 마스터·순서 키는 p2c 의 `KG` 를 재사용한다.
+
+| 데이터 | 테이블 | dev 수량(2026-12-13) | 비고 |
+|---|---|---|---|
+| 개념 | `kg.math_concepts` | 530 | `source_id` = legacy `math_concepts.id`(병합 시 `merged_source_ids`) |
+| 개념→단원(활성 주) | `kg.concept_unit_edges` | 530 / 고등 `L4-H*` 427 | 스펙의 427 과 같다 |
+| 선수 개념 | `kg.concept_prerequisites` | 493 | src 가 앞 |
+| 성취기준 | `kg.concept_achievements` | **0** | 비어 있어 개요의 학습 목표는 모델이 본문에서 쓴다 |
+| 색인 | `kg.book_index` | 2,479 | |
+| 색인→개념 | `kg.book_index_concept_edges` | 테이블 있음, **활성 0** | i2c `apply` 전. D15 기본값대로 색인 묶음 없이 진행(`no_index_bundle`) |
+| 딕셔너리 / 플래시카드 / 퀴즈 | `kg.dictionary` / `kg.flashcards` / `kg.quizzes` | 2,223 / 2,319 / 2,535 | `book_index_id` 로 색인에 연결 |
+| 문제→개념 | `p2c.problem_result` | auto_confirmed 5,396 · reviewed 547 · overridden 818 · human_review 278 · skipped 40 | `primary_concept_id` 는 text |
+| 문제 본문 | MariaDB `mathdb.question_units` | — | 읽기 전용(p2c `legacy.ts`) |
+
+파일럿 대상(`plan --scope pilot`, 고등 앞 10개) dry-run 결과: 10개 모두 `no_index_bundle`, 대표 문제 있음 7 / 없음 3, 묶음 평균 약 1,300자.
+
+## 2. 쓰는 테이블 (`web/db/c2w-schema.sql`, `npm run db:c2w`)
+
+- 작업 스키마 `c2w`: `job_run`, `concept_job`(개념당 1행), `script`(버전, 덮어쓰지 않음), `model_call`(모든 호출, 성공 호출은 `input_hash` 유니크),
+  `asset`, `character_bible`, `review`(사람 게이트의 모든 동작), `config`(단가 `pricing`).
+- 게시 테이블 `kg.concept_webtoons`: 개념당 활성 1행(부분 유니크 인덱스). 새 버전은 기존 활성 행을 내리고(`superseded_*`) 새 행을 넣는다.
+- 스펙과 다른 점: `job_run.created_by`, `asset.kind = 'manifest'`, `concept_job.status` 에 `paused`(예산 초과, §12.3) 추가. 각 상태 열에 CHECK.
+- `kg.work_log.category` 에 `webtoon` 추가(D11)는 공용 테이블 CHECK 변경이라 `web/db/c2w-worklog.sql` 로 분리했다. `npm run db:c2w -- --worklog` 로만 적용한다.
+  **2026-12-13 dev 에는 `c2w-schema.sql` 만 적용했다(work_log 변경은 미적용).**
+
+## 3. 상태 머신과 게이트
+
+```
+pending → bundled → outlined → scripted → (검증·수정 1회) → script_review | verify_failed
+  ★ 사람 승인(검토 화면) → script_approved → render → rendered → compose → qa_review
+  ★ 게시 승인(검토 화면) → approved → publish → published
+반려 → rejected / 모델·스키마 실패 → error / 예산 초과 → paused / 본문 없음 → skipped_no_content
+```
+
+- 승인은 검토 화면(`POST /api/c2w/review`)에서만 한다. CLI 에는 `--approve` 가 없다.
+- `render` 는 `script_approved` 만, `publish` 는 `approved` 만 실행한다. 다른 상태면 거부하고 이미지 호출 0회(T9).
+- 사람이 고친 스크립트(`manual_edit`)는 재실행이 덮어쓰지 않는다. 스크립트가 바뀌면 이전 스크립트의 asset 은 `stale`.
+- 같은 묶음(`input_hash`)·같은 작성/검증 모델이면 기존 스크립트를 그대로 쓰고, 모델 호출은 `model_call` 캐시로 0회(T10).
+
+## 4. 웹 진입점: 개념 목록의 카툰 FAB
+
+- `/legacy2ontology` 각 개념 항목의 수정 요청(렌치) 버튼 왼쪽. legacy id 를 `kg.math_concepts`(source_id / merged_source_ids)로 바꿔
+  `POST /api/c2w/jobs { legacyId }` 를 부른다. KG 로 이전되지 않은 개념은 404.
+- 웹에서 시작한 작업은 묶음 → 개요 → 스크립트 → 검증까지만 백그라운드로 돌고 `script_review` 에서 멈춘다. 이미지 어댑터를 넘기지 않는다.
+- 실행 모드(`c2wService.runMode`): `C2W_MOCK_MODELS=1` → 모킹(유료 호출 0) / `C2W_WEB_CALL_MODELS=1` → 실제 모델 / 그 외 dry-run(묶음만, 모델 호출 0).
+  **기본은 dry-run** 이다. 버튼은 `GET /api/c2w/jobs/[conceptId]` 를 폴링해 상태를 보여 주고 검토 화면으로 잇는다.
+
+## 5. CLI
+
+`npm run c2w -- <plan|bundle|script|verify|render|compose|qa|publish|bible|report> [--scope pilot|ids|unit|all] [--ids] [--unit] [--call-models] [--write] [--env dev|prod] [--confirm-prod] [--budget]`
+
+- 플래그가 없으면 dry-run: 묶음·개요 프롬프트를 `web/reports/c2w-dryrun-*.jsonl` 에 쓴다(DB 쓰기 0, 모델 호출 0).
+- `--call-models` 만: 모델은 부르되 DB 에는 쓰지 않는다(읽기는 DB, 쓰기는 메모리). `--write` 는 `--call-models` 와 함께.
+- `--env prod` 는 `--write --confirm-prod` 가 모두 있어야 하고, 없으면 DB 에 연결하지 않고 exit 2(T17).
+
+## 6. 아직 하지 않은 것
+
+- `bible`(캐릭터 바이블·참조 시트 생성): 명령은 exit 3 으로 안내만 한다. 파일럿 전에 사람이 승인한 시트가 있어야 한다.
+- 합성 래스터화(sharp 로 말풍선·KaTeX SVG 를 PNG/WebP 에 굽기, 세그먼트 WebP·썸네일): 지금 `compose` 는 레이아웃·텍스트 레이어·manifest·자동 QA 까지 만든다.
+  앱은 D9 대안(원본 그림 + 텍스트 레이어 HTML 오버레이)으로 바로 쓸 수 있다. sharp 의존성 추가는 별도 작업.
+- 이미지 안 글자 검출(OCR/비전 모델) 어댑터: 러너는 `detectText` 를 주입받는다(T12 는 가짜 검출기로 검증). 실제 검출기는 미구현.
+- OpenAI 이미지 어댑터: `C2W_IMAGE_PROVIDER=openai` 이면 `not_configured` 로 멈춘다.
+- `/api/webtoons/[conceptId]` 의 서명 URL(비공개 버킷): manifest 키만 돌려준다.
+- 단가: `c2w.config.pricing` 이 없으면 코드 기본값(Gemini·Claude 는 e2c 단가, 이미지 출력 $30/1M). 파일럿 전에 공식 요금표로 확인해 넣는다.

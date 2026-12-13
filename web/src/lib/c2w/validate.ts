@@ -1,0 +1,139 @@
+import { checkLatex, inlineFormulas, toLatex } from "./latex.ts";
+import { BEATS, BUBBLE_KINDS, ISSUE_TYPES, SHOTS, type Issue, type Outline, type Panel, type Storyboard, type Verification } from "./types.ts";
+
+// §5·§6·§7 코드 검증. 스키마 검사는 오류 문자열(재요청 사유)을, 코드 검사는 Issue[] 를 돌려준다.
+export const PANEL_RANGE = { min: 12, max: 24 }; // D1: 1화 12~24컷
+export const MAX_EPISODES = 3;
+export const MAX_BUBBLES = 3;
+// §9.2 이미지 모델이 지원하는 비율
+export const ASPECTS = ["1:1", "4:3", "3:4", "2:3", "3:2", "16:9", "9:16", "1:4", "4:1"];
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === "string";
+const strArr = (v: unknown) => Array.isArray(v) && v.every(isStr);
+
+// 6 beat 가 모두 있고 순서를 지키는지(같은 beat 가 이어서 여러 번 나오는 것은 허용)
+export function beatOrderError(kinds: string[]): string | null {
+  let last = -1;
+  for (const k of kinds) {
+    const i = BEATS.indexOf(k as (typeof BEATS)[number]);
+    if (i < 0) return `schema:beat_kind:${k}`;
+    if (i < last) return `beat_order:${k}`;
+    last = i;
+  }
+  const missing = BEATS.filter((b) => !kinds.includes(b));
+  return missing.length ? `beat_missing:${missing.join(",")}` : null;
+}
+
+export function validateOutline(j: unknown): string | null {
+  if (!isObj(j)) return "schema:outline";
+  if (!strArr(j.learningGoals)) return "schema:learningGoals";
+  if (!Array.isArray(j.beats) || !j.beats.every((b) => isObj(b) && isStr(b.kind) && (b.sources === undefined || strArr(b.sources)))) return "schema:beats";
+  if (j.prereqRecap !== undefined && !strArr(j.prereqRecap)) return "schema:prereqRecap";
+  if (j.episodeCount !== undefined && !(Number.isInteger(j.episodeCount) && (j.episodeCount as number) >= 1 && (j.episodeCount as number) <= MAX_EPISODES)) return "schema:episodeCount";
+  return beatOrderError((j.beats as { kind: string }[]).map((b) => b.kind));
+}
+
+export const normalizeOutline = (j: unknown): Outline => {
+  const o = j as Outline;
+  return { learningGoals: o.learningGoals, beats: o.beats.map((b) => ({ ...b, sources: b.sources ?? [] })), prereqRecap: o.prereqRecap ?? [], episodeCount: o.episodeCount ?? 1 };
+};
+
+function panelSchemaError(p: unknown): string | null {
+  if (!isObj(p)) return "schema:panel";
+  for (const k of ["id", "beat", "shot", "scene", "background", "imagePrompt", "altText", "aspect"]) if (!isStr(p[k])) return `schema:panel.${k}`;
+  if (!SHOTS.includes(p.shot as (typeof SHOTS)[number])) return "schema:panel.shot";
+  if (!Array.isArray(p.characters) || !p.characters.every((c) => isObj(c) && isStr(c.id))) return "schema:panel.characters";
+  if (!Array.isArray(p.bubbles) || !p.bubbles.every((b) => isObj(b) && isStr(b.speaker) && isStr(b.text) && BUBBLE_KINDS.includes(b.kind as (typeof BUBBLE_KINDS)[number]))) return "schema:panel.bubbles";
+  if (!Array.isArray(p.formulas) || !p.formulas.every((f) => isObj(f) && isStr(f.latex))) return "schema:panel.formulas";
+  if (!Array.isArray(p.reservedAreas)) return "schema:panel.reservedAreas";
+  if (p.narration !== null && p.narration !== undefined && !isStr(p.narration)) return "schema:panel.narration";
+  return null;
+}
+
+export function validateStoryboard(j: unknown): string | null {
+  if (!isObj(j) || !isStr(j.title) || !Array.isArray(j.episodes) || !j.episodes.length) return "schema:storyboard";
+  if (j.episodes.length > MAX_EPISODES) return "schema:episodes_max";
+  const ids = new Set<string>();
+  for (const e of j.episodes) {
+    if (!isObj(e) || !Array.isArray(e.panels)) return "schema:episode";
+    for (const p of e.panels) {
+      const err = panelSchemaError(p);
+      if (err) return err;
+      const id = (p as Panel).id;
+      if (ids.has(id)) return `schema:panel_id_dup:${id}`;
+      ids.add(id);
+    }
+  }
+  return null;
+}
+
+// 수식 backtick·AsciiMath 를 LaTeX 로 맞추고 기본값을 채운다. 변환 실패는 원문 유지(code_check 에서 error)
+export function normalizeStoryboard(j: unknown, conceptId: number): { storyboard: Storyboard; unconverted: number } {
+  const sb = structuredClone(j) as Storyboard;
+  let unconverted = 0;
+  sb.conceptId = conceptId;
+  sb.episodes.forEach((e, ei) => {
+    e.no = Number(e.no) || ei + 1;
+    for (const p of e.panels) {
+      p.narration = p.narration ?? null;
+      p.characters = p.characters.map((c) => ({ ...c, expression: c.expression ?? "neutral" }));
+      p.formulas = p.formulas.map((f) => {
+        const t = toLatex(f.latex);
+        if (!t.converted && checkLatex(f.latex)) unconverted++;
+        return { ...f, latex: t.converted ? t.latex : f.latex, x: Number(f.x ?? 0.5), y: Number(f.y ?? 0.5) };
+      });
+    }
+  });
+  return { storyboard: sb, unconverted };
+}
+
+export const allPanels = (sb: Storyboard): Panel[] => sb.episodes.flatMap((e) => e.panels);
+
+// imagePrompt 에 글자·수식이 들어가면 안 된다(§6): $, LaTeX 명령, 숫자 나열·등식
+const PROMPT_MATH = /\$|\\[a-zA-Z]+|\d[\s.,]*[\d=+\-*/^]|[=^]|\b[a-z]\s*\(\s*[a-z]\s*\)/;
+
+// §7.5 코드 검사(모델과 별개)
+export function codeCheck(sb: Storyboard): Issue[] {
+  const issues: Issue[] = [];
+  const err = (panelId: string | null, detail: string, severity: Issue["severity"] = "error") => issues.push({ panelId, severity, type: "code_check", detail });
+  const panels = allPanels(sb);
+  if (panels.length < PANEL_RANGE.min || panels.length > PANEL_RANGE.max * sb.episodes.length) err(null, `패널 수 ${panels.length} (범위 ${PANEL_RANGE.min}~${PANEL_RANGE.max}/화)`);
+  const order = beatOrderError(panels.map((p) => p.beat));
+  if (order) err(null, `beat 순서·누락: ${order}`);
+  const quiz = panels.filter((p) => p.beat === "summary_quiz");
+  if (quiz.length && (!quiz.some((p) => p.quizRole === "question") || !quiz.some((p) => p.quizRole === "answer"))) err(null, "요약 퀴즈는 문제 패널과 답 패널을 나눠야 합니다", "warning");
+  for (const p of panels) {
+    if (p.bubbles.length > MAX_BUBBLES) err(p.id, `말풍선 ${p.bubbles.length}개(최대 ${MAX_BUBBLES})`);
+    if (PROMPT_MATH.test(p.imagePrompt)) err(p.id, "imagePrompt 에 수식·숫자 패턴이 있습니다");
+    if (!p.altText.trim()) err(p.id, "altText 가 없습니다");
+    if (!ASPECTS.includes(p.aspect)) err(p.id, `지원하지 않는 비율 ${p.aspect}`);
+    for (const a of p.reservedAreas) if (![a.x, a.y, a.w, a.h].every((v) => typeof v === "number" && v >= 0 && v <= 1) || a.x + a.w > 1.0001 || a.y + a.h > 1.0001) err(p.id, "reservedAreas 가 0~1 범위를 벗어납니다");
+    for (const f of p.formulas) {
+      const e = checkLatex(f.latex);
+      if (e) err(p.id, `LaTeX 오류: ${f.latex} — ${e}`);
+    }
+    for (const t of [...p.bubbles.map((b) => b.text), p.narration]) {
+      for (const f of inlineFormulas(t)) {
+        const e = checkLatex(f);
+        if (e) err(p.id, `대사 수식 LaTeX 오류: ${f} — ${e}`);
+      }
+    }
+  }
+  return issues;
+}
+
+export function validateVerification(j: unknown): string | null {
+  if (!isObj(j) || !["pass", "fix", "reject"].includes(j.verdict as string)) return "schema:verdict";
+  if (!Array.isArray(j.issues)) return "schema:issues";
+  for (const i of j.issues) {
+    if (!isObj(i) || !["error", "warning"].includes(i.severity as string) || !ISSUE_TYPES.includes(i.type as (typeof ISSUE_TYPES)[number]) || !isStr(i.detail)) return "schema:issue";
+  }
+  return null;
+}
+
+export const hasErrors = (issues: Issue[]) => issues.some((i) => i.severity === "error");
+export const mergeVerification = (model: Verification, code: Issue[]): Verification => {
+  const issues = [...model.issues, ...code];
+  return { verdict: model.verdict === "reject" ? "reject" : hasErrors(issues) ? "fix" : model.verdict, issues };
+};

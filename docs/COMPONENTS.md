@@ -25,6 +25,7 @@
 - **Exam2ConceptsPage**: `web/src/app/exam2concepts/page.tsx`
 - **Problem2ConceptsPage**: `web/src/app/problem2concepts/page.tsx`
 - **Index2ConceptsPage**: `web/src/app/index2concepts/page.tsx`
+- **Concept2WebtoonPage**: `web/src/app/concept2webtoon/page.tsx`
 - **LoginPage**: `web/src/app/login/page.tsx`
 - **MdViewerPage**: `web/src/app/md-viewer/page.tsx`
 - **NetworkPage**: `web/src/app/network/page.tsx`
@@ -63,6 +64,8 @@
 - **Problem2ConceptsClient**: `web/src/components/p2c/Problem2ConceptsClient.tsx`
 - **ConceptSearchDock**: `web/src/components/p2c/ConceptSearchDock.tsx`
 - **Index2ConceptsClient**: `web/src/components/i2c/Index2ConceptsClient.tsx`
+- **Concept2WebtoonClient**: `web/src/components/c2w/Concept2WebtoonClient.tsx`
+- **CartoonFabButton**: `web/src/components/c2w/CartoonFab.tsx` (별칭: 카툰 FAB, useC2wJob, C2wStatusLine)
 
 ## 시각화
 
@@ -94,6 +97,11 @@
 - **i2c-spec**: `docs/specs/index2concepts.md`
 - **i2cSchemaNames**: `web/src/lib/i2c/schema-names.ts`
 - **db-setup-i2c**: `web/scripts/db-setup-i2c.mjs`
+- **c2w-schema.sql**: `web/db/c2w-schema.sql`
+- **c2w-worklog.sql**: `web/db/c2w-worklog.sql`
+- **c2w-schema.md**: `docs/c2w-schema.md`
+- **c2wSchemaNames**: `web/src/lib/c2w/schema-names.ts`
+- **db-setup-c2w**: `web/scripts/db-setup-c2w.mjs`
 - **db-import-book-indices**: `web/scripts/db-import-book-indices.ts`
 - **curriculum-seed.json**: `web/db/curriculum-seed.json`
 - **level-high.json**: `web/db/level-high.json`
@@ -192,6 +200,31 @@
 - **i2cServerReport**: `web/src/lib/i2c/server/report.ts`
 - **i2cMain**: `web/src/lib/i2c/server/main.ts`
 - **i2c CLI**: `web/scripts/i2c.ts`
+- **c2wService**: `web/src/lib/server/c2wService.ts`
+- **c2wApiRoutes**: `web/src/app/api/c2w`
+- **webtoonsApiRoute**: `web/src/app/api/webtoons/[conceptId]/route.ts`
+- **c2wTypes**: `web/src/lib/c2w/types.ts`
+- **c2wBundle**: `web/src/lib/c2w/bundle.ts`
+- **c2wLatex**: `web/src/lib/c2w/latex.ts`
+- **c2wValidate**: `web/src/lib/c2w/validate.ts`
+- **c2wPrompt**: `web/src/lib/c2w/prompt.ts`
+- **c2wLayout**: `web/src/lib/c2w/layout.ts`
+- **c2wRunner**: `web/src/lib/c2w/runner.ts`
+- **c2wMask**: `web/src/lib/c2w/mask.ts`
+- **c2wCli**: `web/src/lib/c2w/cli.ts`
+- **c2wMemoryStore**: `web/src/lib/c2w/memoryStore.ts`
+- **c2wTestkit**: `web/src/lib/c2w/testkit.ts`
+- **c2wGeminiText**: `web/src/lib/c2w/adapters/gemini.ts`
+- **c2wClaudeText**: `web/src/lib/c2w/adapters/claude.ts`
+- **c2wGeminiImage**: `web/src/lib/c2w/adapters/image.ts`
+- **c2wMockAdapters**: `web/src/lib/c2w/adapters/mock.ts`
+- **c2wParse**: `web/src/lib/c2w/adapters/parse.ts`
+- **c2wKg**: `web/src/lib/c2w/server/kg.ts`
+- **c2wStore**: `web/src/lib/c2w/server/store.ts`
+- **c2wModels**: `web/src/lib/c2w/server/models.ts`
+- **c2wS3**: `web/src/lib/c2w/server/s3.ts`
+- **c2wMain**: `web/src/lib/c2w/server/main.ts`
+- **c2w CLI**: `web/scripts/c2w.ts`
 - **agentPrompt**: `web/src/lib/server/agentPrompt.ts`
 - **agentQuery**: `web/src/lib/server/agentQuery.ts`
 - **agentTemplates**: `web/src/lib/server/agentTemplates.ts`
@@ -271,6 +304,8 @@
 - **exam_problems2concepts**: `specs/exam_problems2concepts.md`
 - **problem2concepts — 기출문제 → 개념 연동 구현 스펙 (v1.0)**: `docs/specs/207.md`
 - **index2concepts — 색인 → 개념 바인딩 스펙 (v1.0)**: `docs/specs/index2concepts.md`
+- **concept2webtoon — 개념 웹툰 파이프라인 (v1.0)**: `docs/specs/concept2webtoon.md`
+- **c2w 저작권·라이선스 메모**: `docs/c2w-licensing.md`
 - **legacy2ontology: 선택한 개념들을 한 단원에 연결하는 ChapterDecisionDialog**: `docs/specs/chapter-decision-dialog.md`
 - **ChapterDecisionDialog Implementation Plan**: `docs/superpowers/plans/2026-12-05-chapter-decision-dialog.md`
 - **실행 가이드: NotebookLM 단원 콘텐츠 자동화**: `specs/execution-spec.md`

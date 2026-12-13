@@ -1,0 +1,141 @@
+import fs from "node:fs";
+import path from "node:path";
+import { closeAll, kgPool } from "../../p2c/server/db.ts";
+import { buildBundle } from "../bundle.ts";
+import { jobKind, type CliOpts } from "../cli.ts";
+import { createLogger } from "../mask.ts";
+import { readThroughStore } from "../memoryStore.ts";
+import { outlineRequest, PROMPT_VERSIONS } from "../prompt.ts";
+import { runCompose, runPublish, runRender, runScriptStage, type C2wStore, type Outcome, type RunCtx } from "../runner.ts";
+import { PANEL_RANGE } from "../validate.ts";
+import { C2W } from "../schema-names.ts";
+import { listConceptIds, loadRawConcept } from "./kg.ts";
+import { imageModel, mockModels, textModels } from "./models.ts";
+import { memoryStorage, s3Storage } from "./s3.ts";
+import { createJobRun, finishJobRun, loadConfig, pgStore } from "./store.ts";
+
+// npm run c2w -- <명령>. 기본 dry-run: 묶음·프롬프트만 reports/ 에 JSONL 로 남긴다(DB 쓰기 0, 모델 호출 0).
+const log = createLogger();
+const REPORTS = path.resolve(process.cwd(), "reports");
+const today = () => new Date().toISOString().slice(0, 10);
+// 파일럿(§20): 고등 개념에서 과목별로 고르게 10개. 확정 전까지는 앞에서부터.
+const PILOT_SIZE = 10;
+
+function writeReport(name: string, body: string): string {
+  fs.mkdirSync(REPORTS, { recursive: true });
+  const file = path.join(REPORTS, name);
+  fs.writeFileSync(file, body);
+  return file;
+}
+
+async function targets(o: CliOpts): Promise<number[]> {
+  const db = kgPool(o.env);
+  if (o.scope === "ids") return o.ids;
+  if (o.scope === "unit") return listConceptIds(db, { unit: o.unit });
+  const all = await listConceptIds(db, { highOnly: true }); // D14: 고등 개념
+  return o.scope === "pilot" ? all.slice(0, PILOT_SIZE) : all;
+}
+
+export async function main(o: CliOpts): Promise<number> {
+  try {
+    return await dispatch(o);
+  } catch (e) {
+    log.error(e instanceof Error ? e.stack ?? e.message : String(e));
+    return 1;
+  } finally {
+    await closeAll();
+  }
+}
+
+async function dispatch(o: CliOpts): Promise<number> {
+  if (o.command === "bible") {
+    console.error("bible: 캐릭터 바이블·참조 시트는 파일럿 전에 사람이 승인해야 합니다. 생성 명령은 아직 구현하지 않았습니다(docs/c2w-schema.md 후속 작업).");
+    return 3;
+  }
+  const db = kgPool(o.env);
+  if (o.command === "report") {
+    const j = (await db.query(`SELECT * FROM ${C2W.jobRun} WHERE id = $1`, [o.run])).rows[0];
+    if (!j) throw new Error(`job_run 이 없습니다: ${o.run}`);
+    const calls = await db.query(`SELECT stage, provider, count(*)::int n, sum(cost_usd)::float cost, count(*) FILTER (WHERE error IS NOT NULL)::int errors FROM ${C2W.modelCall} WHERE job_run_id = $1 GROUP BY 1, 2 ORDER BY 1, 2`, [o.run]);
+    const body = [`# c2w ${j.kind} ${j.id}`, `- env ${j.env}, dry_run ${j.dry_run}, call_models ${j.call_models}, 상태 ${j.status}`, `- 대상 ${j.total}, 처리 ${j.processed}, 실패 ${j.failed}, 비용 $${Number(j.cost_usd).toFixed(4)}`, "", "| 단계 | 공급자 | 호출 | 오류 | 비용 |", "|---|---|---|---|---|",
+      ...calls.rows.map((r) => `| ${r.stage} | ${r.provider} | ${r.n} | ${r.errors} | $${(r.cost ?? 0).toFixed(4)} |`)].join("\n");
+    console.log(`리포트: ${writeReport(`c2w-${j.kind}-${today()}.md`, body + "\n")}`);
+    return 0;
+  }
+
+  const ids = await targets(o);
+  const cfg = await loadConfig(db);
+
+  if (o.command === "plan") {
+    let n = 0, skipped = 0, noIndex = 0, noProblem = 0, chars = 0;
+    for (const id of ids) {
+      const raw = await loadRawConcept(db, id, { withProblem: true });
+      if (!raw) continue;
+      const { bundle, skip } = buildBundle(raw);
+      if (skip) skipped++;
+      else n++;
+      if (bundle.flags.includes("no_index_bundle")) noIndex++;
+      if (bundle.flags.includes("no_problem")) noProblem++;
+      chars += JSON.stringify(bundle).length;
+    }
+    const panels = Math.round((PANEL_RANGE.min + PANEL_RANGE.max) / 2);
+    const image = n * panels * 0.0504;
+    console.log(`대상 ${n}개 개념 (본문 없음 제외 ${skipped}) / 색인 묶음 없음 ${noIndex} / 대표 문제 없음 ${noProblem} / 묶음 평균 ${n ? Math.round(chars / (n + skipped)) : 0}자`);
+    console.log(`예상 패널 ${n * panels}컷(개념당 ${panels}) / 이미지 출력 비용 약 $${image.toFixed(2)}(2K 장당 $0.0504, 재생성·텍스트·QA 별도, §16)`);
+    return 0;
+  }
+
+  // 기본 dry-run: 묶음 + 개요 프롬프트만 JSONL 로(DB 쓰기 0, 모델 호출 0)
+  if (!o.callModels && ["bundle", "script", "verify"].includes(o.command) && !o.write) {
+    const lines: string[] = [];
+    for (const id of ids) {
+      const raw = await loadRawConcept(db, id);
+      if (!raw) continue;
+      const { bundle, skip } = buildBundle(raw);
+      const req = outlineRequest(bundle);
+      lines.push(JSON.stringify({ conceptId: id, skip, flags: bundle.flags, inputHash: bundle.inputHash, promptVersion: PROMPT_VERSIONS.outline, system: req.system, user: req.user }));
+    }
+    console.log(`dry-run ${lines.length}건: ${writeReport(`c2w-dryrun-${o.command}-${today()}.jsonl`, lines.join("\n") + "\n")}`);
+    return 0;
+  }
+
+  const base = pgStore(db);
+  const store: C2wStore = o.write ? base : readThroughStore(base);
+  const jobRunId = o.write
+    ? await createJobRun(db, { kind: jobKind(o), env: o.env, dryRun: false, callModels: o.callModels, scope: { scope: o.scope, ids: o.ids, unit: o.unit }, versions: { prompts: PROMPT_VERSIONS, mock: mockModels() }, total: ids.length, createdBy: "cli" })
+    : null;
+  const { writer, verifier } = textModels();
+  const ctx: RunCtx = {
+    jobRunId, env: o.env, store, writer, verifier, image: o.callModels ? imageModel() : null, storage: o.write ? s3Storage() : memoryStorage(), pricing: cfg.pricing,
+    budgetUsd: o.budgetUsd, spentUsd: 0,
+  };
+  let processed = 0, failed = 0, cost = 0;
+  let paused = false;
+  for (const id of ids) {
+    let r: Outcome;
+    if (o.command === "bundle" || o.command === "script" || o.command === "verify") {
+      const raw = await loadRawConcept(db, id);
+      if (!raw) {
+        log.info(`개념 없음: ${id}`);
+        continue;
+      }
+      r = await runScriptStage(ctx, raw, { bundleOnly: o.command === "bundle" });
+    } else if (o.command === "render") r = await runRender(ctx, id);
+    else if (o.command === "compose" || o.command === "qa") r = await runCompose(ctx, id);
+    else r = await runPublish(ctx, id, "cli");
+    processed++;
+    cost += r.costUsd;
+    ctx.spentUsd = cost;
+    if (r.status === "error" || r.refused) failed++;
+    console.log(`${id}\t${r.status}${r.refused ? `\t거부: ${r.refused}` : ""}${r.reasons.length ? `\t${r.reasons.join(",")}` : ""}\t호출 ${r.apiCalls}\t$${r.costUsd.toFixed(4)}`);
+    if (r.status === "paused") {
+      paused = true;
+      break;
+    }
+  }
+  if (jobRunId) await finishJobRun(db, jobRunId, { status: paused ? "paused" : "done", processed, failed, costUsd: cost, cursor: String(ids[processed - 1] ?? "") });
+  if (!o.write) console.log(`(--write 없음: DB 에 쓰지 않았습니다. 메모리 결과 ${(store as ReturnType<typeof readThroughStore>).mem?.calls.length ?? 0}건 호출 기록)`);
+  console.log(`처리 ${processed}, 실패·거부 ${failed}, 비용 $${cost.toFixed(4)}${jobRunId ? `, job ${jobRunId}` : ""}`);
+  return 0;
+}
+

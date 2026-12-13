@@ -1,0 +1,307 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, Pencil, X } from "lucide-react";
+import MathView from "@/components/MathView";
+import { api } from "@/lib/api";
+import { layoutStoryboard } from "@/lib/c2w/layout";
+import type { ConceptBundle, Issue, Outline, Panel, Storyboard, Verification } from "@/lib/c2w/types";
+import { C2W_STATUS_LABEL } from "./CartoonFab";
+
+// 개념 웹툰 검토(concept2webtoon.md §19). 왼쪽: 목록. 가운데: 개념 묶음. 오른쪽: 개요 → 스크립트 → 검증 → 세로 스크롤 미리보기 + 사람 게이트.
+// 스크립트 승인 전에는 이미지 생성을 하지 않는다(render 는 CLI 에서 script_approved 만).
+
+type Item = { conceptId: number; legacyId: number | null; title: string; unitName: string | null; status: string; reasons: string[]; version: number; costUsd: number; updatedAt: string; running: boolean };
+type Detail = {
+  view: { conceptId: number; title: string | null; status: string; reasons: string[]; running: boolean; mode: string | null; costUsd: number; error: string | null; version: number };
+  bundle: ConceptBundle | null;
+  script: { id: number; version: number; outline: Outline | null; storyboard: Storyboard; verification: Verification | null; manualEdit: boolean; writerModel: string | null; verifierModel: string | null; approvedBy: string | null } | null;
+  versions: { id: number; version: number; manualEdit: boolean; approvedBy: string | null }[];
+  reviews: { id: number; gate: string; decision: string; reason: string | null; actor: string; created_at: string }[];
+};
+
+const STATUSES = Object.keys(C2W_STATUS_LABEL).filter((s) => s !== "none");
+const REASONS = ["no_index_bundle", "no_problem", "truncated", "formula_unconverted", "verify_error", "human_review", "model_failed", "text_in_image", "image_failed", "bubble_overflow", "bubble_overlap", "budget"];
+const plain = (s: string | null | undefined) => (s ?? "").replace(/<[^>]*>/g, "").trim();
+const errOf = async (res: Response) => ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `HTTP ${res.status}`;
+
+export default function Concept2WebtoonClient({ initialConcept }: { initialConcept: number | null }) {
+  const [items, setItems] = useState<Item[]>([]);
+  const [filters, setFilters] = useState({ status: "", reason: "" });
+  const [selected, setSelected] = useState<number | null>(initialConcept);
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const loadList = useCallback(async () => {
+    const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
+    const res = await api(`/api/c2w/jobs?${q}`);
+    if (!res.ok) return setMsg(await errOf(res));
+    setItems(((await res.json()) as { items: Item[] }).items);
+  }, [filters]);
+
+  const loadDetail = useCallback(async (id: number) => {
+    const res = await api(`/api/c2w/jobs/${id}/detail`);
+    if (!res.ok) {
+      setDetail(null);
+      return setMsg(await errOf(res));
+    }
+    setMsg(null);
+    setDetail((await res.json()) as Detail);
+  }, []);
+
+  useEffect(() => {
+    void loadList(); // eslint-disable-line react-hooks/set-state-in-effect -- 목록은 필터가 바뀔 때마다 서버에서 읽는다
+  }, [loadList]);
+  useEffect(() => {
+    if (selected) void loadDetail(selected); // eslint-disable-line react-hooks/set-state-in-effect -- 선택이 바뀌면 상세를 읽는다
+  }, [selected, loadDetail]);
+  // 실행 중이면 폴링
+  useEffect(() => {
+    if (!selected || !detail?.view.running) return;
+    const t = setTimeout(() => void loadDetail(selected), 1500);
+    return () => clearTimeout(t);
+  }, [selected, detail, loadDetail]);
+
+  const act = async (body: Record<string, unknown>) => {
+    if (!selected) return;
+    const res = await api("/api/c2w/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conceptId: selected, ...body }) });
+    if (!res.ok) return setMsg(await errOf(res));
+    const d = (await res.json()) as { status: string; issues: Issue[] };
+    setMsg(`저장했습니다: ${C2W_STATUS_LABEL[d.status] ?? d.status}${d.issues.length ? ` (코드 검사 ${d.issues.length}건)` : ""}`);
+    await Promise.all([loadDetail(selected), loadList()]);
+  };
+
+  return (
+    <div className="flex h-[calc(100vh-56px)] text-gray-200">
+      <aside className="w-72 shrink-0 border-r border-white/10 flex flex-col">
+        <div className="p-2 flex gap-1 border-b border-white/10">
+          <select aria-label="상태" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} className="flex-1 bg-gray-800 text-xs rounded px-1 py-1">
+            <option value="">상태 전체</option>
+            {STATUSES.map((s) => (
+              <option key={s} value={s}>{C2W_STATUS_LABEL[s]}</option>
+            ))}
+          </select>
+          <select aria-label="사유" value={filters.reason} onChange={(e) => setFilters({ ...filters, reason: e.target.value })} className="flex-1 bg-gray-800 text-xs rounded px-1 py-1">
+            <option value="">사유 전체</option>
+            {REASONS.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+        </div>
+        <ul className="overflow-y-auto flex-1" data-testid="c2w-list">
+          {items.length === 0 && <li className="p-3 text-xs text-gray-500">아직 작업이 없습니다. Legacy→KG 목록의 카툰 버튼으로 시작하세요.</li>}
+          {items.map((it) => (
+            <li key={it.conceptId}>
+              <button onClick={() => setSelected(it.conceptId)} className={`w-full text-left px-3 py-2 border-b border-white/5 hover:bg-white/5 ${selected === it.conceptId ? "bg-orange-500/10" : ""}`}>
+                <div className="text-[10px] text-gray-500 font-mono">#{it.conceptId}{it.legacyId ? ` · legacy ${it.legacyId}` : ""} · v{it.version}</div>
+                <div className="text-xs font-semibold truncate">{plain(it.title)}</div>
+                <div className="text-[10px] text-gray-400 truncate">{it.unitName ?? "단원 없음"}</div>
+                <div className="flex gap-1 mt-0.5 flex-wrap items-center">
+                  <StatusChip status={it.status} />
+                  {it.running && <span className="text-[10px] text-sky-300">진행 중</span>}
+                  <span className="text-[10px] text-gray-500">${it.costUsd.toFixed(3)}</span>
+                </div>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </aside>
+      <main className="flex-1 overflow-y-auto">
+        {msg && <p className="px-4 py-2 text-xs text-amber-300 border-b border-white/10" data-testid="c2w-msg">{msg}</p>}
+        {!detail && <p className="p-6 text-sm text-gray-500">왼쪽에서 개념을 고르세요.</p>}
+        {detail && <DetailView d={detail} onAct={act} />}
+      </main>
+    </div>
+  );
+}
+
+function StatusChip({ status }: { status: string }) {
+  const tone = ["script_review", "qa_review", "verify_failed"].includes(status) ? "border-amber-400/50 text-amber-300" : status === "published" || status === "approved" || status === "script_approved" ? "border-emerald-500/40 text-emerald-300" : status === "error" || status === "rejected" ? "border-red-500/40 text-red-300" : "border-white/10 text-gray-300";
+  return <span className={`px-1.5 py-px rounded border text-[10px] font-semibold ${tone}`} data-testid="c2w-status-chip">{C2W_STATUS_LABEL[status] ?? status}</span>;
+}
+
+function DetailView({ d, onAct }: { d: Detail; onAct: (b: Record<string, unknown>) => Promise<void> }) {
+  const [reason, setReason] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const v = d.view;
+  const sb = d.script?.storyboard ?? null;
+  const panels = useMemo(() => sb?.episodes.flatMap((e) => e.panels) ?? [], [sb]);
+  const issuesBy = useMemo(() => {
+    const m = new Map<string, Issue[]>();
+    for (const i of d.script?.verification?.issues ?? []) m.set(i.panelId ?? "_", [...(m.get(i.panelId ?? "_") ?? []), i]);
+    return m;
+  }, [d.script]);
+  const scriptGate = v.status === "script_review" || v.status === "verify_failed";
+  const publishGate = v.status === "qa_review";
+
+  return (
+    <div className="grid grid-cols-[minmax(280px,1fr)_minmax(420px,2fr)] gap-0 min-h-full">
+      <section className="border-r border-white/10 p-4 space-y-3 text-xs" data-testid="c2w-bundle">
+        <h2 className="text-sm font-bold">{plain(v.title)} <span className="text-gray-500 font-mono text-[10px]">#{v.conceptId}</span></h2>
+        <div className="flex gap-1 flex-wrap items-center">
+          <StatusChip status={v.status} />
+          {v.running && <span className="text-[10px] text-sky-300 animate-pulse">진행 중…</span>}
+          {v.mode && <span className="text-[10px] text-gray-400">모드 {v.mode}</span>}
+          <span className="text-[10px] text-gray-400">비용 ${v.costUsd.toFixed(4)}</span>
+          {v.reasons.map((r) => (
+            <span key={r} className="text-[10px] px-1 rounded bg-white/5 text-gray-300">{r}</span>
+          ))}
+        </div>
+        {v.error && <p className="text-red-400">{v.error}</p>}
+        {!d.bundle && <p className="text-gray-500">개념 묶음이 아직 없습니다.</p>}
+        {d.bundle && (
+          <>
+            <Block title="본문">
+              <MathView text={d.bundle.statement} className="whitespace-pre-line text-gray-300" />
+              <p className="text-gray-500 mt-1">{d.bundle.unit.subject} &gt; {d.bundle.unit.unitName}</p>
+            </Block>
+            <Block title={`선수 개념 ${d.bundle.prerequisites.length}`}>
+              {d.bundle.prerequisites.map((p) => (
+                <p key={p.conceptId}>· {p.title}</p>
+              ))}
+            </Block>
+            <Block title={`색인 묶음 ${d.bundle.indexBundles.length}`}>
+              {d.bundle.indexBundles.length === 0 && <p className="text-gray-500">없음(no_index_bundle, D15)</p>}
+              {d.bundle.indexBundles.map((b) => (
+                <div key={b.indexId} className="mb-1">
+                  <p className="font-semibold">{b.term} {b.isPrimary ? "(주)" : "(관련)"}</p>
+                  {b.dictionary?.misconceptions.map((m) => <p key={m} className="text-gray-400">오해: {m}</p>)}
+                </div>
+              ))}
+            </Block>
+            <Block title="대표 문제">
+              {d.bundle.representativeProblem ? (
+                <MathView text={`#${d.bundle.representativeProblem.problemId} ${d.bundle.representativeProblem.problem}`} className="whitespace-pre-line text-gray-300" />
+              ) : (
+                <p className="text-gray-500">없음 → {d.bundle.exampleSource === "dictionary" ? "딕셔너리 예시" : "개념 본문으로 새 예제"}</p>
+              )}
+            </Block>
+          </>
+        )}
+        <Block title="검토 이력">
+          {d.reviews.length === 0 && <p className="text-gray-500">없음</p>}
+          {d.reviews.map((r) => (
+            <p key={r.id} className="text-gray-400">{new Date(r.created_at).toLocaleString("ko-KR")} · {r.gate}/{r.decision} · {r.actor}{r.reason ? ` — ${r.reason}` : ""}</p>
+          ))}
+        </Block>
+      </section>
+
+      <section className="p-4 space-y-4 text-xs">
+        {(scriptGate || publishGate) && (
+          <div className="rounded border border-amber-400/40 bg-amber-400/5 p-3 space-y-2" data-testid="c2w-gate">
+            <p className="font-semibold text-amber-200">{scriptGate ? "★ 스크립트 승인 게이트 — 승인 전에는 이미지를 만들지 않습니다" : "★ 게시 승인 게이트"}</p>
+            <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="사유(반려 시 필수)" className="w-full bg-gray-800 rounded px-2 py-1" />
+            <div className="flex gap-2">
+              <GateBtn tone="ok" onClick={() => onAct({ gate: scriptGate ? "script" : "publish", decision: "approve", reason: reason || undefined })} testId="c2w-approve"><Check size={14} strokeWidth={3} /> 승인</GateBtn>
+              <GateBtn tone="no" onClick={() => onAct({ gate: scriptGate ? "script" : "publish", decision: "reject", reason })} testId="c2w-reject"><X size={14} strokeWidth={3} /> 반려</GateBtn>
+              {scriptGate && sb && (
+                <GateBtn tone="edit" onClick={() => { setDraft(JSON.stringify(sb, null, 2)); setEditing(!editing); }} testId="c2w-edit"><Pencil size={14} strokeWidth={3} /> 스크립트 수정</GateBtn>
+              )}
+            </div>
+            {editing && (
+              <div className="space-y-1">
+                <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={16} className="w-full font-mono text-[11px] bg-gray-900 rounded p-2" />
+                <GateBtn
+                  tone="edit"
+                  onClick={async () => {
+                    let storyboard: unknown;
+                    try {
+                      storyboard = JSON.parse(draft);
+                    } catch {
+                      return alert("JSON 형식이 아닙니다.");
+                    }
+                    await onAct({ gate: "script", decision: "edit", storyboard, reason: reason || undefined });
+                    setEditing(false);
+                  }}
+                >
+                  새 버전으로 저장(manual_edit)
+                </GateBtn>
+              </div>
+            )}
+          </div>
+        )}
+        {v.status === "script_approved" && <p className="text-emerald-300">스크립트가 승인되었습니다. 패널 이미지는 CLI 에서 생성합니다: npm run c2w -- render --ids {v.conceptId} --call-models --write</p>}
+
+        {d.script?.outline && (
+          <Block title="교육 개요">
+            {d.script.outline.learningGoals.map((g) => <p key={g}>목표: {g}</p>)}
+            <ol className="list-decimal ml-4 mt-1">
+              {d.script.outline.beats.map((b, i) => (
+                <li key={i}><span className="text-orange-300">{b.kind}</span> {b.summary ?? b.problem ?? (b.wrong ? `${b.wrong} → ${b.right}` : "")} <span className="text-gray-500">[{b.sources.join(", ")}]</span></li>
+              ))}
+            </ol>
+          </Block>
+        )}
+
+        {d.script && (
+          <Block title={`스크립트 v${d.script.version}${d.script.manualEdit ? " (사람 수정)" : ""} · 작성 ${d.script.writerModel ?? "?"} / 검증 ${d.script.verifierModel ?? "?"} · 판정 ${d.script.verification?.verdict ?? "-"}`}>
+            {(issuesBy.get("_") ?? []).map((i, k) => <IssueLine key={k} i={i} />)}
+            <div className="grid gap-2 mt-2" data-testid="c2w-panels">
+              {panels.map((p) => <PanelCard key={p.id} p={p} issues={issuesBy.get(p.id) ?? []} />)}
+            </div>
+          </Block>
+        )}
+        {sb && <Preview sb={sb} />}
+      </section>
+    </div>
+  );
+}
+
+function Block({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <h3 className="text-[11px] font-bold text-gray-400 mb-1">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+function GateBtn({ tone, onClick, children, testId }: { tone: "ok" | "no" | "edit"; onClick: () => void; children: React.ReactNode; testId?: string }) {
+  const cls = { ok: "bg-emerald-600 hover:bg-emerald-500", no: "bg-red-600 hover:bg-red-500", edit: "bg-orange-500 hover:bg-orange-400" }[tone];
+  return <button type="button" data-testid={testId} onClick={onClick} className={`flex items-center gap-1 rounded-full px-3 py-1 font-semibold text-white ${cls}`}>{children}</button>;
+}
+
+const IssueLine = ({ i }: { i: Issue }) => <p className={i.severity === "error" ? "text-red-400" : "text-amber-300"}>{i.severity} · {i.type} · {i.detail}{i.suggestion ? ` → ${i.suggestion}` : ""}</p>;
+
+function PanelCard({ p, issues }: { p: Panel; issues: Issue[] }) {
+  return (
+    <div className={`rounded border p-2 ${issues.some((i) => i.severity === "error") ? "border-red-500/50" : "border-white/10"}`}>
+      <div className="flex gap-2 text-[10px] text-gray-400">
+        <span className="font-mono text-gray-200">{p.id}</span><span className="text-orange-300">{p.beat}</span><span>{p.shot}</span><span>{p.aspect}</span>{p.quizRole && <span>퀴즈 {p.quizRole}</span>}
+      </div>
+      <p className="text-gray-300 mt-0.5">{p.scene}</p>
+      <p className="text-gray-500">그림 지시: {p.imagePrompt}</p>
+      {p.bubbles.map((b, k) => (
+        <div key={k} className="flex gap-1"><span className="text-sky-300 shrink-0">{b.speaker}({b.kind})</span><MathView text={b.text} inline as="span" /></div>
+      ))}
+      {p.narration && <MathView text={`내레이션: ${p.narration}`} className="text-gray-300" />}
+      {p.formulas.map((f, k) => <MathView key={k} text={`$${f.latex}$`} className="text-gray-100" />)}
+      <p className="text-gray-500 text-[10px]">alt: {p.altText}</p>
+      {issues.map((i, k) => <IssueLine key={k} i={i} />)}
+    </div>
+  );
+}
+
+// 세로 스크롤 미리보기: 패널 이미지는 승인·렌더 뒤에 생긴다. 지금은 레이아웃(폭 800 기준 축소)과 말풍선 자리만 보여 준다.
+function Preview({ sb }: { sb: Storyboard }) {
+  const layout = useMemo(() => layoutStoryboard(sb), [sb]);
+  const scale = 360 / layout.width;
+  return (
+    <Block title={`세로 스크롤 미리보기 · 세그먼트 ${layout.segments.length} · QA 경고 ${layout.qa.length}`}>
+      {layout.qa.map((q, k) => <p key={k} className="text-amber-300">{q.panelId ?? ""} {q.code}: {q.detail}</p>)}
+      <div className="relative bg-white/5 rounded overflow-hidden" style={{ width: 360, height: Math.max(...Object.values(layout.episodeHeights)) * scale }} data-testid="c2w-preview">
+        {layout.panels.map((p) => (
+          <div key={p.panelId} className="absolute left-0 border border-white/20 bg-gray-700/40" style={{ top: p.top * scale, width: p.width * scale, height: p.height * scale }} title={p.altText}>
+            <span className="absolute bottom-0.5 right-1 text-[9px] text-gray-400 font-mono">{p.panelId}</span>
+            {p.bubbles.map((b, k) => (
+              <div key={k} className={`absolute bg-white text-black text-[8px] leading-tight p-0.5 overflow-hidden ${b.kind === "narration" ? "" : "rounded-lg"}`} style={{ left: b.rect.x * scale, top: b.rect.y * scale, width: b.rect.w * scale, height: b.rect.h * scale }}>
+                {b.text}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </Block>
+  );
+}
