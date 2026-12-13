@@ -21,6 +21,12 @@ export const runMode = (env: Record<string, string | undefined> = process.env): 
 // HMR 로 모듈이 다시 읽혀도 실행 중 작업을 잃지 않게 globalThis 에 둔다
 const g = globalThis as unknown as { __c2wRunners?: Map<number, string> };
 const runners = (g.__c2wRunners ??= new Map<number, string>());
+// 렌더·합성(c2wImageService)도 같은 실행 표시를 쓴다(한 개념에 동시 실행 하나)
+export const isRunning = (conceptId: number) => runners.has(conceptId);
+export function markRunning(conceptId: number, jobRunId: string | null) {
+  if (jobRunId) runners.set(conceptId, jobRunId);
+  else runners.delete(conceptId);
+}
 
 export type JobView = {
   conceptId: number;

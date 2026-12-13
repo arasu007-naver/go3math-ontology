@@ -315,6 +315,7 @@ const soften = (prompt: string) => `${prompt}\n(부드럽고 안전한 학습 �
 export type RenderOutcome = Outcome & {
   rendered: string[]; reused: string[]; failedPanels: { panelId: string; error: string }[]; textFlagged: string[]; imageCalls: number;
   detectCalls: number; detectFailed: { panelId: string; error: string }[]; // 검출기 오류: 그림은 두고 사람 확인
+  budgetStopped?: string[]; // 예산에 닿아 그리지 않은 패널(다음 실행에서 이어 그림)
 };
 
 export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderOutcome> {
@@ -328,11 +329,16 @@ export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderO
   const script = (await ctx.store.getScript(job.currentScriptId))!;
   const bible: NonNullable<RunCtx["bible"]> = ctx.bible ?? { version: 0, hash: "none", style: "" };
   const r: RenderOutcome = { ...base, status: job.status, reasons: [], scriptId: script.id };
+  const overBudget = () => ctx.budgetUsd != null && (ctx.spentUsd ?? 0) + r.costUsd >= ctx.budgetUsd;
   for (const p of script.storyboard.episodes.flatMap((e) => e.panels)) {
     const ph = panelHash(p, bible.hash, ctx.image.model);
     const have = await ctx.store.findPanelAsset(ph);
     if (have && !have.stale && have.scriptId === script.id) {
       r.reused.push(p.id); // T13: 성공 패널 보존
+      continue;
+    }
+    if (overBudget()) {
+      (r.budgetStopped ??= []).push(p.id); // 예산: 남은 패널은 그리지 않는다(성공분은 보존, 다시 실행하면 이어서)
       continue;
     }
     let prompt = p.imagePrompt;
@@ -397,10 +403,11 @@ export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderO
     ...(r.failedPanels.length ? (["image_failed"] as const) : []),
     ...(r.textFlagged.length ? (["text_in_image", "human_review"] as const) : []),
     ...(r.detectFailed.length ? (["human_review"] as const) : []),
+    ...(r.budgetStopped?.length ? (["budget"] as const) : []),
   ];
   job.reviewReasons = [...new Set(reasons)];
   job.lastJobRunId = ctx.jobRunId;
-  if (!r.failedPanels.length) job.status = "rendered";
+  if (!r.failedPanels.length && !r.budgetStopped?.length) job.status = "rendered";
   await ctx.store.saveJob(job);
   return { ...r, status: job.status, reasons: job.reviewReasons };
 }

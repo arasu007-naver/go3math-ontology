@@ -410,3 +410,19 @@ test("예산을 넘기면 paused", async () => {
   assert.equal(r.status, "paused");
   assert.ok(r.reasons.includes("budget"));
 });
+
+test("렌더 예산: 예산에 닿으면 남은 패널은 그리지 않고 budget 사유, 다시 실행하면 이어서 그린다", async () => {
+  const img = fakeImage(); // 장당 입력 10 · 출력 1000 토큰 → gemini 단가로 $0.01002
+  const store = memoryStore();
+  const ctx = ctxOf(store, fakeText("gemini"), fakeText("claude"), { image: img, budgetUsd: 0.05, spentUsd: 0 });
+  await toApproved(ctx);
+  const r1 = await runRender(ctx, 101);
+  assert.equal(r1.rendered.length, 5);
+  assert.equal(r1.budgetStopped!.length, 9);
+  assert.ok(r1.reasons.includes("budget"));
+  assert.equal(r1.status, "script_approved");
+  const r2 = await runRender({ ...ctx, budgetUsd: null }, 101);
+  assert.equal(r2.reused.length, 5);
+  assert.equal(r2.rendered.length, 9);
+  assert.equal(r2.status, "rendered");
+});

@@ -51,6 +51,18 @@ pending → bundled → outlined → scripted → (검증·수정 1회) → scri
 - 실행 모드(`c2wService.runMode`): `C2W_MOCK_MODELS=1` → 모킹(유료 호출 0) / `C2W_WEB_CALL_MODELS=1` → 실제 모델 / 그 외 dry-run(묶음만, 모델 호출 0).
   **기본은 dry-run** 이다. 버튼은 `GET /api/c2w/jobs/[conceptId]` 를 폴링해 상태를 보여 주고 검토 화면으로 잇는다.
 
+### 4.1 검토 화면의 렌더·합성 버튼(dev 전용)
+
+- `script_approved` 면 "패널 렌더", `rendered` 면 "합성" 버튼(`c2wImageService`, `GET/POST /api/c2w/jobs/[conceptId]/run { step }`). 게이트는 러너가 다시 확인한다.
+- 렌더 실행 모드: `C2W_MOCK_MODELS=1` → 모킹(유료 호출 0, 그림은 서버 메모리, dev S3 에 올리지 않음) / `C2W_WEB_RENDER=1` → 실제 이미지 호출 / 그 외 꺼짐(버튼이 이유를 보여 줌).
+  **기본은 꺼짐.**
+- 실제 호출이면:
+  - 승인된 캐릭터 바이블이 있어야 한다.
+  - 화면이 남은 패널 수 × 장당 추정(`C2W_WEB_IMAGE_EST_USD`, 기본 Gemini 2K $0.0504)을 보여 주고, 사람이 확인해야 시작한다. 서버도 `confirmedUsd ≥ 예상` 을 확인한다.
+  - 1회 예산 `C2W_WEB_RENDER_BUDGET_USD`(기본 $2)에 닿으면 남은 패널은 그리지 않고 `budget` 사유를 단다. 다시 누르면 이어서 그린다(예산 중단은 CLI 의 `--budget` 에도 적용).
+- 글자 검출기·이미지 공급자 설정은 CLI 와 같다. 합성은 모델을 부르지 않는다.
+- 미리보기는 합성 패널이 있으면 그 그림(`/api/c2w/assets/[id]`)을, 없으면 레이아웃 상자를 보여 준다.
+
 ## 5. CLI
 
 `npm run c2w -- <plan|bundle|script|verify|render|compose|qa|publish|bible|report> [--scope pilot|ids|unit|all] [--ids] [--unit] [--call-models] [--write] [--env dev|prod] [--confirm-prod] [--budget]`

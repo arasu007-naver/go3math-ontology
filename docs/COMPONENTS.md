@@ -204,6 +204,7 @@
 - **i2c CLI**: `web/scripts/i2c.ts`
 - **c2wService**: `web/src/lib/server/c2wService.ts`
 - **c2wBibleService**: `web/src/lib/server/c2wBibleService.ts`
+- **c2wImageService**: `web/src/lib/server/c2wImageService.ts` (별칭: 웹 렌더·합성 버튼, planStep, startStep)
 - **c2wApiRoutes**: `web/src/app/api/c2w`
 - **webtoonsApiRoute**: `web/src/app/api/webtoons/[conceptId]/route.ts`
 - **c2wTypes**: `web/src/lib/c2w/types.ts`

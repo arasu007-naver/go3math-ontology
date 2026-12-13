@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Pencil, X } from "lucide-react";
+import { Check, Images, Layers, Pencil, X } from "lucide-react";
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import { layoutStoryboard } from "@/lib/c2w/layout";
@@ -18,7 +18,9 @@ type Detail = {
   script: { id: number; version: number; outline: Outline | null; storyboard: Storyboard; verification: Verification | null; manualEdit: boolean; writerModel: string | null; verifierModel: string | null; approvedBy: string | null } | null;
   versions: { id: number; version: number; manualEdit: boolean; approvedBy: string | null }[];
   reviews: { id: number; gate: string; decision: string; reason: string | null; actor: string; created_at: string }[];
+  assets: { id: number; script_id: number | null; kind: string; panel_id: string | null; stale: boolean }[];
 };
+type StepPlan = { step: "render" | "compose"; allowed: boolean; reason: string | null; mode: string; panels: number; toRender: number; estimateUsd: number; budgetUsd: number; imageProvider: string | null; bibleVersion: number | null };
 
 const STATUSES = Object.keys(C2W_STATUS_LABEL).filter((s) => s !== "none");
 const REASONS = ["no_index_bundle", "no_problem", "truncated", "formula_unconverted", "verify_error", "human_review", "model_failed", "text_in_image", "image_failed", "bubble_overflow", "bubble_overlap", "budget"];
@@ -110,7 +112,7 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
       <main className="flex-1 overflow-y-auto">
         {msg && <p className="px-4 py-2 text-xs text-amber-300 border-b border-white/10" data-testid="c2w-msg">{msg}</p>}
         {!detail && <p className="p-6 text-sm text-gray-500">왼쪽에서 개념을 고르세요.</p>}
-        {detail && <DetailView d={detail} onAct={act} />}
+        {detail && <DetailView d={detail} onAct={act} onRefresh={async () => { if (selected) await Promise.all([loadDetail(selected), loadList()]); }} />}
       </main>
     </div>
   );
@@ -121,7 +123,7 @@ function StatusChip({ status }: { status: string }) {
   return <span className={`px-1.5 py-px rounded border text-[10px] font-semibold ${tone}`} data-testid="c2w-status-chip">{C2W_STATUS_LABEL[status] ?? status}</span>;
 }
 
-function DetailView({ d, onAct }: { d: Detail; onAct: (b: Record<string, unknown>) => Promise<void> }) {
+function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<string, unknown>) => Promise<void>; onRefresh: () => Promise<void> }) {
   const [reason, setReason] = useState("");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -222,7 +224,7 @@ function DetailView({ d, onAct }: { d: Detail; onAct: (b: Record<string, unknown
             )}
           </div>
         )}
-        {v.status === "script_approved" && <p className="text-emerald-300">스크립트가 승인되었습니다. 패널 이미지는 CLI 에서 생성합니다: npm run c2w -- render --ids {v.conceptId} --call-models --write</p>}
+        {(v.status === "script_approved" || v.status === "rendered") && <RunStep conceptId={v.conceptId} step={v.status === "rendered" ? "compose" : "render"} running={v.running} onStarted={onRefresh} />}
 
         {d.script?.outline && (
           <Block title="교육 개요">
@@ -243,8 +245,66 @@ function DetailView({ d, onAct }: { d: Detail; onAct: (b: Record<string, unknown
             </div>
           </Block>
         )}
-        {sb && <Preview sb={sb} />}
+        {sb && <Preview sb={sb} composed={composedOf(d)} />}
       </section>
+    </div>
+  );
+}
+
+// 렌더(script_approved)·합성(rendered) 버튼. 유료 렌더는 예상 비용을 보고 확인해야 시작한다(서버가 다시 확인).
+function RunStep({ conceptId, step, running, onStarted }: { conceptId: number; step: "render" | "compose"; running: boolean; onStarted: () => Promise<void> }) {
+  const [plan, setPlan] = useState<StepPlan | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void api(`/api/c2w/jobs/${conceptId}/run?step=${step}`).then(async (res) => {
+      if (!live) return;
+      if (res.ok) setPlan((await res.json()) as StepPlan);
+      else setNote(await errOf(res));
+    });
+    return () => {
+      live = false;
+    };
+  }, [conceptId, step, running]);
+  const start = async () => {
+    if (!plan) return;
+    const paid = step === "render" && plan.mode === "models";
+    const text = step === "compose"
+      ? `패널 ${plan.panels}장에 말풍선·수식을 굽고 세그먼트·썸네일을 만듭니다(모델 호출 없음). 시작할까요?`
+      : paid
+        ? `패널 ${plan.toRender}장을 ${plan.imageProvider} 로 그립니다.\n예상 비용 약 $${plan.estimateUsd.toFixed(2)}(장당 추정, 재생성·글자 검사 별도), 이번 실행 예산 $${plan.budgetUsd}.\n캐릭터 바이블 v${plan.bibleVersion}. 시작할까요?`
+        : `모킹으로 패널 ${plan.toRender}장을 그립니다(유료 호출 0). 시작할까요?`;
+    if (!window.confirm(text)) return;
+    setBusy(true);
+    const res = await api(`/api/c2w/jobs/${conceptId}/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step, confirmedUsd: paid ? plan.estimateUsd : undefined }) });
+    setBusy(false);
+    setNote(res.ok ? ((await res.json()) as { message: string }).message : await errOf(res));
+    await onStarted();
+  };
+  const Icon = step === "render" ? Images : Layers;
+  return (
+    <div className="rounded border border-sky-400/30 bg-sky-400/5 p-3 space-y-1" data-testid={`c2w-run-${step}`}>
+      <p className="font-semibold text-sky-200">{step === "render" ? "스크립트 승인됨 — 다음: 패널 이미지 렌더" : "렌더 완료 — 다음: 합성(말풍선·수식 굽기)"}</p>
+      {plan && (
+        <p className="text-gray-400">
+          {step === "render"
+            ? `패널 ${plan.panels}장 중 남은 ${plan.toRender}장 · 모드 ${plan.mode}${plan.mode === "models" ? ` · 예상 $${plan.estimateUsd.toFixed(2)} · 예산 $${plan.budgetUsd}` : ""}`
+            : `패널 ${plan.panels}장`}
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={start}
+        disabled={!plan?.allowed || busy || running}
+        title={plan?.reason ?? undefined}
+        className="flex items-center gap-1 rounded-full px-3 py-1 font-semibold text-white bg-sky-600 hover:bg-sky-500 disabled:opacity-40"
+        data-testid={`c2w-run-${step}-btn`}
+      >
+        <Icon size={14} strokeWidth={3} /> {step === "render" ? "패널 렌더" : "합성"}
+      </button>
+      {plan?.reason && <p className="text-amber-300">{plan.reason}</p>}
+      {note && <p className="text-gray-300">{note}</p>}
     </div>
   );
 }
@@ -285,7 +345,11 @@ function PanelCard({ p, issues }: { p: Panel; issues: Issue[] }) {
 }
 
 // 세로 스크롤 미리보기: 패널 이미지는 승인·렌더 뒤에 생긴다. 지금은 레이아웃(폭 800 기준 축소)과 말풍선 자리만 보여 준다.
-function Preview({ sb }: { sb: Storyboard }) {
+// 현재 스크립트의 합성 패널(오래되지 않은 것) → 패널 id 별 자산 id
+const composedOf = (d: Detail) =>
+  new Map(d.assets.filter((a) => a.kind === "panel_composed" && !a.stale && a.script_id === d.script?.id && a.panel_id).map((a) => [a.panel_id!, a.id] as const));
+
+function Preview({ sb, composed }: { sb: Storyboard; composed: Map<string, number> }) {
   const layout = useMemo(() => layoutStoryboard(sb), [sb]);
   const scale = 360 / layout.width;
   return (
@@ -294,8 +358,12 @@ function Preview({ sb }: { sb: Storyboard }) {
       <div className="relative bg-white/5 rounded overflow-hidden" style={{ width: 360, height: Math.max(...Object.values(layout.episodeHeights)) * scale }} data-testid="c2w-preview">
         {layout.panels.map((p) => (
           <div key={p.panelId} className="absolute left-0 border border-white/20 bg-gray-700/40" style={{ top: p.top * scale, width: p.width * scale, height: p.height * scale }} title={p.altText}>
-            <span className="absolute bottom-0.5 right-1 text-[9px] text-gray-400 font-mono">{p.panelId}</span>
-            {p.bubbles.map((b, k) => (
+            {composed.has(p.panelId) && (
+              // eslint-disable-next-line @next/next/no-img-element -- 비공개 버킷 이미지를 API 로 프록시
+              <img src={`/api/c2w/assets/${composed.get(p.panelId)}`} alt={p.altText} className="absolute inset-0 w-full h-full object-cover" data-testid="c2w-composed" />
+            )}
+            {!composed.has(p.panelId) && <span className="absolute bottom-0.5 right-1 text-[9px] text-gray-400 font-mono">{p.panelId}</span>}
+            {!composed.has(p.panelId) && p.bubbles.map((b, k) => (
               <div key={k} className={`absolute bg-white text-black text-[8px] leading-tight p-0.5 overflow-hidden ${b.kind === "narration" ? "" : "rounded-lg"}`} style={{ left: b.rect.x * scale, top: b.rect.y * scale, width: b.rect.w * scale, height: b.rect.h * scale }}>
                 {b.text}
               </div>
