@@ -1,0 +1,186 @@
+import sharp from "sharp";
+import { LAYOUT, textWidth, RASTER_VERSION, SEGMENT_MAX_BYTES, type PanelLayer, type PlacedBubble, type QaIssue } from "./layout.ts";
+import { mathToSvg } from "./mathSvg.ts";
+
+// §10~§11 합성 래스터화(sharp). 원본 패널 그림 위에 말풍선·내레이션·수식 SVG 를 얹고, 화 스트립·세그먼트·썸네일을 만든다.
+// 글자는 SVG <text>(librsvg + fontconfig)로, 수식은 MathJax 경로 SVG 로 그린다. 이미지 모델은 글자를 그리지 않는다.
+
+// 글꼴(§10): Noto Sans KR 우선. 서버에 없으면 fontconfig 가 다음 후보로 대신한다(배포 이미지에는 Noto CJK 설치 필요).
+export const FONT_FAMILY = process.env.C2W_FONT_FAMILY || "Noto Sans KR, Noto Sans CJK KR, Apple SD Gothic Neo, NanumGothic, sans-serif";
+export { RASTER_VERSION, SEGMENT_MAX_BYTES };
+const WEBP_MAX_DIM = 16383;
+const INK = "#111111";
+const STROKE = "#222222";
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const n = (v: number) => Number(v.toFixed(1));
+
+// 말풍선 모양(§10): speech 둥근 꼬리, thought 구름, shout 뾰족, narration 사각 박스
+export function bubbleShape(b: PlacedBubble, panelH: number): string {
+  const { x, y, w, h } = b.rect;
+  const attrs = `fill="#ffffff" stroke="${STROKE}" stroke-width="3" stroke-linejoin="round"`;
+  if (b.kind === "narration") return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff8dc" stroke="#333333" stroke-width="2"/>`;
+  if (b.kind === "shout") {
+    const pts: string[] = [];
+    const cx = x + w / 2, cy = y + h / 2, rx = w / 2, ry = h / 2;
+    const spikes = 18;
+    for (let i = 0; i < spikes * 2; i++) {
+      const a = (Math.PI * i) / spikes;
+      const k = i % 2 ? 0.8 : 1; // 꼭짓점이 말풍선 칸 안에 머물게
+      pts.push(`${n(cx + Math.cos(a) * rx * k)},${n(cy + Math.sin(a) * ry * k)}`);
+    }
+    return `<polygon points="${pts.join(" ")}" ${attrs}/>`;
+  }
+  const r = b.kind === "thought" ? h / 2 : Math.min(28, h / 2);
+  const down = y + h + 34 <= panelH; // 꼬리는 아래로, 공간이 없으면 위로
+  const cx = x + w * 0.3;
+  const base = down ? y + h : y;
+  const tip = down ? base + 30 : base - 30;
+  const tail =
+    b.kind === "thought"
+      ? `<circle cx="${n(cx - 6)}" cy="${n(down ? base + 14 : base - 14)}" r="8" ${attrs}/><circle cx="${n(cx - 18)}" cy="${n(down ? base + 30 : base - 30)}" r="5" ${attrs}/>`
+      : `<polygon points="${n(cx - 14)},${n(base)} ${n(cx + 14)},${n(base)} ${n(cx - 24)},${n(tip)}" ${attrs}/>`;
+  // 꼬리 → 몸통 → 이음매 덮개 순서로 그려 테두리가 몸통 안에 보이지 않게 한다
+  const seam = b.kind === "thought" ? "" : `<rect x="${n(cx - 12)}" y="${n(down ? base - 4 : base + 1)}" width="24" height="4" fill="#ffffff"/>`;
+  return `${tail}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${n(r)}" ry="${n(r)}" ${attrs}/>${seam}`;
+}
+
+const textEl = (x: number, y: number, font: number, text: string, anchor = "start") =>
+  `<text x="${n(x)}" y="${n(y)}" font-size="${font}" font-family="${esc(FONT_FAMILY)}" fill="${INK}" text-anchor="${anchor}" xml:space="preserve">${esc(text)}</text>`;
+
+// 글자 조각의 실제 폭: 같은 글꼴로 그려 잘라 본다(librsvg 는 글자 폭을 알려 주지 않는다). 앞뒤 공백은 추정 폭을 더한다.
+const widthCache = new Map<string, number>();
+export async function measureText(text: string, font: number): Promise<number> {
+  const key = `${font}\u0000${text}`;
+  const hit = widthCache.get(key);
+  if (hit !== undefined) return hit;
+  const core = text.trim();
+  const spaces = (text.length - text.trimStart().length + (text.length - text.trimEnd().length)) * font * 0.3;
+  let w = spaces;
+  if (core) {
+    const box = Math.ceil(textWidth(core, font) * 2 + font * 2);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${box}" height="${font * 2}"><rect width="100%" height="100%" fill="#ffffff"/>${textEl(font / 2, font * 1.4, font, core)}</svg>`;
+    try {
+      const { info } = await sharp(Buffer.from(svg)).trim({ threshold: 10 }).toBuffer({ resolveWithObject: true });
+      w += info.width + font * 0.08; // 글자 좌우 여백(사이드 베어링)
+    } catch {
+      w += textWidth(core, font);
+    }
+  }
+  widthCache.set(key, w);
+  return w;
+}
+
+// 한 줄 = 글자 조각과 $수식$ 조각. 수식이 없으면 가운데 정렬 <text> 하나, 있으면 조각마다 실제 폭을 재서 이어 붙인다.
+async function lineSvg(line: string, cx: number, baselineY: number, font: number, issues: QaIssue[], panelId: string): Promise<{ svg: string; width: number }> {
+  const parts = line.split(/(\$[^$]+\$)/).filter(Boolean);
+  const pieces: { w: number; draw: (x: number) => string }[] = [];
+  for (const p of parts) {
+    if (p.startsWith("$") && p.endsWith("$") && p.length > 2) {
+      const m = await mathToSvg(p.slice(1, -1), font, INK);
+      if (m) {
+        pieces.push({ w: m.width, draw: (x) => m.svg.replace("<svg ", `<svg x="${n(x)}" y="${n(baselineY - m.height + m.baseline)}" `) });
+        continue;
+      }
+      issues.push({ panelId, code: "formula_render_failed", detail: `대사 수식을 그리지 못해 원문으로 둡니다: ${p}` });
+    }
+    const w = await measureText(p, font);
+    pieces.push({ w, draw: (x) => textEl(x, baselineY, font, p) });
+  }
+  const width = pieces.reduce((a, b) => a + b.w, 0);
+  if (parts.length === 1 && pieces.length === 1 && !parts[0].startsWith("$")) return { svg: textEl(cx, baselineY, font, parts[0], "middle"), width };
+  let x = cx - width / 2;
+  const svg = pieces.map((p) => {
+    const s = p.draw(x);
+    x += p.w;
+    return s;
+  }).join("");
+  return { svg, width };
+}
+
+// 패널 1장 위에 얹을 SVG(패널 크기 그대로)
+export async function panelOverlaySvg(layer: PanelLayer): Promise<{ svg: string; issues: QaIssue[] }> {
+  const issues: QaIssue[] = [];
+  const out: string[] = [];
+  for (const [i, b] of layer.bubbles.entries()) {
+    out.push(bubbleShape(b, layer.height));
+    const lh = b.fontSize * LAYOUT.lineHeight;
+    const top = b.rect.y + (b.rect.h - b.lines.length * lh) / 2;
+    for (const [k, line] of b.lines.entries()) {
+      const r = await lineSvg(line, b.rect.x + b.rect.w / 2, top + k * lh + b.fontSize * 0.95, b.fontSize, issues, layer.panelId);
+      if (r.width > b.rect.w - 8) issues.push({ panelId: layer.panelId, code: "bubble_overflow", detail: `말풍선 ${i + 1} ${k + 1}번째 줄이 폭을 넘습니다(수식 폭)` });
+      out.push(r.svg);
+    }
+  }
+  // 칠판·종이 위 수식: 흰 바탕을 깔아 대비를 확보(§18 4.5:1)
+  for (const f of layer.formulas) {
+    const m = await mathToSvg(f.latex, 40, INK, true);
+    if (!m) {
+      issues.push({ panelId: layer.panelId, code: "formula_render_failed", detail: `수식을 그리지 못했습니다: ${f.latex}` });
+      continue;
+    }
+    const pad = 10;
+    const x = Math.max(0, Math.min(layer.width - m.width - pad * 2, f.x - m.width / 2 - pad));
+    const y = Math.max(0, Math.min(layer.height - m.height - pad * 2, f.y - m.height / 2 - pad));
+    out.push(`<rect x="${n(x)}" y="${n(y)}" width="${n(m.width + pad * 2)}" height="${n(m.height + pad * 2)}" rx="10" fill="#ffffff" fill-opacity="0.92" stroke="${STROKE}" stroke-width="2"/>`);
+    out.push(m.svg.replace("<svg ", `<svg x="${n(x + pad)}" y="${n(y + pad)}" `));
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${layer.width}" height="${layer.height}" viewBox="0 0 ${layer.width} ${layer.height}">${out.join("")}</svg>`;
+  return { svg, issues };
+}
+
+export type Encoded = { bytes: Uint8Array; width: number; height: number; format: "webp" | "png"; quality: number | null };
+
+export interface Rasterizer {
+  probe(png: Uint8Array): Promise<{ width: number; height: number }>;
+  composePanel(raw: Uint8Array, layer: PanelLayer): Promise<{ png: Uint8Array; issues: QaIssue[] }>;
+  stitch(width: number, height: number, parts: { png: Uint8Array; top: number }[]): Promise<Uint8Array>; // PNG
+  encode(png: Uint8Array, opts?: { crop?: { top: number; height: number }; resizeWidth?: number; maxBytes?: number }): Promise<Encoded>;
+}
+
+const QUALITIES = [85, 75, 65, 55];
+
+export function sharpRasterizer(): Rasterizer {
+  return {
+    async probe(png) {
+      const m = await sharp(png).metadata();
+      return { width: m.width ?? 0, height: m.height ?? 0 };
+    },
+    async composePanel(raw, layer) {
+      const { svg, issues } = await panelOverlaySvg(layer);
+      const png = await sharp(raw)
+        .resize(layer.width, layer.height, { fit: "cover", position: "centre" })
+        .composite([{ input: Buffer.from(svg), top: 0, left: 0 }])
+        .png()
+        .toBuffer();
+      return { png: new Uint8Array(png), issues };
+    },
+    async stitch(width, height, parts) {
+      const png = await sharp({ create: { width, height: Math.max(1, height), channels: 3, background: "#ffffff" }, limitInputPixels: false })
+        .composite(parts.map((p) => ({ input: Buffer.from(p.png), top: p.top, left: 0 })))
+        .png()
+        .toBuffer();
+      return new Uint8Array(png);
+    },
+    async encode(png, opts = {}) {
+      let img = sharp(png, { limitInputPixels: false });
+      if (opts.crop) {
+        const meta = await sharp(png, { limitInputPixels: false }).metadata();
+        img = img.extract({ left: 0, top: opts.crop.top, width: meta.width ?? 0, height: opts.crop.height });
+      }
+      if (opts.resizeWidth) img = img.resize({ width: opts.resizeWidth });
+      const base = await img.png().toBuffer();
+      const meta = await sharp(base).metadata();
+      const width = meta.width ?? 0, height = meta.height ?? 0;
+      // WebP 는 한 변 16,383px 까지. 넘는 화 스트립은 PNG 로 둔다(세그먼트는 2,000px 라 항상 WebP)
+      if (height > WEBP_MAX_DIM || width > WEBP_MAX_DIM) return { bytes: new Uint8Array(base), width, height, format: "png", quality: null };
+      let last: Buffer | null = null;
+      let q = QUALITIES[0];
+      for (q of QUALITIES) {
+        last = await sharp(base).webp({ quality: q }).toBuffer();
+        if (!opts.maxBytes || last.length <= opts.maxBytes) break;
+      }
+      return { bytes: new Uint8Array(last!), width, height, format: "webp", quality: q };
+    },
+  };
+}

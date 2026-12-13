@@ -59,11 +59,30 @@ pending → bundled → outlined → scripted → (검증·수정 1회) → scri
 - `--call-models` 만: 모델은 부르되 DB 에는 쓰지 않는다(읽기는 DB, 쓰기는 메모리). `--write` 는 `--call-models` 와 함께.
 - `--env prod` 는 `--write --confirm-prod` 가 모두 있어야 하고, 없으면 DB 에 연결하지 않고 exit 2(T17).
 
-## 6. 아직 하지 않은 것
+## 6. 합성 래스터화(compose)
+
+`runCompose` 는 `ctx.rasterizer`(`raster.ts` 의 `sharpRasterizer`)와 읽을 수 있는 저장소(`ObjectStorage.get`)가 있으면 이미지를 굽는다. CLI 는 항상 넘기고, 웹은 넘기지 않는다.
+
+| 산출물 | 키(`webtoon/{env}/concepts/{id}/v{version}/` 아래) | asset kind |
+|---|---|---|
+| 합성 패널 PNG(폭 800, 레이아웃 높이) | `panels/{panelId}.png` | `panel_composed` |
+| 화 스트립(WebP, 16,383px 넘으면 PNG) | `episodes/{no}/strip.webp` | `episode_strip` |
+| 세그먼트 WebP(패널 경계, ≤2,000px, ≤1.5MB: 품질 85→75→65→55) | `episodes/{no}/seg-{n}.webp` | `segment` |
+| 썸네일 WebP(첫 패널, 폭 400) | `thumbnail.webp` | `thumbnail` |
+| manifest(`rasterVersion`, 각 키·바이트) | `manifest.json` | `manifest` |
+
+- 말풍선: speech(둥근 사각 + 꼬리), thought(구름 점), shout(뾰족), narration(사각 박스). 꼬리는 아래, 공간이 없으면 위.
+- 글자: SVG `<text>` 를 librsvg 가 그린다. 글꼴은 `C2W_FONT_FAMILY`(기본 Noto Sans KR → Noto Sans CJK KR → Apple SD Gothic Neo → NanumGothic).
+  **배포 이미지에는 Noto CJK 글꼴(fontconfig)이 있어야 한다.** 없으면 한글이 두부(□)로 나온다.
+- 수식: 문법 검사는 KaTeX, 그리기는 MathJax(`@mathjax/src`) 경로 SVG(글꼴 불필요). 대사 속 `$..$` 는 줄 안에, `formulas` 는 흰 바탕 상자에.
+  조각 폭은 같은 글꼴로 그려 잘라서 잰다(`measureText`).
+- 자동 QA 추가 코드: `formula_render_failed`, `segment_too_large`, 원본 그림 없음(`text_layer_missing`) → `human_review`.
+- 예약 영역이 없는 말풍선은 글에 맞춰 폭을 줄이고 앞 말풍선 아래로 내린다(겹침 방지). 예약 영역끼리 겹치면 그대로 `bubble_overlap`.
+- 테스트(`raster.test.ts`)는 글꼴이 기계마다 달라 골든 이미지 대신 크기·픽셀 표본·결정성(같은 입력 → 같은 바이트)으로 확인한다.
+
+## 7. 아직 하지 않은 것
 
 - `bible`(캐릭터 바이블·참조 시트 생성): 명령은 exit 3 으로 안내만 한다. 파일럿 전에 사람이 승인한 시트가 있어야 한다.
-- 합성 래스터화(sharp 로 말풍선·KaTeX SVG 를 PNG/WebP 에 굽기, 세그먼트 WebP·썸네일): 지금 `compose` 는 레이아웃·텍스트 레이어·manifest·자동 QA 까지 만든다.
-  앱은 D9 대안(원본 그림 + 텍스트 레이어 HTML 오버레이)으로 바로 쓸 수 있다. sharp 의존성 추가는 별도 작업.
 - 이미지 안 글자 검출(OCR/비전 모델) 어댑터: 러너는 `detectText` 를 주입받는다(T12 는 가짜 검출기로 검증). 실제 검출기는 미구현.
 - OpenAI 이미지 어댑터: `C2W_IMAGE_PROVIDER=openai` 이면 `not_configured` 로 멈춘다.
 - `/api/webtoons/[conceptId]` 의 서명 URL(비공개 버킷): manifest 키만 돌려준다.

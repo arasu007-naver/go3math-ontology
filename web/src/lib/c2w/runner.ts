@@ -2,7 +2,8 @@ import { sha256 } from "../e2c/hash.ts";
 import type { Pricing } from "../e2c/config.ts";
 import { callCost } from "../p2c/cost.ts";
 import { buildBundle, type RawConceptData } from "./bundle.ts";
-import { COMPOSE_VERSION, LAYOUT, layoutStoryboard, textLayerCovers, type Layout } from "./layout.ts";
+import { COMPOSE_VERSION, LAYOUT, layoutStoryboard, RASTER_VERSION, SEGMENT_MAX_BYTES, textLayerCovers, type Layout } from "./layout.ts";
+import type { Rasterizer } from "./raster.ts";
 import { maskJson, maskSecrets } from "./mask.ts";
 import { outlineRequest, PROMPT_VERSIONS, reviseRequest, scriptRequest, verifyRequest } from "./prompt.ts";
 import {
@@ -100,6 +101,7 @@ export interface C2wStore {
 }
 export interface ObjectStorage {
   put(key: string, body: Uint8Array | string, contentType: string): Promise<void>;
+  get?(key: string): Promise<Uint8Array | null>; // 합성 단계가 원본 패널을 다시 읽는다
 }
 
 export type RunCtx = {
@@ -111,6 +113,7 @@ export type RunCtx = {
   image?: ImageModel | null;
   detectText?: TextDetector | null;
   storage?: ObjectStorage | null;
+  rasterizer?: Rasterizer | null; // 없으면 compose 는 레이아웃·텍스트 레이어·manifest 만 만든다(dry-run)
   pricing: Record<string, Pricing>;
   budgetUsd?: number | null;
   spentUsd?: number;
@@ -365,7 +368,8 @@ export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderO
     }
     const key = `${storageBase(ctx.env, conceptId, script.version)}panels/${p.id}.raw.png`;
     await ctx.storage?.put(key, png, "image/png");
-    await ctx.store.saveAsset({ conceptId, scriptId: script.id, kind: "panel_raw", panelId: p.id, storageKey: key, sha256: sha256(Buffer.from(png).toString("base64")), width: null, height: null, bytes: png.length, panelHash: ph, stale: false });
+    const dim = ctx.rasterizer ? await ctx.rasterizer.probe(png).catch(() => null) : null;
+    await ctx.store.saveAsset({ conceptId, scriptId: script.id, kind: "panel_raw", panelId: p.id, storageKey: key, sha256: sha256(Buffer.from(png).toString("base64")), width: dim?.width || null, height: dim?.height || null, bytes: png.length, panelHash: ph, stale: false });
     r.rendered.push(p.id);
   }
   const reasons: ReviewReason[] = [...(r.failedPanels.length ? (["image_failed"] as const) : []), ...(r.textFlagged.length ? (["text_in_image", "human_review"] as const) : [])];
@@ -379,12 +383,15 @@ export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderO
 // ── 단계 7~9 합성·레이아웃·자동 QA ──
 const layoutWidth = () => Number(process.env.C2W_WIDTH) || LAYOUT.width; // D7: 800(대안 690)
 export type Manifest = {
-  conceptId: number; version: number; scriptId: number; bibleVersion: number; composeVersion: string; width: number;
-  episodes: { no: number; height: number; segments: { no: number; top: number; height: number; panelIds: string[]; key: string }[] }[];
-  panels: { id: string; episodeNo: number; top: number; width: number; height: number; rawKey: string | null; altText: string }[];
+  conceptId: number; version: number; scriptId: number; bibleVersion: number; composeVersion: string; rasterVersion: string | null; width: number;
+  episodes: { no: number; height: number; stripKey: string | null; segments: { no: number; top: number; height: number; panelIds: string[]; key: string; bytes: number | null; format: string }[] }[];
+  panels: { id: string; episodeNo: number; top: number; width: number; height: number; rawKey: string | null; composedKey: string | null; altText: string }[];
   textLayer: Layout["panels"];
   thumbnailKey: string | null;
 };
+
+const MIME = { webp: "image/webp", png: "image/png" } as const;
+export const THUMB_WIDTH = 400;
 
 export async function runCompose(ctx: RunCtx, conceptId: number): Promise<Outcome & { manifest?: Manifest; qa: Layout["qa"] }> {
   const job = await ctx.store.getJob(conceptId);
@@ -392,29 +399,92 @@ export async function runCompose(ctx: RunCtx, conceptId: number): Promise<Outcom
   const script = (await ctx.store.getScript(job.currentScriptId))!;
   const assets = (await ctx.store.listAssets(script.id)).filter((a) => a.kind === "panel_raw" && !a.stale);
   const byPanel = new Map(assets.map((a) => [a.panelId, a]));
-  const layout = layoutStoryboard(script.storyboard, (id) => {
-    const a = byPanel.get(id);
-    return a?.width && a.height ? { width: a.width, height: a.height } : null;
-  }, layoutWidth());
+  const raster = ctx.rasterizer && ctx.storage?.get ? ctx.rasterizer : null;
+  // 원본 패널을 읽고 크기를 잰다(렌더 때 크기를 못 쟀으면 여기서)
+  const raws = new Map<string, Uint8Array>();
+  const dims = new Map<string, { width: number; height: number }>();
+  for (const a of assets) {
+    if (!a.panelId) continue;
+    if (a.width && a.height) dims.set(a.panelId, { width: a.width, height: a.height });
+    if (!raster) continue;
+    const bytes = await ctx.storage!.get!(a.storageKey);
+    if (!bytes) continue;
+    raws.set(a.panelId, bytes);
+    if (!dims.has(a.panelId)) dims.set(a.panelId, await raster.probe(bytes));
+  }
+  const layout = layoutStoryboard(script.storyboard, (id) => dims.get(id) ?? null, layoutWidth());
   const qa = [...layout.qa, ...textLayerCovers(script.storyboard, layout)];
   const base = storageBase(ctx.env, conceptId, script.version);
+  const save = async (kind: AssetKind, panelId: string | null, key: string, bytes: Uint8Array | string, mime: string, width: number | null, height: number | null) => {
+    await ctx.storage?.put(key, bytes, mime);
+    const len = typeof bytes === "string" ? Buffer.byteLength(bytes) : bytes.length;
+    await ctx.store.saveAsset({ conceptId, scriptId: script.id, kind, panelId, storageKey: key, sha256: sha256(typeof bytes === "string" ? bytes : Buffer.from(bytes).toString("base64")), width, height, bytes: len, panelHash: null, stale: false });
+  };
+
+  const composedKey = new Map<string, string>();
+  const stripKey = new Map<number, string>();
+  const segInfo = new Map<string, { key: string; bytes: number | null; format: string }>();
+  let thumbnailKey: string | null = null;
+  if (raster) {
+    // §10 패널마다 말풍선·수식을 굽는다
+    const composed = new Map<string, Uint8Array>();
+    for (const layer of layout.panels) {
+      const raw = raws.get(layer.panelId);
+      if (!raw) {
+        qa.push({ panelId: layer.panelId, code: "text_layer_missing", detail: "원본 패널 그림이 없어 합성하지 못했습니다." });
+        continue;
+      }
+      const r = await raster.composePanel(raw, layer);
+      qa.push(...r.issues);
+      composed.set(layer.panelId, r.png);
+      const key = `${base}panels/${layer.panelId}.png`;
+      composedKey.set(layer.panelId, key);
+      await save("panel_composed", layer.panelId, key, r.png, MIME.png, layer.width, layer.height);
+    }
+    // §11 화 스트립 → 세그먼트(패널 경계, 최대 2,000px, 1.5MB) → 썸네일
+    for (const e of script.storyboard.episodes) {
+      const parts = layout.panels.filter((l) => l.episodeNo === e.no && composed.has(l.panelId)).map((l) => ({ png: composed.get(l.panelId)!, top: l.top }));
+      const strip = await raster.stitch(layout.width, layout.episodeHeights[e.no], parts);
+      const enc = await raster.encode(strip);
+      const sk = `${base}episodes/${e.no}/strip.${enc.format}`;
+      stripKey.set(e.no, sk);
+      await save("episode_strip", null, sk, enc.bytes, MIME[enc.format], enc.width, enc.height);
+      for (const seg of layout.segments.filter((x) => x.episodeNo === e.no)) {
+        const s = await raster.encode(strip, { crop: { top: seg.top, height: seg.height }, maxBytes: SEGMENT_MAX_BYTES });
+        if (s.bytes.length > SEGMENT_MAX_BYTES) qa.push({ panelId: null, code: "segment_too_large", detail: `${e.no}화 세그먼트 ${seg.no}: ${(s.bytes.length / 1048576).toFixed(2)}MB > 1.5MB` });
+        const key = `${base}episodes/${e.no}/seg-${seg.no}.${s.format}`;
+        segInfo.set(`${e.no}:${seg.no}`, { key, bytes: s.bytes.length, format: s.format });
+        await save("segment", null, key, s.bytes, MIME[s.format], s.width, s.height);
+      }
+    }
+    const first = layout.panels.find((l) => composed.has(l.panelId));
+    if (first) {
+      const t = await raster.encode(composed.get(first.panelId)!, { resizeWidth: THUMB_WIDTH });
+      thumbnailKey = `${base}thumbnail.${t.format}`;
+      await save("thumbnail", first.panelId, thumbnailKey, t.bytes, MIME[t.format], t.width, t.height);
+    }
+  }
+
   const manifest: Manifest = {
-    conceptId, version: script.version, scriptId: script.id, bibleVersion: ctx.bible?.version ?? 0, composeVersion: COMPOSE_VERSION, width: layout.width,
+    conceptId, version: script.version, scriptId: script.id, bibleVersion: ctx.bible?.version ?? 0, composeVersion: COMPOSE_VERSION, rasterVersion: raster ? RASTER_VERSION : null, width: layout.width,
     episodes: script.storyboard.episodes.map((e) => ({
       no: e.no,
       height: layout.episodeHeights[e.no],
-      segments: layout.segments.filter((s) => s.episodeNo === e.no).map((s) => ({ no: s.no, top: s.top, height: s.height, panelIds: s.panelIds, key: `${base}episodes/${e.no}/seg-${s.no}.webp` })),
+      stripKey: stripKey.get(e.no) ?? null,
+      segments: layout.segments.filter((s) => s.episodeNo === e.no).map((s) => {
+        const info = segInfo.get(`${e.no}:${s.no}`);
+        return { no: s.no, top: s.top, height: s.height, panelIds: s.panelIds, key: info?.key ?? `${base}episodes/${e.no}/seg-${s.no}.webp`, bytes: info?.bytes ?? null, format: info?.format ?? "webp" };
+      }),
     })),
-    panels: layout.panels.map((p) => ({ id: p.panelId, episodeNo: p.episodeNo, top: p.top, width: p.width, height: p.height, rawKey: byPanel.get(p.panelId)?.storageKey ?? null, altText: p.altText })),
+    panels: layout.panels.map((p) => ({ id: p.panelId, episodeNo: p.episodeNo, top: p.top, width: p.width, height: p.height, rawKey: byPanel.get(p.panelId)?.storageKey ?? null, composedKey: composedKey.get(p.panelId) ?? null, altText: p.altText })),
     textLayer: layout.panels,
-    thumbnailKey: `${base}thumbnail.webp`,
+    thumbnailKey: raster ? thumbnailKey : `${base}thumbnail.webp`,
   };
-  const body = JSON.stringify(manifest);
-  await ctx.storage?.put(`${base}manifest.json`, body, "application/json");
-  await ctx.store.saveAsset({ conceptId, scriptId: script.id, kind: "manifest", panelId: null, storageKey: `${base}manifest.json`, sha256: sha256(body), width: null, height: null, bytes: body.length, panelHash: null, stale: false });
+  await save("manifest", null, `${base}manifest.json`, JSON.stringify(manifest), "application/json", null, null);
   const reasons = new Set<ReviewReason>(job.reviewReasons);
   if (qa.some((q) => q.code === "bubble_overflow")) reasons.add("bubble_overflow");
   if (qa.some((q) => q.code === "bubble_overlap")) reasons.add("bubble_overlap");
+  if (qa.some((q) => q.code === "formula_render_failed" || q.code === "segment_too_large" || q.code === "text_layer_missing")) reasons.add("human_review");
   job.reviewReasons = [...reasons];
   job.status = "qa_review"; // composed → 자동 QA 끝 → 게시 승인 대기
   job.lastJobRunId = ctx.jobRunId;

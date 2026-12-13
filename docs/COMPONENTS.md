@@ -209,6 +209,8 @@
 - **c2wValidate**: `web/src/lib/c2w/validate.ts`
 - **c2wPrompt**: `web/src/lib/c2w/prompt.ts`
 - **c2wLayout**: `web/src/lib/c2w/layout.ts`
+- **c2wRaster**: `web/src/lib/c2w/raster.ts` (별칭: sharpRasterizer, 합성 래스터화, measureText, bubbleShape)
+- **c2wMathSvg**: `web/src/lib/c2w/mathSvg.ts` (별칭: mathToSvg, MathJax SVG)
 - **c2wRunner**: `web/src/lib/c2w/runner.ts`
 - **c2wMask**: `web/src/lib/c2w/mask.ts`
 - **c2wCli**: `web/src/lib/c2w/cli.ts`

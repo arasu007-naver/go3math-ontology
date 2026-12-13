@@ -5,6 +5,7 @@ import { buildBundle } from "../bundle.ts";
 import { jobKind, type CliOpts } from "../cli.ts";
 import { createLogger } from "../mask.ts";
 import { readThroughStore } from "../memoryStore.ts";
+import { sharpRasterizer } from "../raster.ts";
 import { outlineRequest, PROMPT_VERSIONS } from "../prompt.ts";
 import { runCompose, runPublish, runRender, runScriptStage, type C2wStore, type Outcome, type RunCtx } from "../runner.ts";
 import { PANEL_RANGE } from "../validate.ts";
@@ -106,7 +107,7 @@ async function dispatch(o: CliOpts): Promise<number> {
     : null;
   const { writer, verifier } = textModels();
   const ctx: RunCtx = {
-    jobRunId, env: o.env, store, writer, verifier, image: o.callModels ? imageModel() : null, storage: o.write ? s3Storage() : memoryStorage(), pricing: cfg.pricing,
+    jobRunId, env: o.env, store, writer, verifier, image: o.callModels ? imageModel() : null, storage: o.write ? s3Storage() : memoryStorage(), rasterizer: sharpRasterizer(), pricing: cfg.pricing,
     budgetUsd: o.budgetUsd, spentUsd: 0,
   };
   let processed = 0, failed = 0, cost = 0;
