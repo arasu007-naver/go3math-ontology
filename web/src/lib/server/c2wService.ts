@@ -5,12 +5,18 @@ import { C2W, KG } from "@/lib/c2w/schema-names";
 import { loadRawConcept, resolveLegacyId } from "@/lib/c2w/server/kg";
 import { mockModels, textModels } from "@/lib/c2w/server/models";
 import { createJobRun, finishJobRun, loadConfig, pgStore, toJob, toScript } from "@/lib/c2w/server/store";
+import { ensureC2wColumns } from "@/lib/c2w/server/ensureColumns";
 import { createLogger } from "@/lib/c2w/mask";
 import { AFTER_SCRIPT_GATE, type Status } from "@/lib/c2w/types";
 
 // /concept2webtoon 검토 화면과 개념 목록 카툰 버튼용(dev DB). 웹에서 시작한 작업은 묶음 → 개요 → 스크립트 → 검증까지만 돌고
 // script_review 에서 사람 승인을 기다린다. 이미지 생성(render)은 웹에서 호출하지 않는다.
 const db = () => kgPool("dev");
+const readyDb = async () => {
+  const pool = db();
+  await ensureC2wColumns(pool);
+  return pool;
+};
 const log = createLogger();
 export { GateError };
 
@@ -46,7 +52,7 @@ export type JobView = {
 };
 
 export async function getJobView(conceptId: number): Promise<JobView | null> {
-  const r = await db().query(
+  const r = await (await readyDb()).query(
     `SELECT c.id AS cid, c.source_id, c.title, j.*, jr.status AS run_status, jr.dry_run, jr.call_models, jr.error AS run_error, jr.versions,
             (SELECT coalesce(sum(cost_usd), 0)::float FROM ${C2W.modelCall} m WHERE m.concept_id = c.id) AS cost
        FROM ${KG.concepts} c LEFT JOIN ${C2W.conceptJob} j ON j.concept_id = c.id LEFT JOIN ${C2W.jobRun} jr ON jr.id = j.last_job_run_id
@@ -79,7 +85,7 @@ export async function startConceptJob(conceptId: number, actor: string, env: Rec
   if (runners.has(conceptId)) return { job: cur, started: false, message: "이미 실행 중입니다." };
   if (cur.status !== "none" && AFTER_SCRIPT_GATE.includes(cur.status as Status)) return { job: cur, started: false, message: `이미 스크립트가 승인되었습니다(${cur.status}). 검토 화면에서 이어 가세요.` };
   const mode = runMode(env);
-  const pool = db();
+  const pool = await readyDb();
   const cfg = await loadConfig(pool);
   const jobRunId = await createJobRun(pool, {
     kind: "script", env: "dev", dryRun: mode === "dry_run", callModels: mode === "models", scope: { scope: "ids", ids: [conceptId], source: "web" },
@@ -119,7 +125,7 @@ export async function listJobs(f: { status?: string; reason?: string } = {}) {
     args.push(f.reason);
     where.push(`$${args.length} = ANY (j.review_reasons)`);
   }
-  const r = await db().query(
+  const r = await (await readyDb()).query(
     `SELECT j.concept_id, j.status, j.review_reasons, j.current_version, j.updated_at, c.source_id, c.title,
             e.unit_id, u.props->>'name' AS unit_name,
             (SELECT coalesce(sum(cost_usd), 0)::float FROM ${C2W.modelCall} m WHERE m.concept_id = j.concept_id) AS cost
@@ -137,7 +143,7 @@ export async function listJobs(f: { status?: string; reason?: string } = {}) {
 }
 
 export async function getDetail(conceptId: number, scriptId?: number) {
-  const pool = db();
+  const pool = await readyDb();
   const [view, job, scripts, reviews, assets] = await Promise.all([
     getJobView(conceptId),
     pool.query(`SELECT * FROM ${C2W.conceptJob} WHERE concept_id = $1`, [conceptId]),
@@ -167,7 +173,7 @@ export function manuscriptTitle(text: string): string {
 
 // 원고로 만든 스크립트(원고 + 생성된 스크립트 쌍)를 최신순으로 페이지 조회
 export async function listManuscripts({ page, pageSize }: { page: number; pageSize: number }) {
-  const pool = db();
+  const pool = await readyDb();
   const [rows, cnt] = await Promise.all([
     pool.query(
       `SELECT s.id, s.concept_id, s.version, s.manuscript, s.storyboard->>'title' AS script_title, s.manual_edit, s.created_at,
@@ -193,7 +199,7 @@ export async function listManuscripts({ page, pageSize }: { page: number; pageSi
 // 사람 게이트: 모든 동작은 c2w.review 에 남는다
 export async function review(conceptId: number, action: { gate: "script" | "publish"; decision: "approve" | "reject" | "edit"; reason?: string; storyboard?: unknown }, actor: string) {
   if (runners.has(conceptId)) throw new GateError("실행 중에는 검토할 수 없습니다.");
-  const store = pgStore(db());
+  const store = pgStore(await readyDb());
   if (action.decision === "edit") {
     if (action.gate !== "script") throw new GateError("수정은 스크립트 단계에서만 합니다.", 400);
     const r = await editScript(store, conceptId, action.storyboard, actor, action.reason);

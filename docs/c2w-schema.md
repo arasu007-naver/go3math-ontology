@@ -24,7 +24,7 @@
 
 - 작업 스키마 `c2w`: `job_run`, `concept_job`(개념당 1행), `script`(버전, 덮어쓰지 않음), `model_call`(모든 호출, 성공 호출은 `input_hash` 유니크),
   `asset`, `character_bible`, `review`(사람 게이트의 모든 동작), `config`(단가 `pricing`).
-- `c2w.script.manuscript text`(nullable): 사람이 쓴 원고 스크립트 원문. 원고로 만든 스크립트에만 저장하고(`editScript` 새 버전은 이어받음), 기존 행은 NULL 로 둔다. `GET /api/c2w/manuscripts` 가 이 열이 있는 행을 최신순으로 돌려주며 부분 인덱스 `c2w_script_manuscript` 를 쓴다.
+- `c2w.script.manuscript text`(nullable): 사람이 쓴 원고 스크립트 원문. 원고로 만든 스크립트에만 저장하고(`editScript` 새 버전은 이어받음), 기존 행은 NULL 로 둔다. `GET /api/c2w/manuscripts` 가 이 열이 있는 행을 최신순으로 돌려주며 부분 인덱스 `c2w_script_manuscript` 를 쓴다. 웹 서버가 첫 c2w 요청 때 이 열과 인덱스를 자동으로 보장한다(멱등 DDL).
 - 게시 테이블 `kg.concept_webtoons`: 개념당 활성 1행(부분 유니크 인덱스). 새 버전은 기존 활성 행을 내리고(`superseded_*`) 새 행을 넣는다.
 - 스펙과 다른 점: `job_run.created_by`, `asset.kind = 'manifest'`, `concept_job.status` 에 `paused`(예산 초과, §12.3) 추가. 각 상태 열에 CHECK.
 - `kg.work_log.category` 에 `webtoon` 추가(D11)는 공용 테이블 CHECK 변경이라 `web/db/c2w-worklog.sql` 로 분리했다. `npm run db:c2w -- --worklog` 로만 적용한다.
