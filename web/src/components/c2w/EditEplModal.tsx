@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-// 에피소드(epl) 추가 모달: textarea 에 새 에피소드의 패널 JSON 을 쓰고 확인으로 저장한다
+// 에피소드(epl)·패널 추가 모달: textarea 에 넣을 패널 JSON 을 쓰고 확인으로 저장한다
 export default function EditEplModal({ title, initial, onClose, onConfirm }: { title: string; initial: string; onClose: () => void; onConfirm: (text: string) => Promise<string | null> }) {
   const [text, setText] = useState(initial);
   const [saving, setSaving] = useState(false);

@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, Images, Layers, Pencil, X } from "lucide-react";
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import { layoutStoryboard } from "@/lib/c2w/layout";
 import { buildManuscript } from "@/lib/c2w/manuscript";
 import { MAX_EPISODES } from "@/lib/c2w/validate";
+import { insertEpisode, insertPanels, newPanelId, parsePanelsInput } from "@/lib/c2w/storyboardEdit";
 import type { ConceptBundle, Issue, Outline, Panel, Storyboard, Verification } from "@/lib/c2w/types";
 import { C2W_STATUS_LABEL } from "./CartoonFab";
 import EditEplModal from "./EditEplModal";
@@ -310,10 +311,10 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
   const [reason, setReason] = useState("");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
-  const [addAt, setAddAt] = useState<{ index: number; label: string } | null>(null);
+  // 에피소드 추가(panelIndex 없음) 또는 패널 추가(episode index 의 panelIndex 패널 앞)
+  const [addAt, setAddAt] = useState<{ index: number; panelIndex?: number; label: string } | null>(null);
   const v = d.view;
   const sb = d.script?.storyboard ?? null;
-  const panels = useMemo(() => sb?.episodes.flatMap((e) => e.panels) ?? [], [sb]);
   const issuesBy = useMemo(() => {
     const m = new Map<string, Issue[]>();
     for (const i of d.script?.verification?.issues ?? []) m.set(i.panelId ?? "_", [...(m.get(i.panelId ?? "_") ?? []), i]);
@@ -323,27 +324,19 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
   const publishGate = v.status === "qa_review";
   const past = !!d.script && v.scriptId !== null && d.script.id !== v.scriptId; // 이전 버전 보기
 
-  const addBlock = !sb ? "" : v.running ? "실행 중에는 추가할 수 없습니다." : !scriptGate ? "스크립트 검토 단계에서만 추가할 수 있습니다." : sb.episodes.length >= MAX_EPISODES ? `에피소드는 최대 ${MAX_EPISODES}개입니다.` : "";
-  const addInitial = (index: number) => {
-    const base = sb!.episodes[Math.min(index, sb!.episodes.length - 1)]?.panels[0];
-    const ids = new Set(panels.map((p) => p.id));
-    let k = 1;
-    while (ids.has(`new${k}p1`)) k++;
-    return JSON.stringify({ panels: [{ ...(base ?? {}), id: `new${k}p1` }] }, null, 2);
+  const editBlock = !sb ? "" : v.running ? "실행 중에는 추가할 수 없습니다." : !scriptGate ? "스크립트 검토 단계에서만 추가할 수 있습니다." : "";
+  const addBlock = editBlock || (sb && sb.episodes.length >= MAX_EPISODES ? `에피소드는 최대 ${MAX_EPISODES}개입니다.` : "");
+  // 모달 초기값: 패널 추가는 그 패널, 에피소드 추가는 그 위치 에피소드 첫 패널을 새 id 로 복사
+  const addInitial = (at: { index: number; panelIndex?: number }) => {
+    const ep = sb!.episodes[Math.min(at.index, sb!.episodes.length - 1)];
+    const base = at.panelIndex === undefined ? ep?.panels[0] : ep?.panels[at.panelIndex];
+    return JSON.stringify({ panels: [{ ...(base ?? {}), id: newPanelId(sb!) }] }, null, 2);
   };
-  const addEpisode = async (text: string): Promise<string | null> => {
+  const addConfirm = async (text: string): Promise<string | null> => {
     if (!addAt || !sb) return null;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      return "JSON 형식이 아닙니다.";
-    }
-    const np = Array.isArray(parsed) ? parsed : parsed && typeof parsed === "object" && Array.isArray((parsed as { panels?: unknown }).panels) ? (parsed as { panels: unknown[] }).panels : null;
-    if (!np || np.length === 0) return '{"panels":[...]} 형식의 패널 1개 이상이 필요합니다.';
-    const next = structuredClone(sb);
-    next.episodes.splice(addAt.index, 0, { no: 0, panels: np as Panel[] });
-    next.episodes.forEach((e, i) => { e.no = i + 1; });
+    const r = parsePanelsInput(text);
+    if (typeof r === "string") return r;
+    const next = addAt.panelIndex === undefined ? insertEpisode(sb, addAt.index, r.panels) : insertPanels(sb, addAt.index, addAt.panelIndex, r.panels);
     const err = await onAct({ gate: "script", decision: "edit", storyboard: next, reason: addAt.label });
     if (!err) setAddAt(null);
     return err;
@@ -352,7 +345,7 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
 
   return (
     <div className="min-h-full">
-      {addAt && <EditEplModal title={addAt.label} initial={addInitial(addAt.index)} onClose={() => setAddAt(null)} onConfirm={addEpisode} />}
+      {addAt && <EditEplModal title={addAt.label} initial={addInitial(addAt)} onClose={() => setAddAt(null)} onConfirm={addConfirm} />}
       <section className="border-b border-white/10 p-4 space-y-3 text-xs" data-testid="c2w-bundle">
         <h2 className="text-sm font-bold">{plain(v.title)} <span className="text-gray-500 font-mono text-[10px]">#{v.conceptId}</span></h2>
         <div className="flex gap-1 flex-wrap items-center">
@@ -465,7 +458,16 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
                       <button type="button" className={addBtn} disabled={!!addBlock} title={addBlock || undefined} data-testid="c2w-episode-add-before" onClick={() => setAddAt({ index: i, label: `epl${i + 1} 앞에 에피소드 추가` })}>앞에 추가</button>
                     )}
                   </div>
-                  {e.panels.map((p) => <PanelCard key={p.id} p={p} issues={issuesBy.get(p.id) ?? []} />)}
+                  {e.panels.map((p, j) => (
+                    <PanelCard
+                      key={p.id}
+                      p={p}
+                      issues={issuesBy.get(p.id) ?? []}
+                      action={past ? undefined : (
+                        <button type="button" className={addBtn} disabled={!!editBlock} title={editBlock || undefined} data-testid="c2w-panel-add-before" data-panel-id={p.id} onClick={() => setAddAt({ index: i, panelIndex: j, label: `${p.id} 앞에 패널 추가` })}>앞에 추가</button>
+                      )}
+                    />
+                  ))}
                 </div>
               ))}
               {!past && sb && (
@@ -556,11 +558,14 @@ function GateBtn({ tone, onClick, children, testId }: { tone: "ok" | "no" | "edi
 
 const IssueLine = ({ i }: { i: Issue }) => <p className={i.severity === "error" ? "text-red-400" : "text-amber-300"}>{i.severity} · {i.type} · {i.detail}{i.suggestion ? ` → ${i.suggestion}` : ""}</p>;
 
-function PanelCard({ p, issues }: { p: Panel; issues: Issue[] }) {
+function PanelCard({ p, issues, action }: { p: Panel; issues: Issue[]; action?: ReactNode }) {
   return (
     <div className={`rounded border p-2 ${issues.some((i) => i.severity === "error") ? "border-red-500/50" : "border-white/10"}`}>
-      <div className="flex gap-2 text-[10px] text-gray-400">
-        <span className="font-mono text-gray-200">{p.id}</span><span className="text-orange-300">{p.beat}</span><span>{p.shot}</span><span>{p.aspect}</span>{p.quizRole && <span>퀴즈 {p.quizRole}</span>}
+      <div className="flex items-center justify-between gap-2" data-testid="c2w-panel-label">
+        <div className="flex gap-2 text-[10px] text-gray-400 min-w-0">
+          <span className="font-mono text-gray-200">{p.id}</span><span className="text-orange-300">{p.beat}</span><span>{p.shot}</span><span>{p.aspect}</span>{p.quizRole && <span>퀴즈 {p.quizRole}</span>}
+        </div>
+        {action}
       </div>
       <p className="text-gray-300 mt-0.5">{p.scene}</p>
       <p className="text-gray-500">그림 지시: {p.imagePrompt}</p>

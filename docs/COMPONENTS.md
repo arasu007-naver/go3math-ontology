@@ -69,7 +69,7 @@
 - **CartoonFabButton**: `web/src/components/c2w/CartoonFab.tsx` (별칭: 카툰 FAB, useC2wJob, C2wStatusLine)
 - **BibleReviewClient**: `web/src/components/c2w/BibleReviewClient.tsx` (별칭: 캐릭터 바이블 검토 화면)
 - **WebtoonScriptListModal**: `web/src/components/c2w/WebtoonScriptListModal.tsx` (별칭: 이전 작업 목록, 원고 목록 모달)
-- **EditEplModal**: `web/src/components/c2w/EditEplModal.tsx` (별칭: 에피소드 추가 모달, epl 추가)
+- **EditEplModal**: `web/src/components/c2w/EditEplModal.tsx` (별칭: 에피소드 추가 모달, epl 추가, 패널 추가 모달)
 
 ## 시각화
 
@@ -206,6 +206,7 @@
 - **i2c CLI**: `web/scripts/i2c.ts`
 - **c2wService**: `web/src/lib/server/c2wService.ts`
 - **c2wManuscript**: `web/src/lib/c2w/manuscript.ts` (별칭: buildManuscript, 원고 템플릿)
+- **c2wStoryboardEdit**: `web/src/lib/c2w/storyboardEdit.ts` (별칭: insertEpisode, insertPanels, parsePanelsInput, 패널 앞에 추가)
 - **c2wBibleService**: `web/src/lib/server/c2wBibleService.ts`
 - **c2wImageService**: `web/src/lib/server/c2wImageService.ts` (별칭: 웹 렌더·합성 버튼, planStep, startStep)
 - **c2wApiRoutes**: `web/src/app/api/c2w`
