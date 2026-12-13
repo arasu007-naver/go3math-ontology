@@ -5,6 +5,7 @@ import { asciiToLatex, checkLatex } from "./latex.ts";
 import { layoutStoryboard, LAYOUT, textLayerCovers } from "./layout.ts";
 import { maskJson, maskSecrets } from "./mask.ts";
 import { reviewPublish, reviewScript, editScript, runCompose, runPublish, runRender, runScriptStage, type RunCtx } from "./runner.ts";
+import { memoryStorage } from "./server/s3.ts";
 import { codeCheck, validateOutline } from "./validate.ts";
 import { ctxOf, fakeImage, fakeText, memoryStore, mockOutline, mockStoryboard, rawConcept } from "./testkit.ts";
 import type { Storyboard } from "./types.ts";
@@ -512,4 +513,18 @@ test("force: 승인 잠금을 풀고 새 스크립트, 원고 없으면 잠금 �
   const b = await runScriptStage(ctxOf(memoryStore(), w2), rawConcept(), { bundleOnly: true, force: true, manuscript: "x" });
   assert.equal(w2.count, 0);
   assert.equal(b.apiCalls, 0);
+});
+
+test("게시 행의 bible_version: 합성이 기록한 바이블 버전(매니페스트)을 게시가 그대로 옮긴다", async () => {
+  const store = memoryStore();
+  const storage = memoryStorage();
+  const ctx = ctxOf(store, fakeText("gemini"), fakeText("claude"), { image: fakeImage(), storage });
+  await toApproved(ctx);
+  await runRender(ctx, 101);
+  // 합성·게시는 시트 바이트 없이 승인된 바이블 버전만 안다(CLI·웹 합성)
+  const c = await runCompose({ ...ctx, image: null, bibleVersion: 2 }, 101);
+  assert.equal(c.manifest!.bibleVersion, 2);
+  await reviewPublish(store, 101, "approve", "tester@x");
+  const p = await runPublish({ ...ctx, image: null }, 101, "tester@x"); // 게시 쪽 ctx 에는 바이블 정보가 없다
+  assert.equal(p.webtoon!.bibleVersion, 2);
 });

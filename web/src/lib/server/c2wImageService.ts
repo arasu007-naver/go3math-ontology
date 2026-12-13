@@ -108,6 +108,7 @@ export async function startStep(
   void (async () => {
     try {
       if (step === "render" && plan.mode === "models") ctx.bible = (await loadBibleForRender(pgBibleStore(pool), s3Storage(env))) ?? undefined;
+      if (step === "compose") ctx.bibleVersion = (await pgBibleStore(pool).approved())?.version; // 매니페스트에 적을 승인 바이블 버전
       const r = step === "render" ? await runRender(ctx, conceptId) : await runCompose(ctx, conceptId);
       const failed = "failedPanels" in r ? (r.failedPanels as unknown[]).length : r.refused ? 1 : 0;
       await finishJobRun(pool, jobRunId, { status: r.refused ? "failed" : "done", processed: 1, failed, costUsd: r.costUsd, error: r.refused ?? null });

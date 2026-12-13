@@ -122,6 +122,8 @@ export type RunCtx = {
   spentUsd?: number;
   // 승인된 캐릭터 바이블(bibleRunner.loadBibleForRender). sheets 가 있으면 패널마다 등장 인물 시트를 참조로 고른다.
   bible?: { version: number; hash: string; style: string; references?: { mimeType: string; data: Uint8Array }[]; bible?: Bible; sheets?: SheetImage[] };
+  // 합성에서 매니페스트에 적을 승인된 바이블 버전(시트 바이트 없이). bible 이 있으면 그쪽이 우선.
+  bibleVersion?: number;
   onStage?: (s: Status) => void | Promise<void>;
 };
 
@@ -502,7 +504,7 @@ export async function runCompose(ctx: RunCtx, conceptId: number): Promise<Outcom
   }
 
   const manifest: Manifest = {
-    conceptId, version: script.version, scriptId: script.id, bibleVersion: ctx.bible?.version ?? 0, composeVersion: COMPOSE_VERSION, rasterVersion: raster ? RASTER_VERSION : null, width: layout.width,
+    conceptId, version: script.version, scriptId: script.id, bibleVersion: ctx.bible?.version ?? ctx.bibleVersion ?? 0, composeVersion: COMPOSE_VERSION, rasterVersion: raster ? RASTER_VERSION : null, width: layout.width,
     episodes: script.storyboard.episodes.map((e) => ({
       no: e.no,
       height: layout.episodeHeights[e.no],
@@ -537,8 +539,11 @@ export async function runPublish(ctx: RunCtx, conceptId: number, actor: string):
   if (!manifest) throw new GateError("manifest 가 없습니다(compose 먼저).");
   const panels = script.storyboard.episodes.flatMap((e) => e.panels);
   const layout = layoutStoryboard(script.storyboard, () => null, layoutWidth());
+  // 바이블 버전은 합성이 매니페스트에 적은 값(렌더에 쓴 승인 바이블)을 그대로 옮긴다
+  const mBytes = await ctx.storage?.get?.(manifest.storageKey);
+  const mVersion = mBytes ? Number((JSON.parse(Buffer.from(mBytes).toString("utf8")) as Partial<Manifest>).bibleVersion) || 0 : 0;
   const webtoon = await ctx.store.publish({
-    conceptId, scriptId: script.id, bibleVersion: ctx.bible?.version ?? 0, manifestKey: manifest.storageKey, thumbnailKey: `${storageBase(ctx.env, conceptId, script.version)}thumbnail.webp`,
+    conceptId, scriptId: script.id, bibleVersion: mVersion || ctx.bible?.version || ctx.bibleVersion || 0, manifestKey: manifest.storageKey, thumbnailKey: `${storageBase(ctx.env, conceptId, script.version)}thumbnail.webp`,
     episodeCount: script.storyboard.episodes.length, panelCount: panels.length, altTexts: Object.fromEntries(panels.map((p) => [p.id, p.altText])), textLayer: layout.panels, publishedBy: actor,
   });
   job.status = "published";

@@ -117,9 +117,11 @@ async function dispatch(o: CliOpts): Promise<number> {
     }
     if (bible) console.log(`캐릭터 바이블 v${bible.version} (시트 ${bible.sheets?.length ?? 0}장)`);
   }
+  // 합성·게시는 시트 바이트 없이 승인된 바이블 버전만 매니페스트·게시 행에 적는다
+  const bibleVersion = o.command === "compose" || o.command === "qa" || o.command === "publish" ? (await pgBibleStore(db).approved())?.version : undefined;
   const ctx: RunCtx = {
     jobRunId, env: o.env, store, writer, verifier, image: o.callModels ? imageModel() : null, storage: o.write ? s3Storage() : memoryStorage(), rasterizer: sharpRasterizer(), pricing: cfg.pricing,
-    budgetUsd: o.budgetUsd, spentUsd: 0, bible,
+    budgetUsd: o.budgetUsd, spentUsd: 0, bible, bibleVersion,
     detectText: o.command === "render" && o.callModels ? textDetector() : null,
   };
   let processed = 0, failed = 0, cost = 0;
