@@ -150,7 +150,7 @@ export interface Rasterizer {
 }
 
 // ── 판서(칠판) 패널 ── 이미지 모델 없이 코드로 그린다. 글·수식은 분필색, 원고 이미지는 칠판 안쪽에 비율 유지로 붙인다.
-export const BOARD = { width: BOARD_WIDTH, chalk: "#f4f1e8", face: "#1f3a2c", wood: "#6b4423", woodDark: "#4a2e17", maxFont: 64, minFont: 32, fontStep: 4, pad: 0.08, captionFont: 44 } as const;
+export const BOARD = { width: BOARD_WIDTH, chalk: "#f4f1e8", face: "#1f3a2c", wood: "#6b4423", woodDark: "#4a2e17", maxFont: 96, minFont: 32, fontStep: 4, pad: 0.08, captionFont: 44 } as const;
 export type BoardDraw = { panelId: string; width: number; height: number; kind: "text" | "image"; lines?: string[]; image?: Uint8Array | null; caption?: string };
 export type BoardResult = { png: Uint8Array; overflow: boolean; issues: QaIssue[] };
 
@@ -173,7 +173,7 @@ export async function boardPanel(d: BoardDraw): Promise<BoardResult> {
   let overflow = false;
   let image: { input: Buffer; left: number; top: number } | null = null;
   if (d.kind === "text") {
-    // 64px 에서 4px 씩 줄이며 줄바꿈해 높이가 들어가는 가장 큰 글꼴. 최소로도 넘치면 최소 글꼴로 그리고 overflow
+    // 96px 에서 4px 씩 줄이며 줄바꿈해 높이가 들어가는 가장 큰 글꼴. 최소로도 넘치면 최소 글꼴로 그리고 overflow
     let font: number = BOARD.minFont;
     let wrapped: string[] = [];
     for (let f: number = BOARD.maxFont; f >= BOARD.minFont; f -= BOARD.fontStep) {

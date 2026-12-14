@@ -433,7 +433,7 @@ export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderO
 
 // ── 판서 패널 렌더 ── 칠판을 코드로 그린다. 이미지 판서는 원고 이미지를 받아 붙이고, 못 받으면 빈 칠판 + 사람 확인.
 // 못 받은 자산은 panelHash 에 ":unavailable" 을 붙여 저장해, 다음 렌더 때 정상 hash 로 찾지 못하고 다시 받아 본다.
-export const BOARD_VERSION = "c2w-board-v1";
+export const BOARD_VERSION = "c2w-board-v2"; // v2: 판서 글꼴 최대 96px
 export const boardHash = (p: Panel, src: string) => sha256(JSON.stringify([p.id, p.board, p.aspect, src, BOARD_VERSION]));
 export const boardSize = (aspect: string) => ({ width: BOARD_WIDTH, height: Math.round(BOARD_WIDTH / ratio(aspect)) });
 

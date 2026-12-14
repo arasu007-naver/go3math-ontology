@@ -52,7 +52,7 @@
 - board 패널은 이미지 모델 대신 `rasterizer.board(spec)` 로 칠판 PNG(폭 1600, 패널 aspect)를 만든다. 비용 0, 글자 검사 생략.
   `panelHash` 는 board 내용 + 이미지 src + `BOARD_VERSION` 으로 만든다.
 - 글: 분필색(#f4f1e8), 왼쪽 정렬, 여백 8%. 한 줄 안에 글과 `$…$` 수식이 섞일 수 있다(말풍선의 줄 그리기 `lineSvg` 를 색 인자로 재사용).
-  글꼴은 최대 64px 에서 4px 씩 줄이며(최소 32px, 1600 폭 기준) 줄마다 폭에 맞게 줄바꿈(`wrapText`)한 뒤 높이가 들어가면 확정.
+  글꼴은 최대 96px 에서 4px 씩 줄이며(최소 32px, 1600 폭 기준) 줄마다 폭에 맞게 줄바꿈(`wrapText`)한 뒤 높이가 들어가면 확정.
   최소로도 넘치면 그리되 `boardFlagged` 에 넣고 사유 human_review.
 - 이미지: `ctx.fetchImage(src)` 로 받는다. 원고의 이미지 주소는 **공개 http(s) 주소**다(사용자 확인). 기본 구현:
   http(s)·data: 만, 10초, 10MB, content-type image/*, 리다이렉트 최대 3회. 서버 내부망으로 새지 않게 호스트를 DNS 로 풀어

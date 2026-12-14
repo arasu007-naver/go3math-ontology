@@ -169,7 +169,7 @@ interface ConceptBundle {
 
 ### 5.2 판서(칠판) 패널 — 세 템플릿 공용
 - 패널 `board: { kind: "text" | "image", lines?, image?, caption? }`. 패널 전체가 칠판(테두리 = 칠판 테두리)이고 **코드로 그린다**(이미지 모델·비용 없음, `raster.board`).
-- text: `lines` 를 분필색으로 판서(`$…$` 수식 가능, 64→32px 줄바꿈, 넘치면 사람 확인). image: 원고 이미지 번호.
+- text: `lines` 를 분필색으로 판서(`$…$` 수식 가능, 96→32px 줄바꿈, 넘치면 사람 확인). image: 원고 이미지 번호.
 - 원고 이미지(`<img src>`, `![alt](src)`, 같은 src 는 한 번)마다 이미지 판서 패널 정확히 1개. 모델에게는 `[이미지 k: alt]` 만 보내고 주소는 보내지 않는다.
 - 판서 패널은 말풍선·인물·수식 상자 없이. 순서·열거는 overview 에 글 판서 패널이 있어야 하고, 순서는 1..N단계를 모두 적는다(code_check).
 - 이미지 받기(`boardImage.ts`): 공개 http(s)·data:, 10초·10MB·png/jpeg/gif/webp, 리다이렉트 3회, 사설·루프백·링크로컬 주소 거절(IPv4 매핑 IPv6·NAT64·6to4 포함).
