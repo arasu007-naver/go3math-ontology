@@ -13,6 +13,7 @@ export const LAYOUT = {
   pad: 16,
   thumbnailWidth: 400,
 } as const;
+export const BOARD_WIDTH = 1600; // 판서(칠판) 패널 원본 폭
 export const COMPOSE_VERSION = "c2w-compose-v1";
 export const RASTER_VERSION = "c2w-raster-v2"; // v2: 수식 상자가 말풍선·내레이션과 겹치지 않게 배치
 export const SEGMENT_MAX_BYTES = 1.5 * 1024 * 1024; // §11 세그먼트당 1.5MB
@@ -35,7 +36,7 @@ export type QaIssue = { panelId: string | null; code:
     | "formula_render_failed" | "formula_overlap" | "segment_too_large"; detail: string };
 export type Layout = { width: number; panels: PanelLayer[]; segments: Segment[]; episodeHeights: Record<number, number>; qa: QaIssue[] };
 
-const ratio = (aspect: string) => {
+export const ratio = (aspect: string) => {
   const [a, b] = aspect.split(":").map(Number);
   return a > 0 && b > 0 ? a / b : 4 / 3;
 };

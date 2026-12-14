@@ -37,6 +37,7 @@ export type StepPlan = {
   mode: ImageMode;
   panels: number;
   toRender: number; // 아직 원본 그림이 없는 패널
+  boards: number; // toRender 중 판서(칠판) 패널(이미지 모델 비용 없음)
   estimateUsd: number;
   budgetUsd: number;
   imageProvider: string | null;
@@ -46,18 +47,20 @@ export type StepPlan = {
 async function panelCounts(conceptId: number, scriptId: number) {
   const pool = db();
   const s = await pool.query(`SELECT storyboard FROM ${C2W.script} WHERE id = $1`, [scriptId]);
-  const sb = s.rows[0]?.storyboard as { episodes: { panels: { id: string }[] }[] } | undefined;
-  const ids = sb?.episodes.flatMap((e) => e.panels.map((p) => p.id)) ?? [];
+  const sb = s.rows[0]?.storyboard as { episodes: { panels: { id: string; board?: unknown }[] }[] } | undefined;
+  const panels = sb?.episodes.flatMap((e) => e.panels) ?? [];
   const a = await pool.query(`SELECT DISTINCT panel_id FROM ${C2W.asset} WHERE concept_id = $1 AND script_id = $2 AND kind = 'panel_raw' AND NOT stale`, [conceptId, scriptId]);
   const done = new Set(a.rows.map((r) => r.panel_id as string));
-  return { panels: ids.length, toRender: ids.filter((id) => !done.has(id)).length };
+  const todo = panels.filter((p) => !done.has(p.id));
+  // 판서(칠판) 패널은 코드로 그려 이미지 모델 비용이 없다
+  return { panels: panels.length, toRender: todo.length, boards: todo.filter((p) => p.board).length };
 }
 
 export async function planStep(conceptId: number, step: "render" | "compose", env: Record<string, string | undefined> = process.env): Promise<StepPlan> {
   const view = await getJobView(conceptId);
   if (!view) throw new GateError("KG 개념이 없습니다.", 404);
   const mode = imageMode(env);
-  const plan: StepPlan = { step, allowed: false, reason: null, mode, panels: 0, toRender: 0, estimateUsd: 0, budgetUsd: webRenderBudget(env), imageProvider: null, bibleVersion: null };
+  const plan: StepPlan = { step, allowed: false, reason: null, mode, panels: 0, toRender: 0, boards: 0, estimateUsd: 0, budgetUsd: webRenderBudget(env), imageProvider: null, bibleVersion: null };
   if (view.scriptId) Object.assign(plan, await panelCounts(conceptId, view.scriptId));
   if (isRunning(conceptId)) return { ...plan, reason: "실행 중입니다." };
   if (step === "compose") {
@@ -67,7 +70,7 @@ export async function planStep(conceptId: number, step: "render" | "compose", en
   if (view.status !== "script_approved") return { ...plan, reason: "스크립트가 승인된(script_approved) 개념만 렌더합니다." };
   if (mode === "off") return { ...plan, reason: "웹 렌더가 꺼져 있습니다(.env 에 C2W_WEB_RENDER=1, 또는 모킹 C2W_MOCK_MODELS=1)." };
   plan.imageProvider = mode === "mock" ? "mock" : env.C2W_IMAGE_PROVIDER || "gemini";
-  plan.estimateUsd = mode === "mock" ? 0 : Number((plan.toRender * perImageEstimate(env)).toFixed(4));
+  plan.estimateUsd = mode === "mock" ? 0 : Number(((plan.toRender - plan.boards) * perImageEstimate(env)).toFixed(4));
   if (mode === "models") {
     const b = await pgBibleStore(db()).approved();
     if (!b) return { ...plan, reason: "승인된 캐릭터 바이블이 없습니다(/concept2webtoon/bible)." };

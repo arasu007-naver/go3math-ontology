@@ -25,7 +25,7 @@ type Detail = {
   reviews: { id: number; gate: string; decision: string; reason: string | null; actor: string; created_at: string }[];
   assets: { id: number; script_id: number | null; kind: string; panel_id: string | null; stale: boolean }[];
 };
-type StepPlan = { step: "render" | "compose"; allowed: boolean; reason: string | null; mode: string; panels: number; toRender: number; estimateUsd: number; budgetUsd: number; imageProvider: string | null; bibleVersion: number | null };
+type StepPlan = { step: "render" | "compose"; allowed: boolean; reason: string | null; mode: string; panels: number; toRender: number; boards?: number; estimateUsd: number; budgetUsd: number; imageProvider: string | null; bibleVersion: number | null };
 
 const STATUSES = Object.keys(C2W_STATUS_LABEL).filter((s) => s !== "none");
 const REASONS = ["no_index_bundle", "no_problem", "truncated", "formula_unconverted", "verify_error", "human_review", "model_failed", "text_in_image", "image_failed", "bubble_overflow", "bubble_overlap", "budget"];
@@ -509,7 +509,7 @@ function RunStep({ conceptId, step, running, onStarted }: { conceptId: number; s
     const text = step === "compose"
       ? `패널 ${plan.panels}장에 말풍선·수식을 굽고 세그먼트·썸네일을 만듭니다(모델 호출 없음). 시작할까요?`
       : paid
-        ? `패널 ${plan.toRender}장을 ${plan.imageProvider} 로 그립니다.\n예상 비용 약 $${plan.estimateUsd.toFixed(2)}(장당 추정, 재생성·글자 검사 별도), 이번 실행 예산 $${plan.budgetUsd}.\n캐릭터 바이블 v${plan.bibleVersion}. 시작할까요?`
+        ? `패널 ${plan.toRender}장을 ${plan.imageProvider} 로 그립니다${plan.boards ? `(칠판 ${plan.boards}장은 코드로, 비용 없음)` : ""}.\n예상 비용 약 $${plan.estimateUsd.toFixed(2)}(장당 추정, 재생성·글자 검사 별도), 이번 실행 예산 $${plan.budgetUsd}.\n캐릭터 바이블 v${plan.bibleVersion}. 시작할까요?`
         : `모킹으로 패널 ${plan.toRender}장을 그립니다(유료 호출 0). 시작할까요?`;
     if (!window.confirm(text)) return;
     setBusy(true);
@@ -573,12 +573,18 @@ function PanelCard({ p, issues, action }: { p: Panel; issues: Issue[]; action?: 
     <div className={`rounded border p-2 ${issues.some((i) => i.severity === "error") ? "border-red-500/50" : "border-white/10"}`}>
       <div className="flex items-center justify-between gap-2" data-testid="c2w-panel-label">
         <div className="flex gap-2 text-[10px] text-gray-400 min-w-0">
-          <span className="font-mono text-gray-200">{p.id}</span><span className="text-orange-300">{p.beat}{p.index !== undefined ? ` ${p.index}` : ""}</span><span>{p.shot}</span><span>{p.aspect}</span>{p.quizRole && <span>퀴즈 {p.quizRole}</span>}
+          <span className="font-mono text-gray-200">{p.id}</span><span className="text-orange-300">{p.beat}{p.index !== undefined ? ` ${p.index}` : ""}</span>{p.board && <span className="text-emerald-300">{p.board.kind === "image" ? `칠판(이미지 ${p.board.image})` : `칠판(글 ${p.board.lines?.length ?? 0}줄)`}</span>}<span>{p.shot}</span><span>{p.aspect}</span>{p.quizRole && <span>퀴즈 {p.quizRole}</span>}
         </div>
         {action}
       </div>
       <p className="text-gray-300 mt-0.5">{p.scene}</p>
-      <p className="text-gray-500">그림 지시: {p.imagePrompt}</p>
+      {p.board ? (
+        <div className="text-emerald-200">
+          {p.board.kind === "image" ? <p>판서 이미지 {p.board.image}{p.board.caption ? ` · ${p.board.caption}` : ""}</p> : p.board.lines?.map((l, k) => <MathView key={k} text={l} inline as="p" />)}
+        </div>
+      ) : (
+        <p className="text-gray-500">그림 지시: {p.imagePrompt}</p>
+      )}
       {p.bubbles.map((b, k) => (
         <div key={k} className="flex gap-1"><span className="text-sky-300 shrink-0">{b.speaker}({b.kind})</span><MathView text={b.text} inline as="span" /></div>
       ))}
