@@ -1,5 +1,5 @@
 import { checkLatex, inlineFormulas, toLatex } from "./latex.ts";
-import { DEFAULT_SPEC, type BeatSpec } from "./beats.ts";
+import { DEFAULT_SPEC, unitBeat, type BeatSpec } from "./beats.ts";
 import { BUBBLE_KINDS, ISSUE_TYPES, SHOTS, type Issue, type Outline, type Panel, type Storyboard, type Verification } from "./types.ts";
 
 // §5·§6·§7 코드 검증. 스키마 검사는 오류 문자열(재요청 사유)을, 코드 검사는 Issue[] 를 돌려준다.
@@ -27,7 +27,7 @@ export function beatOrderError(kinds: string[], spec: BeatSpec = DEFAULT_SPEC, i
   const missing = beats.filter((b) => !kinds.includes(b));
   if (missing.length) return `beat_missing:${missing.join(",")}`;
   if (spec.template === "default") return null;
-  const unit = beats[1];
+  const unit = unitBeat(spec)!;
   const idx = kinds.flatMap((k, i) => (k === unit ? [indices[i]] : []));
   if (!idx.every((n) => Number.isInteger(n) && (n as number) >= 1)) return `beat_index:${unit} 에 index(1 이상 정수)가 없다`;
   const nums = idx as number[];

@@ -539,7 +539,7 @@ test("원고 템플릿: 순서·열거 원고는 템플릿 beat 로 스크립트
   const r = await runScriptStage(ctxOf(store, w), rawConcept(), { manuscript: steps });
   assert.equal(r.status, "script_review");
   const s = store.scripts[0];
-  assert.deepEqual(s.outline!.beats.map((b) => `${b.kind}${b.index ?? ""}`), ["overview", "step1", "step2", "step3", "recap"]);
+  assert.deepEqual(s.outline!.beats.map((b) => `${b.kind}${b.index ?? ""}`), ["situation", "overview", "step1", "step2", "step3", "recap"]);
   assert.ok(s.storyboard.episodes[0].panels.length >= 12);
   assert.deepEqual(s.verification!.issues, []);
   // step 2 패널을 모두 빼면 beat 오류

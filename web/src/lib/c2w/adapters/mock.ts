@@ -1,4 +1,4 @@
-import { DEFAULT_SPEC, type BeatSpec } from "../beats.ts";
+import { DEFAULT_SPEC, unitBeat, type BeatSpec } from "../beats.ts";
 import { type BeatKind, type ImageModel, type Outline, type Panel, type Storyboard, type TextModel, type TextOutput } from "../types.ts";
 
 // 모킹 어댑터: 유료 호출 없이 파이프라인을 끝까지 돌려 보는 용도(테스트, dev 서버의 C2W_MOCK_MODELS=1).
@@ -11,11 +11,11 @@ const perUnit = (n: number) => (n * 2 + 4 <= 24 ? Math.max(2, Math.ceil(8 / n)) 
 
 export function mockOutline(title: string, spec: BeatSpec = DEFAULT_SPEC): Outline {
   if (spec.template !== "default") {
-    const [first, unit, last] = spec.beats;
-    const units = Array.from({ length: unitsOf(spec) }, (_, i) => ({ kind: unit, index: i + 1, title: `${i + 1}번째`, summary: `${title} ${i + 1}번째`, sources: ["concept"] }));
+    const unit = unitBeat(spec);
+    const units = Array.from({ length: unitsOf(spec) }, (_, i) => ({ kind: unit!, index: i + 1, title: `${i + 1}번째`, summary: `${title} ${i + 1}번째`, sources: ["concept"] }));
     return {
       learningGoals: [`${title}의 흐름을 설명할 수 있다`],
-      beats: [{ kind: first, summary: "전체 흐름", sources: ["concept"] }, ...units, { kind: last, summary: "다시 짚기", sources: ["concept"] }],
+      beats: spec.beats.flatMap((k) => (k === unit ? units : [{ kind: k, summary: `${title} ${k}`, sources: ["concept"] }])),
       prereqRecap: [],
       episodeCount: 1,
     };
@@ -39,9 +39,9 @@ const PLAN: [BeatKind, number][] = [["hook", 2], ["intuition", 3], ["definition"
 
 function planOf(spec: BeatSpec): [BeatKind, number, number?][] {
   if (spec.template === "default") return PLAN;
-  const [first, unit, last] = spec.beats;
+  const unit = unitBeat(spec);
   const n = unitsOf(spec);
-  return [[first, 2], ...Array.from({ length: n }, (_, i): [BeatKind, number, number] => [unit, perUnit(n), i + 1]), [last, 2]];
+  return spec.beats.flatMap((k): [BeatKind, number, number?][] => (k === unit ? Array.from({ length: n }, (_, i): [BeatKind, number, number] => [k, perUnit(n), i + 1]) : [[k, 2]]));
 }
 
 export function mockStoryboard(title: string, conceptId = 0, spec: BeatSpec = DEFAULT_SPEC): Storyboard {

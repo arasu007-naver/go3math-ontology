@@ -1,10 +1,10 @@
 import { bundleText } from "./bundle.ts";
 import { ASPECTS, MAX_BUBBLES, PANEL_RANGE } from "./validate.ts";
-import { BEAT_GUIDE, beatSpec, type BeatSpec } from "./beats.ts";
+import { BEAT_GUIDE, beatSpec, unitBeat, type BeatSpec } from "./beats.ts";
 import { BEATS, BUBBLE_KINDS, ISSUE_TYPES, SHOTS, type BeatKind, type ConceptBundle, type Issue, type Outline, type Storyboard, type TextRequest } from "./types.ts";
 
 // §5~§7 프롬프트. 버전을 바꾸면 멱등 키가 바뀌어 다시 만든다.
-export const PROMPT_VERSIONS = { outline: "c2w-outline-v1", script: "c2w-script-v1", verify: "c2w-verify-v1", revise: "c2w-revise-v1" } as const;
+export const PROMPT_VERSIONS = { outline: "c2w-outline-v2", script: "c2w-script-v2", verify: "c2w-verify-v1", revise: "c2w-revise-v2" } as const; // v2: 판서 패널·순서 situation
 
 const AUDIENCE = `독자: 한국 고등학생(수능 준비). 휴대폰 세로 스크롤 웹툰. 말투는 친근하지만 정확하게.
 캐릭터(고정, D4): seoyeon(질문하는 학생), minjun(설명하는 학생), teacher(선생님).
@@ -35,11 +35,12 @@ const unitWord = (spec: BeatSpec) => (spec.template === "steps" ? "단계" : "�
 const guideLines = (spec: BeatSpec) => spec.beats.map((k) => `- ${k}: ${BEAT_GUIDE[k]}`).join("\n");
 function templateRules(spec: BeatSpec): string {
   if (spec.template === "default") return "";
-  const [first, unit, last] = spec.beats;
+  const unit = unitBeat(spec);
   const w = unitWord(spec);
+  const flow = spec.beats.map((k) => (k === unit ? `${unit}(${w}마다 1개, index 1부터${spec.template === "steps" ? " 차례로" : ""}, title 은 ${w} 이름)` : `${k}(1개)`)).join(" → ");
   return [
     TEMPLATE_INTRO[spec.template],
-    `beats 구성: ${first}(1개) → ${unit}(${w}마다 1개, index 1부터${spec.template === "steps" ? " 차례로" : ""}, title 은 ${w} 이름) → ${last}(1개).`,
+    `beats 구성: ${flow}.`,
     spec.count > 0 ? `${w} 수: ${spec.count}개(원고의 ${w}와 같게). 원고 번호가 건너뛰어도 index 는 1부터 빈틈없이 다시 매긴다.` : `${w}는 원고에 적힌 대로 나눈다. index 는 1부터 빈틈없이 다시 매긴다.`,
     `beat 별 목적:\n${guideLines(spec)}`,
   ].join("\n");
@@ -57,9 +58,9 @@ visual 에는 "무엇을 보여 줄지"만 적고, 수식은 formulas 에 LaTeX 
 const QUIZ_RULE = `- summary_quiz 는 문제 패널(quizRole "question")과 답 패널(quizRole "answer")을 나눈다.\n`;
 export function scriptSystem(spec: BeatSpec): string {
   if (spec.template === "default") return SCRIPT_SYSTEM;
-  const [first, unit, last] = spec.beats;
+  const unit = unitBeat(spec);
   const w = unitWord(spec);
-  const rule = `- beat 는 ${first} → ${unit} → ${last}. ${unit} 패널에는 index(${w} 번호)를 적는다. 한 ${w}가 여러 컷이어도 된다(같은 index 를 이어서).${spec.count > 0 ? ` ${w} ${spec.count}개를 모두 다룬다.` : ""}\n`;
+  const rule = `- beat 는 ${spec.beats.join(" → ")}. ${unit} 패널에는 index(${w} 번호)를 적는다. 한 ${w}가 여러 컷이어도 된다(같은 index 를 이어서).${spec.count > 0 ? ` ${w} ${spec.count}개를 모두 다룬다.` : ""}\n`;
   return `${SCRIPT_SYSTEM.replace(QUIZ_RULE, rule)}\n${TEMPLATE_INTRO[spec.template]}`;
 }
 

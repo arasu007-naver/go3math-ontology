@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { beatSpec, countUnits, detectTemplate } from "./beats.ts";
+import { beatSpec, bigTitle, countUnits, detectTemplate, extractImages, modelManuscript, plainLines } from "./beats.ts";
 import { buildManuscript } from "./manuscript.ts";
 import { BEATS, type Outline } from "./types.ts";
 
@@ -32,8 +32,8 @@ test("단계·항목 수 세기", () => {
 });
 
 test("beatSpec: 템플릿별 beat 목록", () => {
-  assert.deepEqual(beatSpec(STEPS_MS), { template: "steps", beats: ["overview", "step", "recap"], count: 3 });
-  assert.deepEqual(beatSpec(LIST_MS), { template: "list", beats: ["overview", "item", "recap"], count: 2 });
+  assert.deepEqual(beatSpec(STEPS_MS), { template: "steps", beats: ["situation", "overview", "step", "recap"], count: 3, images: [] });
+  assert.deepEqual(beatSpec(LIST_MS), { template: "list", beats: ["overview", "item", "recap"], count: 2, images: [] });
   assert.deepEqual(beatSpec(undefined).beats, BEATS);
   assert.equal(beatSpec("원고X").template, "default");
 });
@@ -51,15 +51,15 @@ const outlineOf = (kinds: [string, number?][]) => ({
 const stepsSpec = beatSpec(STEPS_MS);
 
 test("순서 개요 검증: 구조·번호·개수", () => {
-  assert.equal(validateOutline(outlineOf([["overview"], ["step", 1], ["step", 2], ["step", 3], ["recap"]]), stepsSpec), null);
-  assert.match(validateOutline(outlineOf([["overview"], ["step", 1], ["step", 2], ["step", 3]]), stepsSpec) ?? "", /beat_missing:recap/);
-  assert.match(validateOutline(outlineOf([["step", 1], ["overview"], ["step", 2], ["step", 3], ["recap"]]), stepsSpec) ?? "", /beat_order/);
-  assert.match(validateOutline(outlineOf([["overview"], ["step", 1], ["step", 3], ["step", 2], ["recap"]]), stepsSpec) ?? "", /beat_index/);
-  assert.match(validateOutline(outlineOf([["overview"], ["step"], ["step", 2], ["step", 3], ["recap"]]), stepsSpec) ?? "", /beat_index/);
-  assert.match(validateOutline(outlineOf([["overview"], ["step", 1], ["step", 2], ["recap"]]), stepsSpec) ?? "", /beat_count:2\/3/);
-  assert.match(validateOutline(outlineOf([["overview"], ["hook"], ["recap"]]), stepsSpec) ?? "", /schema:beat_kind:hook/);
+  assert.equal(validateOutline(outlineOf([["situation"], ["overview"], ["step", 1], ["step", 2], ["step", 3], ["recap"]]), stepsSpec), null);
+  assert.match(validateOutline(outlineOf([["situation"], ["overview"], ["step", 1], ["step", 2], ["step", 3]]), stepsSpec) ?? "", /beat_missing:recap/);
+  assert.match(validateOutline(outlineOf([["situation"], ["step", 1], ["overview"], ["step", 2], ["step", 3], ["recap"]]), stepsSpec) ?? "", /beat_order/);
+  assert.match(validateOutline(outlineOf([["situation"], ["overview"], ["step", 1], ["step", 3], ["step", 2], ["recap"]]), stepsSpec) ?? "", /beat_index/);
+  assert.match(validateOutline(outlineOf([["situation"], ["overview"], ["step"], ["step", 2], ["step", 3], ["recap"]]), stepsSpec) ?? "", /beat_index/);
+  assert.match(validateOutline(outlineOf([["situation"], ["overview"], ["step", 1], ["step", 2], ["recap"]]), stepsSpec) ?? "", /beat_count:2\/3/);
+  assert.match(validateOutline(outlineOf([["situation"], ["overview"], ["hook"], ["recap"]]), stepsSpec) ?? "", /schema:beat_kind:hook/);
   // 개수를 셀 수 없는 원고는 개수 검사를 건너뛴다
-  assert.equal(validateOutline(outlineOf([["overview"], ["step", 1], ["step", 2], ["recap"]]), { ...stepsSpec, count: 0 }), null);
+  assert.equal(validateOutline(outlineOf([["situation"], ["overview"], ["step", 1], ["step", 2], ["recap"]]), { ...stepsSpec, count: 0 }), null);
 });
 
 test("열거 개요 검증: 항목 순서 무관, 빠지면 오류", () => {
@@ -71,23 +71,23 @@ test("열거 개요 검증: 항목 순서 무관, 빠지면 오류", () => {
 test("프롬프트: 템플릿별 지시문·스키마·버전", () => {
   const b = buildBundle(rawConcept()).bundle;
   const r = outlineRequest(b, STEPS_MS);
-  assert.equal(r.promptVersion, "c2w-outline-v1+ms+steps");
-  assert.deepEqual((r.schema as { properties: { beats: { items: { properties: { kind: { enum: string[] } } } } } }).properties.beats.items.properties.kind.enum, ["overview", "step", "recap"]);
+  assert.equal(r.promptVersion, "c2w-outline-v2+ms+steps");
+  assert.deepEqual((r.schema as { properties: { beats: { items: { properties: { kind: { enum: string[] } } } } } }).properties.beats.items.properties.kind.enum, ["situation", "overview", "step", "recap"]);
   assert.ok(!r.system.includes("hook") && r.system.includes("overview"));
   assert.match(r.system, /3/);
   assert.equal(r.beatSpec?.template, "steps");
-  assert.equal(outlineRequest(b).promptVersion, "c2w-outline-v1");
-  assert.equal(outlineRequest(b, "원고X").promptVersion, "c2w-outline-v1+ms");
+  assert.equal(outlineRequest(b).promptVersion, "c2w-outline-v2");
+  assert.equal(outlineRequest(b, "원고X").promptVersion, "c2w-outline-v2+ms");
   assert.match(outlineRequest(b).system, /hook → intuition/);
   const o = outlineOf([["overview"], ["item", 1], ["item", 2], ["recap"]]) as unknown as Outline;
   const s = scriptRequest(b, o, LIST_MS);
-  assert.equal(s.promptVersion, "c2w-script-v1+ms+list");
+  assert.equal(s.promptVersion, "c2w-script-v2+ms+list");
   assert.ok(!s.system.includes("summary_quiz"));
 });
 
 test("아주 큰 index 는 메모리를 쓰지 않고 beat 오류로 끝난다", () => {
   for (const big of [1e9, 2 ** 32, 1e300]) {
-    const r = validateOutline(outlineOf([["overview"], ["step", 1], ["step", big], ["recap"]]), { ...stepsSpec, count: 0 });
+    const r = validateOutline(outlineOf([["situation"], ["overview"], ["step", 1], ["step", big], ["recap"]]), { ...stepsSpec, count: 0 });
     assert.match(r ?? "", /beat_index/);
   }
 });
@@ -96,7 +96,7 @@ test("원고 단계 번호가 건너뛰어도(1,2,4) 1..3 으로 다시 매기�
   const gapMs = "[템플릿] 순서\n[칠판 내용]\n1단계: a\n2단계: b\n4단계: d";
   const spec = beatSpec(gapMs);
   assert.equal(spec.count, 3);
-  assert.equal(validateOutline(outlineOf([["overview"], ["step", 1], ["step", 2], ["step", 3], ["recap"]]), spec), null);
+  assert.equal(validateOutline(outlineOf([["situation"], ["overview"], ["step", 1], ["step", 2], ["step", 3], ["recap"]]), spec), null);
   assert.match(outlineRequest(buildBundle(rawConcept()).bundle, gapMs).system, /빈틈없이 다시 매긴다/);
 });
 
@@ -109,4 +109,30 @@ test("열거: 같은 항목 번호가 떨어져서 다시 나오면 오류", () 
 test("열거 항목 세기: 머리줄 뒤 빈 줄, 번호 목록도 센다", () => {
   assert.equal(countUnits("[템플릿] 열거\n[칠판 내용]\n\n- a\n- b\n- c\n\n[진행]\n- x", "list"), 3);
   assert.equal(countUnits("[템플릿] 열거\n[칠판 내용]\n1. a\n2) b", "list"), 2);
+});
+
+
+// ── 판서: 원고(HTML/MD) 해석 ──
+const HTML_MS = `<p>[템플릿] 순서</p><p>[대제목] 논술 문제 풀이</p><p>[칠판 내용]</p><p>1단계: 키워드 &amp; 핵심 개념</p><p>2단계: 전략</p>
+<p><img alt="도형 A" src="https://ex.com/a.png"></p>
+![그래프 B](https://ex.com/b.png "제목")
+<img src='https://ex.com/a.png'/>`;
+
+test("HTML 원고: 평문 줄로 바꿔 템플릿·단계·대제목을 읽는다", () => {
+  assert.ok(plainLines(HTML_MS).includes("1단계: 키워드 & 핵심 개념"));
+  assert.equal(detectTemplate(HTML_MS), "steps");
+  assert.equal(countUnits(HTML_MS, "steps"), 2);
+  assert.equal(bigTitle(HTML_MS), "논술 문제 풀이");
+  assert.equal(bigTitle("[템플릿] 순서\n본문"), null);
+  assert.equal(countUnits("<p>[템플릿] 열거</p><p>[칠판 내용]</p><ul><li>가</li><li>나</li></ul>", "list"), 2);
+});
+
+test("이미지 추출: img·md, 나온 순서, 같은 src 는 한 번", () => {
+  assert.deepEqual(extractImages(HTML_MS), [{ src: "https://ex.com/a.png", alt: "도형 A" }, { src: "https://ex.com/b.png", alt: "그래프 B" }]);
+  assert.deepEqual(beatSpec(HTML_MS).images.length, 2);
+  assert.equal(beatSpec("원고 ![x](https://e.com/x.png)").images.length, 1); // default 도 이미지를 가진다
+  const m = modelManuscript(HTML_MS);
+  assert.ok(m.includes("[이미지 1: 도형 A]") && m.includes("[이미지 2: 그래프 B]"));
+  assert.ok(!m.includes("https://ex.com"));
+  assert.equal((m.match(/\[이미지 1/g) ?? []).length, 2); // 같은 이미지는 같은 번호
 });

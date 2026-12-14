@@ -47,9 +47,9 @@ export type BundleFlag = "no_index_bundle" | "no_problem" | "truncated" | "formu
 
 // §5 교육 개요
 export const BEATS = ["hook", "intuition", "definition", "example", "misconception", "summary_quiz"] as const; // default 템플릿
-export const STEP_BEATS = ["overview", "step", "recap"] as const; // 순서 템플릿
+export const STEP_BEATS = ["situation", "overview", "step", "recap"] as const; // 순서 템플릿
 export const LIST_BEATS = ["overview", "item", "recap"] as const; // 열거 템플릿
-export const ALL_BEATS = [...BEATS, "overview", "step", "item", "recap"] as const;
+export const ALL_BEATS = [...BEATS, "situation", "overview", "step", "item", "recap"] as const;
 export type BeatKind = (typeof ALL_BEATS)[number];
 export interface Beat {
   kind: BeatKind;
