@@ -40,7 +40,7 @@ function templateRules(spec: BeatSpec): string {
   return [
     TEMPLATE_INTRO[spec.template],
     `beats 구성: ${first}(1개) → ${unit}(${w}마다 1개, index 1부터${spec.template === "steps" ? " 차례로" : ""}, title 은 ${w} 이름) → ${last}(1개).`,
-    spec.count > 0 ? `${w} 수: ${spec.count}개(원고의 ${w}와 같게).` : `${w}는 원고에 적힌 대로 나눈다.`,
+    spec.count > 0 ? `${w} 수: ${spec.count}개(원고의 ${w}와 같게). 원고 번호가 건너뛰어도 index 는 1부터 빈틈없이 다시 매긴다.` : `${w}는 원고에 적힌 대로 나눈다. index 는 1부터 빈틈없이 다시 매긴다.`,
     `beat 별 목적:\n${guideLines(spec)}`,
   ].join("\n");
 }

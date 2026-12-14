@@ -32,6 +32,8 @@ export function beatOrderError(kinds: string[], spec: BeatSpec = DEFAULT_SPEC, i
   if (!idx.every((n) => Number.isInteger(n) && (n as number) >= 1)) return `beat_index:${unit} 에 index(1 이상 정수)가 없다`;
   const nums = idx as number[];
   if (spec.template === "steps" && nums.some((n, i) => i > 0 && n < nums[i - 1])) return `beat_index:${unit} 번호가 줄어든다(${nums.join(",")})`;
+  const again = nums.find((n, i) => i > 0 && n !== nums[i - 1] && nums.slice(0, i - 1).includes(n));
+  if (again !== undefined) return `beat_index:${unit} ${again} 이(가) 떨어져서 다시 나온다(한 ${unit} 의 컷은 이어서)`;
   const max = Math.max(...nums);
   const distinct = new Set(nums).size;
   if (max > distinct) {

@@ -91,3 +91,22 @@ test("아주 큰 index 는 메모리를 쓰지 않고 beat 오류로 끝난다",
     assert.match(r ?? "", /beat_index/);
   }
 });
+
+test("원고 단계 번호가 건너뛰어도(1,2,4) 1..3 으로 다시 매기면 통과하고, 지시문이 다시 매기라고 말한다", () => {
+  const gapMs = "[템플릿] 순서\n[칠판 내용]\n1단계: a\n2단계: b\n4단계: d";
+  const spec = beatSpec(gapMs);
+  assert.equal(spec.count, 3);
+  assert.equal(validateOutline(outlineOf([["overview"], ["step", 1], ["step", 2], ["step", 3], ["recap"]]), spec), null);
+  assert.match(outlineRequest(buildBundle(rawConcept()).bundle, gapMs).system, /빈틈없이 다시 매긴다/);
+});
+
+test("열거: 같은 항목 번호가 떨어져서 다시 나오면 오류", () => {
+  const listSpec = beatSpec(LIST_MS);
+  assert.match(validateOutline(outlineOf([["overview"], ["item", 1], ["item", 2], ["item", 1], ["recap"]]), listSpec) ?? "", /beat_index/);
+  assert.equal(validateOutline(outlineOf([["overview"], ["item", 2], ["item", 2], ["item", 1], ["recap"]]), listSpec), null); // 이어서 반복은 허용
+});
+
+test("열거 항목 세기: 머리줄 뒤 빈 줄, 번호 목록도 센다", () => {
+  assert.equal(countUnits("[템플릿] 열거\n[칠판 내용]\n\n- a\n- b\n- c\n\n[진행]\n- x", "list"), 3);
+  assert.equal(countUnits("[템플릿] 열거\n[칠판 내용]\n1. a\n2) b", "list"), 2);
+});

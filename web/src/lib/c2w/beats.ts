@@ -43,12 +43,17 @@ export function countUnits(manuscript: string, t: Template): number {
     return nums.size;
   }
   if (t === "list") {
+    // [칠판 내용] 다음 줄부터 다음 [머리줄] 전까지. 맨 앞 빈 줄은 건너뛰고, 항목이 나온 뒤 빈 줄에서 멈춘다
     const start = lines.findIndex((l) => l.trim() === "[칠판 내용]");
     if (start < 0) return 0;
     let n = 0;
     for (const l of lines.slice(start + 1)) {
-      if (l.trim() === "" || l.trim().startsWith("[")) break;
-      if (/^\s*[-•]\s+/.test(l)) n++;
+      if (l.trim().startsWith("[")) break;
+      if (l.trim() === "") {
+        if (n) break;
+        continue;
+      }
+      if (/^\s*(?:[-•*]|\d+[.)])\s+/.test(l)) n++;
     }
     return n;
   }
