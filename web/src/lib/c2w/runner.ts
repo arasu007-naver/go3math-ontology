@@ -7,6 +7,7 @@ import type { Rasterizer } from "./raster.ts";
 import { checkText, describeText } from "./textCheck.ts";
 import { castText, pickReferences, type Bible, type SheetImage } from "./bible.ts";
 import { maskJson, maskSecrets } from "./mask.ts";
+import { beatSpec } from "./beats.ts";
 import { outlineRequest, PROMPT_VERSIONS, reviseRequest, scriptRequest, verifyRequest } from "./prompt.ts";
 import {
   codeCheck, hasErrors, mergeVerification, normalizeOutline, normalizeStoryboard, validateOutline, validateStoryboard, validateVerification,
@@ -224,7 +225,8 @@ export async function runScriptStage(ctx: RunCtx, raw: RawConceptData, opts: { b
   };
 
   // 단계 2 개요(작성 모델)
-  const o = await callText<Outline>(ctx, ctx.writer, outlineRequest(bundle, manuscript), validateOutline, conceptId, effHash, acc, forced);
+  const spec = beatSpec(manuscript); // 원고 템플릿(default·순서·열거)의 beat 구성
+  const o = await callText<Outline>(ctx, ctx.writer, outlineRequest(bundle, manuscript), (j) => validateOutline(j, spec), conceptId, effHash, acc, forced);
   if (!o.json) return fail(o.error === "not_configured" || !o.error?.startsWith("schema") ? "model_failed" : "outline_invalid", o.error);
   const outline = normalizeOutline(o.json);
   await setStatus(ctx, job, "outlined");
@@ -239,7 +241,7 @@ export async function runScriptStage(ctx: RunCtx, raw: RawConceptData, opts: { b
   // 단계 4 검증(검증 모델 + 코드 검사) → error 면 작성 모델이 1회 수정 → 재검증
   const verify = async (sb: Storyboard): Promise<Verification | null> => {
     const v = await callText<Verification>(ctx, ctx.verifier, verifyRequest(bundle, sb), validateVerification, conceptId, sha256(effHash + JSON.stringify(sb)), acc, forced);
-    return v.json ? mergeVerification(v.json, codeCheck(sb)) : null;
+    return v.json ? mergeVerification(v.json, codeCheck(sb, spec)) : null;
   };
   let verification = await verify(storyboard);
   if (!verification) return fail("model_failed");
@@ -288,7 +290,7 @@ export async function editScript(store: C2wStore, conceptId: number, storyboardJ
   if (bad) throw new GateError(`스크립트 형식 오류: ${bad}`, 400);
   const prev = (await store.getScript(job.currentScriptId))!;
   const { storyboard } = normalizeStoryboard(storyboardJson, conceptId);
-  const issues = codeCheck(storyboard);
+  const issues = codeCheck(storyboard, beatSpec(prev.manuscript));
   const script = await store.insertScript({ ...prev, storyboard, verification: { verdict: hasErrors(issues) ? "fix" : "pass", issues }, manualEdit: true, approvedBy: null, approvedAt: null });
   await store.markStale(conceptId, script.id);
   await store.addReview({ conceptId, scriptId: script.id, gate: "script", decision: "edit", before: prev.storyboard, after: storyboard, reason: reason ?? null, actor });

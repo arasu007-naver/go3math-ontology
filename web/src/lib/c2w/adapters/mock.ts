@@ -1,10 +1,25 @@
+import { DEFAULT_SPEC, type BeatSpec } from "../beats.ts";
 import { type BeatKind, type ImageModel, type Outline, type Panel, type Storyboard, type TextModel, type TextOutput } from "../types.ts";
 
 // 모킹 어댑터: 유료 호출 없이 파이프라인을 끝까지 돌려 보는 용도(테스트, dev 서버의 C2W_MOCK_MODELS=1).
 // 결과는 입력만으로 정해진다(같은 입력 → 같은 출력). 실제 수학 내용은 만들지 않는다.
 const titleOf = (user: string) => /\[concept\] ([^\n(]+)/.exec(user)?.[1]?.trim() ?? /\[개념\] ([^\n(]+)/.exec(user)?.[1]?.trim() ?? "개념";
 
-export function mockOutline(title: string): Outline {
+// 순서·열거: 원고 개수(없으면 3)만큼 단위를 만들고, 1화 12컷 이상이 되게 단위당 컷 수를 정한다
+const unitsOf = (spec: BeatSpec) => (spec.count > 0 ? spec.count : 3);
+const perUnit = (n: number) => (n * 2 + 4 <= 24 ? Math.max(2, Math.ceil(8 / n)) : 1);
+
+export function mockOutline(title: string, spec: BeatSpec = DEFAULT_SPEC): Outline {
+  if (spec.template !== "default") {
+    const [first, unit, last] = spec.beats;
+    const units = Array.from({ length: unitsOf(spec) }, (_, i) => ({ kind: unit, index: i + 1, title: `${i + 1}번째`, summary: `${title} ${i + 1}번째`, sources: ["concept"] }));
+    return {
+      learningGoals: [`${title}의 흐름을 설명할 수 있다`],
+      beats: [{ kind: first, summary: "전체 흐름", sources: ["concept"] }, ...units, { kind: last, summary: "다시 짚기", sources: ["concept"] }],
+      prereqRecap: [],
+      episodeCount: 1,
+    };
+  }
   return {
     learningGoals: [`${title}의 뜻을 설명할 수 있다`],
     beats: [
@@ -22,15 +37,23 @@ export function mockOutline(title: string): Outline {
 
 const PLAN: [BeatKind, number][] = [["hook", 2], ["intuition", 3], ["definition", 2], ["example", 3], ["misconception", 2], ["summary_quiz", 2]];
 
-export function mockStoryboard(title: string, conceptId = 0): Storyboard {
+function planOf(spec: BeatSpec): [BeatKind, number, number?][] {
+  if (spec.template === "default") return PLAN;
+  const [first, unit, last] = spec.beats;
+  const n = unitsOf(spec);
+  return [[first, 2], ...Array.from({ length: n }, (_, i): [BeatKind, number, number] => [unit, perUnit(n), i + 1]), [last, 2]];
+}
+
+export function mockStoryboard(title: string, conceptId = 0, spec: BeatSpec = DEFAULT_SPEC): Storyboard {
   const panels: Panel[] = [];
-  for (const [beat, n] of PLAN) {
+  for (const [beat, n, index] of planOf(spec)) {
     for (let k = 0; k < n; k++) {
       const no = String(panels.length + 1).padStart(2, "0");
       const quizRole = beat === "summary_quiz" ? (k === 0 ? "question" : "answer") : undefined;
       panels.push({
         id: `e1p${no}`,
         beat,
+        ...(index ? { index } : {}),
         shot: beat === "definition" ? "diagram" : k === 0 ? "wide" : "medium",
         scene: `${title} — ${beat} 장면 ${k + 1}`,
         characters: [{ id: k % 2 ? "minjun" : "seoyeon", expression: "curious", pose: "pointing", position: "left" }],
@@ -55,7 +78,7 @@ export function createMockText(provider: "mock" = "mock", model = "mock-text"): 
     model,
     async generate(r, validate): Promise<TextOutput> {
       const title = titleOf(r.user);
-      const json = r.stage === "outline" ? mockOutline(title) : r.stage === "verify" ? { verdict: "pass", issues: [] } : mockStoryboard(title);
+      const json = r.stage === "outline" ? mockOutline(title, r.beatSpec) : r.stage === "verify" ? { verdict: "pass", issues: [] } : mockStoryboard(title, 0, r.beatSpec);
       const bad = validate(json);
       return { json, raw: { mock: true, stage: r.stage }, model, latencyMs: 0, usage: { inputTokens: 0, outputTokens: 0 }, ...(bad ? { error: bad } : {}) };
     },

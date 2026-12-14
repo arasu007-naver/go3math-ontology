@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { beatSpec, countUnits, detectTemplate } from "./beats.ts";
 import { buildManuscript } from "./manuscript.ts";
-import { BEATS } from "./types.ts";
+import { BEATS, type Outline } from "./types.ts";
 
 const cs = [{ title: "A", statement: "a" }, { title: "B", statement: "b" }, { title: "C", statement: "c" }];
 const STEPS_MS = buildManuscript("steps", cs);
@@ -72,14 +72,14 @@ test("프롬프트: 템플릿별 지시문·스키마·버전", () => {
   const b = buildBundle(rawConcept()).bundle;
   const r = outlineRequest(b, STEPS_MS);
   assert.equal(r.promptVersion, "c2w-outline-v1+ms+steps");
-  assert.deepEqual((r.schema as any).properties.beats.items.properties.kind.enum, ["overview", "step", "recap"]);
+  assert.deepEqual((r.schema as { properties: { beats: { items: { properties: { kind: { enum: string[] } } } } } }).properties.beats.items.properties.kind.enum, ["overview", "step", "recap"]);
   assert.ok(!r.system.includes("hook") && r.system.includes("overview"));
   assert.match(r.system, /3/);
   assert.equal(r.beatSpec?.template, "steps");
   assert.equal(outlineRequest(b).promptVersion, "c2w-outline-v1");
   assert.equal(outlineRequest(b, "원고X").promptVersion, "c2w-outline-v1+ms");
   assert.match(outlineRequest(b).system, /hook → intuition/);
-  const o = outlineOf([["overview"], ["item", 1], ["item", 2], ["recap"]]) as any;
+  const o = outlineOf([["overview"], ["item", 1], ["item", 2], ["recap"]]) as unknown as Outline;
   const s = scriptRequest(b, o, LIST_MS);
   assert.equal(s.promptVersion, "c2w-script-v1+ms+list");
   assert.ok(!s.system.includes("summary_quiz"));

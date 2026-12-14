@@ -443,7 +443,7 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
             {d.script.outline.learningGoals.map((g) => <p key={g}>목표: {g}</p>)}
             <ol className="list-decimal ml-4 mt-1">
               {d.script.outline.beats.map((b, i) => (
-                <li key={i}><span className="text-orange-300">{b.kind}</span> {b.summary ?? b.problem ?? (b.wrong ? `${b.wrong} → ${b.right}` : "")} <span className="text-gray-500">[{b.sources.join(", ")}]</span></li>
+                <li key={i}><span className="text-orange-300">{b.kind}{b.index !== undefined ? ` ${b.index}` : ""}</span>{b.title ? ` ${b.title} ·` : ""} {b.summary ?? b.problem ?? (b.wrong ? `${b.wrong} → ${b.right}` : "")} <span className="text-gray-500">[{b.sources.join(", ")}]</span></li>
               ))}
             </ol>
           </Block>
@@ -573,7 +573,7 @@ function PanelCard({ p, issues, action }: { p: Panel; issues: Issue[]; action?: 
     <div className={`rounded border p-2 ${issues.some((i) => i.severity === "error") ? "border-red-500/50" : "border-white/10"}`}>
       <div className="flex items-center justify-between gap-2" data-testid="c2w-panel-label">
         <div className="flex gap-2 text-[10px] text-gray-400 min-w-0">
-          <span className="font-mono text-gray-200">{p.id}</span><span className="text-orange-300">{p.beat}</span><span>{p.shot}</span><span>{p.aspect}</span>{p.quizRole && <span>퀴즈 {p.quizRole}</span>}
+          <span className="font-mono text-gray-200">{p.id}</span><span className="text-orange-300">{p.beat}{p.index !== undefined ? ` ${p.index}` : ""}</span><span>{p.shot}</span><span>{p.aspect}</span>{p.quizRole && <span>퀴즈 {p.quizRole}</span>}
         </div>
         {action}
       </div>

@@ -528,3 +528,29 @@ test("게시 행의 bible_version: 합성이 기록한 바이블 버전(매니�
   const p = await runPublish({ ...ctx, image: null }, 101, "tester@x"); // 게시 쪽 ctx 에는 바이블 정보가 없다
   assert.equal(p.webtoon!.bibleVersion, 2);
 });
+
+test("원고 템플릿: 순서·열거 원고는 템플릿 beat 로 스크립트를 만들고, editScript 도 템플릿으로 검사한다", async () => {
+  const { buildManuscript } = await import("./manuscript.ts");
+  const { createMockText } = await import("./adapters/mock.ts");
+  const cs = [{ title: "A", statement: "a" }, { title: "B", statement: "b" }, { title: "C", statement: "c" }];
+  const steps = buildManuscript("steps", cs);
+  const store = memoryStore();
+  const w = fakeText("gemini");
+  const r = await runScriptStage(ctxOf(store, w), rawConcept(), { manuscript: steps });
+  assert.equal(r.status, "script_review");
+  const s = store.scripts[0];
+  assert.deepEqual(s.outline!.beats.map((b) => `${b.kind}${b.index ?? ""}`), ["overview", "step1", "step2", "step3", "recap"]);
+  assert.ok(s.storyboard.episodes[0].panels.length >= 12);
+  assert.deepEqual(s.verification!.issues, []);
+  // step 2 패널을 모두 빼면 beat 오류
+  const sb = structuredClone(s.storyboard);
+  sb.episodes[0].panels = sb.episodes[0].panels.filter((p) => !(p.beat === "step" && p.index === 2));
+  const e = await editScript(store, 101, sb, "tester@x");
+  assert.ok(e.issues.some((i) => /beat_index/.test(i.detail)));
+  // 열거, dev 모킹 어댑터
+  const store2 = memoryStore();
+  const m = createMockText();
+  const r2 = await runScriptStage(ctxOf(store2, m, m), rawConcept(), { manuscript: buildManuscript("list", cs.slice(0, 2)) });
+  assert.equal(r2.status, "script_review");
+  assert.deepEqual(store2.scripts[0].outline!.beats.map((b) => b.kind), ["overview", "item", "item", "recap"]);
+});

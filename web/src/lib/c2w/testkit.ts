@@ -41,7 +41,7 @@ export function fakeText(provider: "gemini" | "claude", script: Script = () => (
     async generate(r: TextRequest, validate: (j: unknown) => string | null): Promise<TextOutput> {
       a.stages.push(r.stage);
       const n = a.count++;
-      const def = r.stage === "outline" ? mockOutline("함수의 극한") : r.stage === "verify" ? { verdict: "pass", issues: [] } : mockStoryboard("함수의 극한");
+      const def = r.stage === "outline" ? mockOutline("함수의 극한", r.beatSpec) : r.stage === "verify" ? { verdict: "pass", issues: [] } : mockStoryboard("함수의 극한", 0, r.beatSpec);
       const o = { json: def, raw: { ok: true }, model: `${provider}-test`, latencyMs: 1, usage: { inputTokens: 1000, outputTokens: 200 }, ...script(r, n) };
       if (o.error) return { ...o, json: null };
       const bad = validate(o.json);
