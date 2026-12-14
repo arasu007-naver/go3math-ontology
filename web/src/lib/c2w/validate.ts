@@ -33,8 +33,13 @@ export function beatOrderError(kinds: string[], spec: BeatSpec = DEFAULT_SPEC, i
   const nums = idx as number[];
   if (spec.template === "steps" && nums.some((n, i) => i > 0 && n < nums[i - 1])) return `beat_index:${unit} 번호가 줄어든다(${nums.join(",")})`;
   const max = Math.max(...nums);
-  const gap = Array.from({ length: max }, (_, i) => i + 1).filter((n) => !nums.includes(n));
-  if (gap.length) return `beat_index:${unit} ${gap.join(",")} 이(가) 없다`;
+  const distinct = new Set(nums).size;
+  if (max > distinct) {
+    // 1..max 중 빠진 번호가 있다. 아주 큰 번호에도 배열을 만들지 않도록 앞쪽 몇 개만 적는다
+    const gap: number[] = [];
+    for (let n = 1; n <= max && gap.length < 5; n++) if (!nums.includes(n)) gap.push(n);
+    return `beat_index:${unit} ${gap.join(",")}${max - distinct > gap.length ? " 등" : ""} 이(가) 없다`;
+  }
   if (spec.count > 0 && max !== spec.count) return `beat_count:${max}/${spec.count}`;
   return null;
 }

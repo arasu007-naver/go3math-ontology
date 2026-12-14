@@ -84,3 +84,10 @@ test("프롬프트: 템플릿별 지시문·스키마·버전", () => {
   assert.equal(s.promptVersion, "c2w-script-v1+ms+list");
   assert.ok(!s.system.includes("summary_quiz"));
 });
+
+test("아주 큰 index 는 메모리를 쓰지 않고 beat 오류로 끝난다", () => {
+  for (const big of [1e9, 2 ** 32, 1e300]) {
+    const r = validateOutline(outlineOf([["overview"], ["step", 1], ["step", big], ["recap"]]), { ...stepsSpec, count: 0 });
+    assert.match(r ?? "", /beat_index/);
+  }
+});
