@@ -70,6 +70,12 @@ function panelSchemaError(p: unknown): string | null {
   if (!Array.isArray(p.formulas) || !p.formulas.every((f) => isObj(f) && isStr(f.latex))) return "schema:panel.formulas";
   if (!Array.isArray(p.reservedAreas)) return "schema:panel.reservedAreas";
   if (p.narration !== null && p.narration !== undefined && !isStr(p.narration)) return "schema:panel.narration";
+  if (p.board !== undefined && p.board !== null) {
+    const b = p.board;
+    if (!isObj(b) || !["text", "image"].includes(b.kind as string)) return "schema:panel.board";
+    if (b.lines !== undefined && !strArr(b.lines)) return "schema:panel.board.lines";
+    if (b.image !== undefined && typeof b.image !== "number") return "schema:panel.board.image";
+  }
   return null;
 }
 
@@ -125,9 +131,10 @@ export function codeCheck(sb: Storyboard, spec: BeatSpec = DEFAULT_SPEC): Issue[
   if (order) err(null, `beat 순서·누락: ${order}`);
   const quiz = panels.filter((p) => p.beat === "summary_quiz");
   if (spec.template === "default" && quiz.length && (!quiz.some((p) => p.quizRole === "question") || !quiz.some((p) => p.quizRole === "answer"))) err(null, "요약 퀴즈는 문제 패널과 답 패널을 나눠야 합니다", "warning");
+  issues.push(...boardCheck(panels, spec));
   for (const p of panels) {
     if (p.bubbles.length > MAX_BUBBLES) err(p.id, `말풍선 ${p.bubbles.length}개(최대 ${MAX_BUBBLES})`);
-    if (PROMPT_MATH.test(p.imagePrompt)) err(p.id, "imagePrompt 에 수식·숫자 패턴이 있습니다");
+    if (!p.board && PROMPT_MATH.test(p.imagePrompt)) err(p.id, "imagePrompt 에 수식·숫자 패턴이 있습니다");
     if (!p.altText.trim()) err(p.id, "altText 가 없습니다");
     if (!ASPECTS.includes(p.aspect)) err(p.id, `지원하지 않는 비율 ${p.aspect}`);
     for (const a of p.reservedAreas) if (![a.x, a.y, a.w, a.h].every((v) => typeof v === "number" && v >= 0 && v <= 1) || a.x + a.w > 1.0001 || a.y + a.h > 1.0001) err(p.id, "reservedAreas 가 0~1 범위를 벗어납니다");
@@ -135,11 +142,43 @@ export function codeCheck(sb: Storyboard, spec: BeatSpec = DEFAULT_SPEC): Issue[
       const e = checkLatex(f.latex);
       if (e) err(p.id, `LaTeX 오류: ${f.latex} — ${e}`);
     }
-    for (const t of [...p.bubbles.map((b) => b.text), p.narration]) {
+    for (const t of [...p.bubbles.map((b) => b.text), p.narration, ...(p.board?.lines ?? []), p.board?.caption ?? null]) {
       for (const f of inlineFormulas(t)) {
         const e = checkLatex(f);
         if (e) err(p.id, `대사 수식 LaTeX 오류: ${f} — ${e}`);
       }
+    }
+  }
+  return issues;
+}
+
+// 판서 패널 검사: 칠판 패널 모양, 원고 이미지마다 이미지 판서 1개, 순서·열거의 overview 판서
+export function boardCheck(panels: Panel[], spec: BeatSpec): Issue[] {
+  const issues: Issue[] = [];
+  const err = (panelId: string | null, detail: string) => issues.push({ panelId, severity: "error", type: "code_check", detail });
+  const n = spec.images.length;
+  const perImage = new Map<number, number>();
+  for (const p of panels) {
+    if (!p.board) continue;
+    if (p.bubbles.length) err(p.id, "판서 패널에는 말풍선을 두지 않습니다(대사는 앞뒤 패널에)");
+    if (p.board.kind === "text" && !(p.board.lines ?? []).some((l) => l.trim())) err(p.id, "글 판서 패널에 판서할 줄이 없습니다");
+    if (p.board.kind === "image") {
+      const k = p.board.image;
+      if (!Number.isInteger(k) || k! < 1 || k! > n) err(p.id, `이미지 번호 ${k} 가 원고 이미지(1~${n}) 범위 밖입니다`);
+      else perImage.set(k!, (perImage.get(k!) ?? 0) + 1);
+    }
+  }
+  for (let k = 1; k <= n; k++) {
+    const c = perImage.get(k) ?? 0;
+    if (c !== 1) err(null, c ? `이미지 ${k} 판서 패널이 ${c}개입니다(1개여야 합니다)` : `이미지 ${k} 판서 패널이 없습니다`);
+  }
+  if (spec.template !== "default") {
+    const boardsInOverview = panels.filter((p) => p.beat === "overview" && p.board?.kind === "text");
+    if (!boardsInOverview.length) err(null, "overview 에 칠판 판서 패널이 없습니다");
+    else if (spec.template === "steps" && spec.count > 0) {
+      const written = new Set(boardsInOverview.flatMap((p) => p.board!.lines ?? []).flatMap((l) => [...l.matchAll(/(\d+)\s*단계/g)].map((m) => Number(m[1]))));
+      const missing = Array.from({ length: spec.count }, (_, i) => i + 1).filter((k) => !written.has(k));
+      if (missing.length) err(boardsInOverview[0].id, `overview 판서에 ${missing.map((k) => `${k}단계`).join(", ")}가 없습니다`);
     }
   }
   return issues;

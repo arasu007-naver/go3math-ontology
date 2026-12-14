@@ -99,6 +99,8 @@ export interface Panel {
   altText: string;
   aspect: string;
   quizRole?: "question" | "answer";
+  // 판서 패널: 패널 전체가 칠판(코드로 그림, 이미지 모델 안 씀). text = 칠판에 쓸 줄($…$ 수식 가능), image = 원고 이미지 번호(1부터)
+  board?: { kind: "text" | "image"; lines?: string[]; image?: number; caption?: string };
 }
 export interface Storyboard {
   conceptId: number;

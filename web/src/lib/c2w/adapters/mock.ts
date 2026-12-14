@@ -69,6 +69,23 @@ export function mockStoryboard(title: string, conceptId = 0, spec: BeatSpec = DE
       });
     }
   }
+  // 판서: 순서·열거는 첫 overview 컷을 글 판서로, 원고 이미지는 이미지마다 판서 컷 하나(overview 또는 definition 뒤)
+  const board = (p: Panel, b: NonNullable<Panel["board"]>): Panel => ({
+    ...p, board: b, shot: "diagram", characters: [], bubbles: [], formulas: [], narration: null, imagePrompt: "", reservedAreas: [],
+    altText: b.kind === "text" ? `칠판 판서: ${b.lines!.join(", ")}` : `칠판에 이미지 ${b.image} 판서`,
+  });
+  const unit = unitBeat(spec);
+  if (unit) {
+    const at = panels.findIndex((p) => p.beat === "overview");
+    const lines = Array.from({ length: unitsOf(spec) }, (_, i) => (unit === "step" ? `${i + 1}단계: ${i + 1}번째` : `- ${i + 1}번째`));
+    if (at >= 0) panels[at] = board(panels[at], { kind: "text", lines });
+  }
+  if (spec.images.length) {
+    const anchor = panels.findLastIndex((p) => p.beat === (unit ? "overview" : "definition"));
+    const imgs = spec.images.map((im, i) => board({ ...panels[anchor], scene: `${title} — 이미지 ${i + 1} 판서` }, { kind: "image", image: i + 1, ...(im.alt ? { caption: im.alt } : {}) }));
+    panels.splice(anchor + 1, 0, ...imgs);
+  }
+  panels.forEach((p, i) => (p.id = `e1p${String(i + 1).padStart(2, "0")}`));
   return { conceptId, title, episodes: [{ no: 1, panels }] };
 }
 

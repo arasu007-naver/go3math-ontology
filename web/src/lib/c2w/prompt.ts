@@ -1,6 +1,6 @@
 import { bundleText } from "./bundle.ts";
 import { ASPECTS, MAX_BUBBLES, PANEL_RANGE } from "./validate.ts";
-import { BEAT_GUIDE, beatSpec, unitBeat, type BeatSpec } from "./beats.ts";
+import { BEAT_GUIDE, beatSpec, modelManuscript, unitBeat, type BeatSpec } from "./beats.ts";
 import { BEATS, BUBBLE_KINDS, ISSUE_TYPES, SHOTS, type BeatKind, type ConceptBundle, type Issue, type Outline, type Storyboard, type TextRequest } from "./types.ts";
 
 // §5~§7 프롬프트. 버전을 바꾸면 멱등 키가 바뀌어 다시 만든다.
@@ -21,6 +21,8 @@ ${AUDIENCE}
 규칙:
 - 1화 ${PANEL_RANGE.min}~${PANEL_RANGE.max}컷. 패널 id 는 e{화}p{두 자리}(예: e1p01). beat 순서는 개요와 같다.
 - imagePrompt 에는 글자·숫자·수식·기호를 절대 넣지 않는다. 칠판·종이처럼 글자가 생길 곳은 "빈 면"으로 지시한다.
+- 칠판에 쓰는 장면(정의·공식·단계·항목 판서)은 판서 패널로 만든다: 패널 전체가 칠판이다. board.kind "text", board.lines 에 칠판에 쓸 줄(수식은 $...$).
+  판서 패널은 characters·bubbles·formulas 를 빈 배열, narration 은 null, imagePrompt 는 빈 문자열로 둔다. 판서 장면의 대사는 앞뒤 패널에 둔다.
 - 대사·내레이션의 수식은 $...$ 로 감싼 LaTeX. formulas[].latex 도 LaTeX(backtick·AsciiMath 금지).
 - 패널마다 말풍선 최대 ${MAX_BUBBLES}개. reservedAreas 는 말풍선·수식이 올라갈 빈 영역(0~1 비율).
 - aspect 는 ${ASPECTS.join(", ")} 중 하나.
@@ -56,12 +58,23 @@ visual 에는 "무엇을 보여 줄지"만 적고, 수식은 formulas 에 LaTeX 
 }
 
 const QUIZ_RULE = `- summary_quiz 는 문제 패널(quizRole "question")과 답 패널(quizRole "answer")을 나눈다.\n`;
+// 원고 이미지마다 이미지 판서 패널 1개(주소는 보내지 않고 번호만)
+function imageRule(spec: BeatSpec): string {
+  const n = spec.images.length;
+  if (!n) return "";
+  const list = spec.images.map((im, i) => `[이미지 ${i + 1}${im.alt ? `: ${im.alt}` : ""}]`).join(", ");
+  return `\n- 원고의 이미지 ${n}개(${list})마다 board.kind "image", board.image=번호 인 판서 패널을 정확히 1개 만든다(칠판에 그 이미지를 판서). caption 은 이미지 아래 한 줄(선택). 원고에서 그 이미지가 나오는 흐름에 둔다.`;
+}
+
 export function scriptSystem(spec: BeatSpec): string {
-  if (spec.template === "default") return SCRIPT_SYSTEM;
+  if (spec.template === "default") return SCRIPT_SYSTEM + imageRule(spec);
   const unit = unitBeat(spec);
   const w = unitWord(spec);
   const rule = `- beat 는 ${spec.beats.join(" → ")}. ${unit} 패널에는 index(${w} 번호)를 적는다. 한 ${w}가 여러 컷이어도 된다(같은 index 를 이어서).${spec.count > 0 ? ` ${w} ${spec.count}개를 모두 다룬다.` : ""}\n`;
-  return `${SCRIPT_SYSTEM.replace(QUIZ_RULE, rule)}\n${TEMPLATE_INTRO[spec.template]}`;
+  const board = spec.template === "steps"
+    ? `- overview 의 판서 패널 board.lines 에 '1단계: …'부터 '${spec.count > 0 ? spec.count : "N"}단계: …'까지 모든 단계를 쓴다.\n`
+    : "- overview 의 판서 패널 board.lines 에 모든 항목을 쓴다.\n";
+  return `${SCRIPT_SYSTEM.replace(QUIZ_RULE, rule + board)}${imageRule(spec)}\n${TEMPLATE_INTRO[spec.template]}`;
 }
 
 export const VERIFY_SYSTEM = `당신은 고등 수학 교육 콘텐츠의 정확성 검증자입니다. 개념 묶음과 웹툰 스크립트를 받아 패널별로 판정합니다.
@@ -128,6 +141,7 @@ const makeStoryboardSchema = (kinds: readonly BeatKind[], numbered: boolean) => 
                 narration: { type: ["string", "null"] },
                 formulas: { type: "array", items: { type: "object", additionalProperties: false, required: ["latex", "x", "y"], properties: { latex: str, anchor: str, x: num, y: num } } },
                 altText: str, aspect: { type: "string", enum: ASPECTS }, quizRole: { type: "string", enum: ["question", "answer"] },
+                board: { type: "object", additionalProperties: false, required: ["kind"], properties: { kind: { type: "string", enum: ["text", "image"] }, lines: strs, image: { type: "integer" }, caption: str } },
               },
             },
           },
@@ -157,8 +171,8 @@ export const VERIFY_SCHEMA = {
   },
 };
 
-const MS_RULE = "원고 스크립트가 주어지면 그 장소·인물·진행 순서를 따른다. 칠판 내용은 imagePrompt 에 글자로 넣지 말고(칠판은 빈 면) formulas·narration·말풍선으로 옮긴다.";
-const msBlock = (m?: string) => (m ? `[원고 스크립트 — 사람이 쓴 원고. 장면·등장인물·칠판 내용·대사 순서를 이 원고에 맞춘다. 수학 내용은 개념 묶음과 어긋나지 않게 다듬는다]\n${m}\n\n` : "");
+const MS_RULE = "원고 스크립트가 주어지면 그 장소·인물·진행 순서를 따른다. 칠판 내용은 판서 패널(board)로 옮기고 imagePrompt 에 글자로 넣지 않는다.";
+const msBlock = (m?: string) => (m ? `[원고 스크립트 — 사람이 쓴 원고. 장면·등장인물·칠판 내용·대사 순서를 이 원고에 맞춘다. 수학 내용은 개념 묶음과 어긋나지 않게 다듬는다]\n${modelManuscript(m)}\n\n` : "");
 const msSystem = (sys: string, m?: string) => (m ? `${sys}\n${MS_RULE}` : sys);
 const msVer = (v: string, m?: string) => {
   const t = beatSpec(m).template;
