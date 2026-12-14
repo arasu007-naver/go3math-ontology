@@ -45,10 +45,15 @@ export interface ConceptBundle {
 export type BundleFlag = "no_index_bundle" | "no_problem" | "truncated" | "formula_unconverted";
 
 // §5 교육 개요
-export const BEATS = ["hook", "intuition", "definition", "example", "misconception", "summary_quiz"] as const;
-export type BeatKind = (typeof BEATS)[number];
+export const BEATS = ["hook", "intuition", "definition", "example", "misconception", "summary_quiz"] as const; // default 템플릿
+export const STEP_BEATS = ["overview", "step", "recap"] as const; // 순서 템플릿
+export const LIST_BEATS = ["overview", "item", "recap"] as const; // 열거 템플릿
+export const ALL_BEATS = [...BEATS, "overview", "step", "item", "recap"] as const;
+export type BeatKind = (typeof ALL_BEATS)[number];
 export interface Beat {
   kind: BeatKind;
+  index?: number; // 순서·열거: 단계·항목 번호(1부터)
+  title?: string; // 순서·열거: 단계·항목 이름
   summary?: string;
   visual?: string;
   formulas?: string[];
@@ -80,6 +85,7 @@ export interface Area {
 export interface Panel {
   id: string;
   beat: BeatKind;
+  index?: number; // 순서·열거: 이 패널이 다루는 단계·항목 번호
   shot: (typeof SHOTS)[number];
   scene: string;
   characters: { id: string; expression: string; pose?: string; position?: string }[];
