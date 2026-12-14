@@ -157,14 +157,23 @@ interface ConceptBundle {
 | 템플릿 | 용도 | beat |
 |---|---|---|
 | default | 개념 익히기 | hook → intuition → definition → example → misconception → summary_quiz |
-| 순서(steps) | 문제풀이·학습에서 차례로 해야 하는 일. 전체 흐름을 먼저 보이고 단계마다 이야기한다 | overview → step(index 1..N, 감소 금지) → recap |
+| 순서(steps) | 문제풀이·학습에서 차례로 해야 하는 일. 처음 겪는 상황에 당황 → 대제목 질문 → 1~N단계 판서 → 단계별 세부 질문 | situation → overview(판서) → step(index 1..N, 감소 금지) → recap |
 | 열거(list) | 순서 없는 여러 항목. 전체 목록을 먼저 보이고 항목마다 이야기한다 | overview → item(index 1..N, 순서 무관) → recap |
 
 - step·item beat 는 `index`(번호)·`title`(이름)을 갖고, 패널도 `index` 를 적는다. 한 단계가 여러 컷이면 같은 index 를 잇는다.
 - N 은 원고에서 센다: 순서는 `N단계:` 로 시작하는 줄의 서로 다른 번호 수, 열거는 `[칠판 내용]` 구역의 목록 줄(`-`·`•`·`*`·`1.`·`1)`). 셀 수 없으면(0) 개수 검사를 하지 않는다. 원고 번호가 건너뛰어도(1,2,4) index 는 1..N 으로 다시 매긴다.
 - 한 step·item 의 컷은 이어서 놓는다. 같은 번호가 떨어져서 다시 나오면 `beat_index` 오류.
 - 코드 검증 오류: `beat_order`, `beat_missing`, `beat_index`(번호 빠짐·감소·없음), `beat_count:N/원고개수`. 퀴즈 문제/답 분리 검사는 default 만.
-- 프롬프트 버전: default 는 그대로, 순서·열거는 `+steps`/`+list` 를 붙인다.
+- 프롬프트 버전: outline·script·revise `-v2`(판서 패널), 순서·열거는 `+steps`/`+list` 를 붙인다.
+- 원고는 HTML 또는 MD 텍스트다. 판별·세기는 평문 줄로 바꿔서 한다. `[대제목] …` 줄은 순서의 situation 질문과 원고 목록 제목에 쓴다.
+
+### 5.2 판서(칠판) 패널 — 세 템플릿 공용
+- 패널 `board: { kind: "text" | "image", lines?, image?, caption? }`. 패널 전체가 칠판(테두리 = 칠판 테두리)이고 **코드로 그린다**(이미지 모델·비용 없음, `raster.board`).
+- text: `lines` 를 분필색으로 판서(`$…$` 수식 가능, 64→32px 줄바꿈, 넘치면 사람 확인). image: 원고 이미지 번호.
+- 원고 이미지(`<img src>`, `![alt](src)`, 같은 src 는 한 번)마다 이미지 판서 패널 정확히 1개. 모델에게는 `[이미지 k: alt]` 만 보내고 주소는 보내지 않는다.
+- 판서 패널은 말풍선·인물·수식 상자 없이. 순서·열거는 overview 에 글 판서 패널이 있어야 하고, 순서는 1..N단계를 모두 적는다(code_check).
+- 이미지 받기(`boardImage.ts`): 공개 http(s)·data:, 10초·10MB·image/*, 리다이렉트 3회, 사설·루프백·링크로컬 주소 거절.
+  못 받으면 빈 칠판 + `boardFlagged`·human_review(렌더는 계속). 그 자산은 hash 에 `:unavailable` 을 붙여 다음 렌더에서 다시 받는다.
 
 ## 6. 단계 3 — 스크립트·스토리보드 JSON
 ```json
