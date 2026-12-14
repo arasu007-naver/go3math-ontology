@@ -49,7 +49,7 @@ async function panelCounts(conceptId: number, scriptId: number) {
   const s = await pool.query(`SELECT storyboard FROM ${C2W.script} WHERE id = $1`, [scriptId]);
   const sb = s.rows[0]?.storyboard as { episodes: { panels: { id: string; board?: unknown }[] }[] } | undefined;
   const panels = sb?.episodes.flatMap((e) => e.panels) ?? [];
-  const a = await pool.query(`SELECT DISTINCT panel_id FROM ${C2W.asset} WHERE concept_id = $1 AND script_id = $2 AND kind = 'panel_raw' AND NOT stale`, [conceptId, scriptId]);
+  const a = await pool.query(`SELECT DISTINCT panel_id FROM ${C2W.asset} WHERE concept_id = $1 AND script_id = $2 AND kind = 'panel_raw' AND NOT stale AND (panel_hash IS NULL OR panel_hash NOT LIKE '%:unavailable')`, [conceptId, scriptId]); // 이미지를 못 받은 판서는 다시 그릴 대상
   const done = new Set(a.rows.map((r) => r.panel_id as string));
   const todo = panels.filter((p) => !done.has(p.id));
   // 판서(칠판) 패널은 코드로 그려 이미지 모델 비용이 없다

@@ -36,14 +36,18 @@ export const BEAT_GUIDE: Record<BeatKind, string> = {
 const HEADER = /^\[템플릿\]\s*(순서|열거)\s*$/;
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
-// 원고(HTML 또는 MD 텍스트)를 평문 줄로 바꾼다. 블록 끝·<br> 은 줄바꿈, <li> 는 "- " 목록 줄, 나머지 태그는 지운다
+// 원고(HTML 또는 MD 텍스트)를 평문 줄로 바꾼다. HTML 태그가 보일 때만 태그를 다룬다(수식의 a<b, c>d 를 태그로 보지 않게):
+// 블록 끝·<br> 은 줄바꿈, <li> 는 "- " 목록 줄, 나머지는 태그 모양(<이름 …>)만 지우고 엔티티를 복원한다
+const HTML_HINT = /<\/?(?:p|div|br|li|ul|ol|img|h[1-6]|span|strong|em|b|i|u|table|tr|td|th|blockquote|section|article)\b[^<>]*>/i;
+const TAG = /<\/?[a-z][a-z0-9-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>/gi;
 export function plainLines(manuscript: string): string[] {
-  return manuscript
-    .replace(/\r\n?/g, "\n")
+  const text = manuscript.replace(/\r\n?/g, "\n");
+  if (!HTML_HINT.test(text)) return text.split("\n");
+  return text
     .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<li\b[^>]*>/gi, "\n- ")
+    .replace(/<li\b[^<>]*>/gi, "\n- ")
     .replace(/<\/(p|div|h[1-6]|ul|ol|tr|blockquote)\s*>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
+    .replace(TAG, "")
     .replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_, e: string) => ENTITIES[e])
     .split("\n");
 }
@@ -90,8 +94,9 @@ export function countUnits(manuscript: string, t: Template): number {
 }
 
 // 이미지 태그: <img ... src="..." alt="..."> 와 ![alt](src "title")
-const IMG_RE = /<img\b[^>]*>|!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+"[^"]*")?\s*\)/gi;
-const attr = (tag: string, name: string) => new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag);
+// <img …> 는 따옴표 안의 > 를 건너뛰고, md 주소는 괄호 한 겹까지 허용한다
+const IMG_RE = /<img\b(?:[^>"']|"[^"]*"|'[^']*')*>|!\[([^\]]*)\]\(\s*((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\s*\)/gi;
+const attr = (tag: string, name: string) => new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag);
 const decode = (v: string) => v.replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_, e: string) => ENTITIES[e]);
 
 function imageMatches(manuscript: string): { start: number; end: number; img: BoardImage }[] {
@@ -99,6 +104,7 @@ function imageMatches(manuscript: string): { start: number; end: number; img: Bo
   for (const m of manuscript.matchAll(IMG_RE)) {
     let img: BoardImage | null = null;
     if (m[0].startsWith("<")) {
+      // data-src 같은 속성 이름에 걸리지 않게 공백 뒤의 src·alt 만 본다
       const s = attr(m[0], "src");
       const a = attr(m[0], "alt");
       const src = s ? (s[1] ?? s[2] ?? s[3] ?? "") : "";

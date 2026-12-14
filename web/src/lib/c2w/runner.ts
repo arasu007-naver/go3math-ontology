@@ -327,11 +327,12 @@ export type RenderOutcome = Outcome & {
   detectCalls: number; detectFailed: { panelId: string; error: string }[]; // 검출기 오류: 그림은 두고 사람 확인
   budgetStopped?: string[]; // 예산에 닿아 그리지 않은 패널(다음 실행에서 이어 그림)
   boardFlagged: { panelId: string; reason: string }[]; // 판서 패널: 이미지 못 받음·판서 넘침(그림은 두고 사람 확인)
+  boardPending: string[]; // 이미지를 처음 못 받은 판서 패널: rendered 로 넘어가지 않고 다시 렌더하면 다시 받는다
 };
 
 export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderOutcome> {
   const job = await ctx.store.getJob(conceptId);
-  const base = { conceptId, apiCalls: 0, costUsd: 0, rendered: [], reused: [], failedPanels: [], textFlagged: [], imageCalls: 0, detectCalls: 0, detectFailed: [], boardFlagged: [] };
+  const base = { conceptId, apiCalls: 0, costUsd: 0, rendered: [], reused: [], failedPanels: [], textFlagged: [], imageCalls: 0, detectCalls: 0, detectFailed: [], boardFlagged: [], boardPending: [] };
   // T9: 스크립트 승인 전에는 거부, 이미지 호출 0회
   if (!job || job.status !== "script_approved" || !job.currentScriptId) {
     return { ...base, status: job?.status ?? "pending", reasons: job?.reviewReasons ?? [], scriptId: job?.currentScriptId ?? null, refused: "스크립트가 승인되지 않았습니다(script_approved 만 렌더)." };
@@ -420,11 +421,12 @@ export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderO
     ...(r.textFlagged.length ? (["text_in_image", "human_review"] as const) : []),
     ...(r.detectFailed.length ? (["human_review"] as const) : []),
     ...(r.boardFlagged.length ? (["human_review"] as const) : []),
+    ...(r.boardPending.length ? (["image_failed"] as const) : []),
     ...(r.budgetStopped?.length ? (["budget"] as const) : []),
   ];
   job.reviewReasons = [...new Set(reasons)];
   job.lastJobRunId = ctx.jobRunId;
-  if (!r.failedPanels.length && !r.budgetStopped?.length) job.status = "rendered";
+  if (!r.failedPanels.length && !r.budgetStopped?.length && !r.boardPending.length) job.status = "rendered";
   await ctx.store.saveJob(job);
   return { ...r, status: job.status, reasons: job.reviewReasons };
 }
@@ -465,10 +467,16 @@ async function renderBoard(ctx: RunCtx, p: Panel, spec: BeatSpec, script: Script
     unavailable = "bad_image"; // 받은 바이트가 그림이 아니다
     drawn = await draw(null);
   }
+  // 저장 전에 이전에도 못 받았는지 본다(방금 저장한 자산과 헷갈리지 않게)
+  const prior = unavailable ? await ctx.store.findPanelAsset(`${ph}:unavailable`) : null;
   const key = `${storageBase(ctx.env, conceptId, script.version)}panels/${p.id}.raw.png`;
   await ctx.storage?.put(key, drawn.png, "image/png");
   await ctx.store.saveAsset({ conceptId, scriptId: script.id, kind: "panel_raw", panelId: p.id, storageKey: key, sha256: sha256(Buffer.from(drawn.png).toString("base64")), width: size.width, height: size.height, bytes: drawn.png.length, panelHash: unavailable ? `${ph}:unavailable` : ph, stale: false });
-  if (unavailable) r.boardFlagged.push({ panelId: p.id, reason: `image_unavailable:${unavailable}` });
+  if (unavailable) {
+    r.boardFlagged.push({ panelId: p.id, reason: `image_unavailable:${unavailable}` });
+    // 처음 못 받았으면 rendered 로 넘어가지 않는다(다시 렌더하면 다시 받는다). 이미 한 번 못 받았던 이미지면 빈 칠판으로 확정
+    if (!(prior && !prior.stale && prior.scriptId === script.id)) r.boardPending.push(p.id);
+  }
   if (drawn.overflow) r.boardFlagged.push({ panelId: p.id, reason: "board_overflow" });
   r.rendered.push(p.id);
 }

@@ -6,7 +6,7 @@ import { sharpRasterizer } from "./raster.ts";
 import { TINY_PNG } from "./testkit.ts";
 
 test("내부망 주소 거절", () => {
-  for (const ip of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.0.5", "169.254.169.254", "0.0.0.0", "::1", "fc00::1", "fd12::3", "fe80::1", "::ffff:127.0.0.1", "100.64.0.1"]) assert.ok(isBlockedAddress(ip), ip);
+  for (const ip of ["::ffff:7f00:1", "::ffff:a00:1", "::7f00:1", "64:ff9b::7f00:1", "2002:7f00:1::", "198.18.0.1", "192.0.0.8", "127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.0.5", "169.254.169.254", "0.0.0.0", "::1", "fc00::1", "fd12::3", "fe80::1", "::ffff:127.0.0.1", "100.64.0.1"]) assert.ok(isBlockedAddress(ip), ip);
   for (const ip of ["8.8.8.8", "172.32.0.1", "1.1.1.1", "2606:4700::1111"]) assert.ok(!isBlockedAddress(ip), ip);
 });
 
@@ -23,6 +23,8 @@ test("이미지 받기: data:, 스킴·주소·형식·크기·리다이렉트 �
   const ok = await fetchBoardImage("https://ex.com/a.png", { lookup: okLookup, fetch: async () => img() });
   assert.ok("bytes" in ok);
   assert.match((await fetchBoardImage("https://ex.com/a", { lookup: okLookup, fetch: async () => img("text/html") }) as { error: string }).error, /image/);
+  assert.match((await fetchBoardImage("https://ex.com/a.svg", { lookup: okLookup, fetch: async () => img("image/svg+xml") }) as { error: string }).error, /image/); // png·jpeg·gif·webp 만
+  assert.match((await fetchBoardImage("http://[::ffff:127.0.0.1]/a.png", { fetch: async () => img() }) as { error: string }).error, /blocked/);
   assert.match((await fetchBoardImage("https://ex.com/a.png", { lookup: okLookup, maxBytes: 10, fetch: async () => img() }) as { error: string }).error, /large/);
   // 리다이렉트 대상도 다시 검사한다
   const calls: string[] = [];
@@ -95,17 +97,25 @@ test("렌더: 판서 패널은 이미지 모델 없이 칠판을 그리고, 이�
   assert.equal(r2.status, "rendered");
 });
 
-test("렌더: 이미지 받기 실패만 있으면 rendered 에 도달한다(빈 칠판 + 사람 확인)", async () => {
+test("렌더: 이미지 받기 첫 실패는 rendered 로 넘어가지 않아 다시 렌더할 수 있고, 두 번째 실패는 빈 칠판으로 넘어간다", async () => {
   const { buildManuscript } = await import("./manuscript.ts");
   const { runScriptStage, reviewScript, runRender } = await import("./runner.ts");
   const { memoryStorage } = await import("./server/s3.ts");
   const { ctxOf, fakeImage, fakeText, memoryStore, rawConcept } = await import("./testkit.ts");
   const ms = `${buildManuscript("list", [{ title: "A", statement: "a" }, { title: "B", statement: "b" }])}\n![x](https://ex.com/x.png)`;
   const store = memoryStore();
-  const ctx = ctxOf(store, fakeText("gemini"), fakeText("claude"), { image: fakeImage(), storage: memoryStorage(), rasterizer: sharpRasterizer(), fetchImage: async () => ({ error: "http:500" }) });
+  const img = fakeImage();
+  const ctx = ctxOf(store, fakeText("gemini"), fakeText("claude"), { image: img, storage: memoryStorage(), rasterizer: sharpRasterizer(), fetchImage: async () => ({ error: "http:500" }) });
   await runScriptStage(ctx, rawConcept(), { manuscript: ms });
   await reviewScript(store, 101, "approve", "tester@x");
   const r = await runRender(ctx, 101);
-  assert.equal(r.status, "rendered");
+  assert.equal(r.status, "script_approved");
   assert.equal(r.boardFlagged.length, 1);
+  assert.ok(r.reasons.includes("image_failed"));
+  const calls = img.count;
+  const r2 = await runRender(ctx, 101);
+  assert.equal(img.count, calls); // 일반 패널은 재사용
+  assert.equal(r2.status, "rendered"); // 다시 실패하면 빈 칠판으로 확정
+  assert.equal(r2.boardFlagged.length, 1);
+  assert.ok(r2.reasons.includes("human_review"));
 });

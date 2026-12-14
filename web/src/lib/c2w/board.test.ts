@@ -87,3 +87,16 @@ test("지시문·스키마: 판서 규칙, 이미지 목록은 번호만(주소 
   assert.ok(panel.board);
   assert.match(scriptRequest(b, mockOutline("t"), undefined).system, /board/); // default 도 판서 규칙
 });
+
+test("리뷰: 판서 패널에 인물·수식 상자·내레이션이 있으면 error", () => {
+  const spec = beatSpec(STEPS_IMG);
+  const sb = mockStoryboard("t", 1, spec);
+  const t = boards(sb).find((p) => p.board!.kind === "text")!;
+  t.formulas = [{ latex: "x", x: 0.5, y: 0.5 }];
+  t.narration = "설명";
+  t.characters = [{ id: "teacher", expression: "smile" }];
+  const d = details(sb);
+  assert.match(d, /수식 상자/);
+  assert.match(d, /내레이션/);
+  assert.match(d, /인물/);
+});

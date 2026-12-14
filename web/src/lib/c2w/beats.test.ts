@@ -136,3 +136,16 @@ test("이미지 추출: img·md, 나온 순서, 같은 src 는 한 번", () => {
   assert.ok(!m.includes("https://ex.com"));
   assert.equal((m.match(/\[이미지 1/g) ?? []).length, 2); // 같은 이미지는 같은 번호
 });
+
+test("리뷰: 수식의 < > 는 태그가 아니다(평문·MD 원고는 줄만 나눈다)", () => {
+  const ms = "[템플릿] 순서\n1단계: $x<y$ 확인\n2단계: 정리\n3단계: $y>0$ 이면 끝";
+  assert.equal(countUnits(ms, "steps"), 3);
+  assert.ok(plainLines(ms).includes("1단계: $x<y$ 확인"));
+  assert.equal(countUnits("<p>[템플릿] 순서</p><p>1단계: a &lt; b</p><p>2단계: c</p>", "steps"), 2);
+});
+
+test("리뷰: 이미지 태그 경계 — 괄호 든 md 주소, alt 속 >, data-src, 대문자 IMG", () => {
+  assert.deepEqual(extractImages("![p](https://x/a_(1).png)"), [{ src: "https://x/a_(1).png", alt: "p" }]);
+  assert.deepEqual(extractImages('<img alt="a > b" src="https://x/b.png">'), [{ src: "https://x/b.png", alt: "a > b" }]);
+  assert.deepEqual(extractImages('<IMG data-src="https://x/lazy.png" src="https://x/real.png">'), [{ src: "https://x/real.png", alt: "" }]);
+});
