@@ -37,3 +37,50 @@ test("beatSpec: 템플릿별 beat 목록", () => {
   assert.deepEqual(beatSpec(undefined).beats, BEATS);
   assert.equal(beatSpec("원고X").template, "default");
 });
+
+// ── Task 2: 검증·프롬프트 ──
+import { validateOutline } from "./validate.ts";
+import { outlineRequest, scriptRequest } from "./prompt.ts";
+import { buildBundle } from "./bundle.ts";
+import { rawConcept } from "./testkit.ts";
+
+const outlineOf = (kinds: [string, number?][]) => ({
+  learningGoals: ["g"], prereqRecap: [], episodeCount: 1,
+  beats: kinds.map(([kind, index]) => ({ kind, ...(index !== undefined ? { index, title: `t${index}` } : {}), summary: "s", sources: [] })),
+});
+const stepsSpec = beatSpec(STEPS_MS);
+
+test("순서 개요 검증: 구조·번호·개수", () => {
+  assert.equal(validateOutline(outlineOf([["overview"], ["step", 1], ["step", 2], ["step", 3], ["recap"]]), stepsSpec), null);
+  assert.match(validateOutline(outlineOf([["overview"], ["step", 1], ["step", 2], ["step", 3]]), stepsSpec) ?? "", /beat_missing:recap/);
+  assert.match(validateOutline(outlineOf([["step", 1], ["overview"], ["step", 2], ["step", 3], ["recap"]]), stepsSpec) ?? "", /beat_order/);
+  assert.match(validateOutline(outlineOf([["overview"], ["step", 1], ["step", 3], ["step", 2], ["recap"]]), stepsSpec) ?? "", /beat_index/);
+  assert.match(validateOutline(outlineOf([["overview"], ["step"], ["step", 2], ["step", 3], ["recap"]]), stepsSpec) ?? "", /beat_index/);
+  assert.match(validateOutline(outlineOf([["overview"], ["step", 1], ["step", 2], ["recap"]]), stepsSpec) ?? "", /beat_count:2\/3/);
+  assert.match(validateOutline(outlineOf([["overview"], ["hook"], ["recap"]]), stepsSpec) ?? "", /schema:beat_kind:hook/);
+  // 개수를 셀 수 없는 원고는 개수 검사를 건너뛴다
+  assert.equal(validateOutline(outlineOf([["overview"], ["step", 1], ["step", 2], ["recap"]]), { ...stepsSpec, count: 0 }), null);
+});
+
+test("열거 개요 검증: 항목 순서 무관, 빠지면 오류", () => {
+  const listSpec = beatSpec(LIST_MS);
+  assert.equal(validateOutline(outlineOf([["overview"], ["item", 2], ["item", 1], ["recap"]]), listSpec), null);
+  assert.match(validateOutline(outlineOf([["overview"], ["item", 2], ["item", 2], ["recap"]]), listSpec) ?? "", /beat_index/);
+});
+
+test("프롬프트: 템플릿별 지시문·스키마·버전", () => {
+  const b = buildBundle(rawConcept()).bundle;
+  const r = outlineRequest(b, STEPS_MS);
+  assert.equal(r.promptVersion, "c2w-outline-v1+ms+steps");
+  assert.deepEqual((r.schema as any).properties.beats.items.properties.kind.enum, ["overview", "step", "recap"]);
+  assert.ok(!r.system.includes("hook") && r.system.includes("overview"));
+  assert.match(r.system, /3/);
+  assert.equal(r.beatSpec?.template, "steps");
+  assert.equal(outlineRequest(b).promptVersion, "c2w-outline-v1");
+  assert.equal(outlineRequest(b, "원고X").promptVersion, "c2w-outline-v1+ms");
+  assert.match(outlineRequest(b).system, /hook → intuition/);
+  const o = outlineOf([["overview"], ["item", 1], ["item", 2], ["recap"]]) as any;
+  const s = scriptRequest(b, o, LIST_MS);
+  assert.equal(s.promptVersion, "c2w-script-v1+ms+list");
+  assert.ok(!s.system.includes("summary_quiz"));
+});

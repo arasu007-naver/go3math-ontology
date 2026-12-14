@@ -1,3 +1,4 @@
+import type { BeatSpec } from "./beats.ts";
 // c2w(concept2webtoon) 공용 타입. 스펙: concept2webtoon.md v1.0, docs/c2w-schema.md
 import type { Usage } from "../p2c/types.ts";
 export type { Usage };
@@ -141,6 +142,7 @@ export interface TextRequest {
   user: string;
   schema: Record<string, unknown>; // JSON Schema
   promptVersion: string;
+  beatSpec?: BeatSpec; // 원고 템플릿의 beat 구성(모킹 어댑터가 따른다). 실제 모델 어댑터는 쓰지 않는다
 }
 export interface TextOutput {
   json: unknown | null;

@@ -1,5 +1,6 @@
 import { checkLatex, inlineFormulas, toLatex } from "./latex.ts";
-import { BEATS, BUBBLE_KINDS, ISSUE_TYPES, SHOTS, type Issue, type Outline, type Panel, type Storyboard, type Verification } from "./types.ts";
+import { DEFAULT_SPEC, type BeatSpec } from "./beats.ts";
+import { BUBBLE_KINDS, ISSUE_TYPES, SHOTS, type Issue, type Outline, type Panel, type Storyboard, type Verification } from "./types.ts";
 
 // §5·§6·§7 코드 검증. 스키마 검사는 오류 문자열(재요청 사유)을, 코드 검사는 Issue[] 를 돌려준다.
 export const PANEL_RANGE = { min: 12, max: 24 }; // D1: 1화 12~24컷
@@ -12,26 +13,40 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const isStr = (v: unknown): v is string => typeof v === "string";
 const strArr = (v: unknown) => Array.isArray(v) && v.every(isStr);
 
-// 6 beat 가 모두 있고 순서를 지키는지(같은 beat 가 이어서 여러 번 나오는 것은 허용)
-export function beatOrderError(kinds: string[]): string | null {
+// beat 가 템플릿 목록의 순서를 지키고 모두 있는지(같은 beat 가 이어서 여러 번 나오는 것은 허용).
+// 순서·열거는 step·item 의 index 도 본다: 1..N 이 모두 있어야 하고(순서는 감소 금지), 원고 개수(count)와 같아야 한다.
+export function beatOrderError(kinds: string[], spec: BeatSpec = DEFAULT_SPEC, indices: unknown[] = []): string | null {
+  const beats = spec.beats as readonly string[];
   let last = -1;
   for (const k of kinds) {
-    const i = BEATS.indexOf(k as (typeof BEATS)[number]);
+    const i = beats.indexOf(k);
     if (i < 0) return `schema:beat_kind:${k}`;
     if (i < last) return `beat_order:${k}`;
     last = i;
   }
-  const missing = BEATS.filter((b) => !kinds.includes(b));
-  return missing.length ? `beat_missing:${missing.join(",")}` : null;
+  const missing = beats.filter((b) => !kinds.includes(b));
+  if (missing.length) return `beat_missing:${missing.join(",")}`;
+  if (spec.template === "default") return null;
+  const unit = beats[1];
+  const idx = kinds.flatMap((k, i) => (k === unit ? [indices[i]] : []));
+  if (!idx.every((n) => Number.isInteger(n) && (n as number) >= 1)) return `beat_index:${unit} 에 index(1 이상 정수)가 없다`;
+  const nums = idx as number[];
+  if (spec.template === "steps" && nums.some((n, i) => i > 0 && n < nums[i - 1])) return `beat_index:${unit} 번호가 줄어든다(${nums.join(",")})`;
+  const max = Math.max(...nums);
+  const gap = Array.from({ length: max }, (_, i) => i + 1).filter((n) => !nums.includes(n));
+  if (gap.length) return `beat_index:${unit} ${gap.join(",")} 이(가) 없다`;
+  if (spec.count > 0 && max !== spec.count) return `beat_count:${max}/${spec.count}`;
+  return null;
 }
 
-export function validateOutline(j: unknown): string | null {
+export function validateOutline(j: unknown, spec: BeatSpec = DEFAULT_SPEC): string | null {
   if (!isObj(j)) return "schema:outline";
   if (!strArr(j.learningGoals)) return "schema:learningGoals";
   if (!Array.isArray(j.beats) || !j.beats.every((b) => isObj(b) && isStr(b.kind) && (b.sources === undefined || strArr(b.sources)))) return "schema:beats";
   if (j.prereqRecap !== undefined && !strArr(j.prereqRecap)) return "schema:prereqRecap";
   if (j.episodeCount !== undefined && !(Number.isInteger(j.episodeCount) && (j.episodeCount as number) >= 1 && (j.episodeCount as number) <= MAX_EPISODES)) return "schema:episodeCount";
-  return beatOrderError((j.beats as { kind: string }[]).map((b) => b.kind));
+  const beats = j.beats as { kind: string; index?: unknown }[];
+  return beatOrderError(beats.map((b) => b.kind), spec, beats.map((b) => b.index));
 }
 
 export const normalizeOutline = (j: unknown): Outline => {
@@ -94,15 +109,15 @@ export const allPanels = (sb: Storyboard): Panel[] => sb.episodes.flatMap((e) =>
 const PROMPT_MATH = /\$|\\[a-zA-Z]+|\d[\s.,]*[\d=+\-*/^]|[=^]|\b[a-z]\s*\(\s*[a-z]\s*\)/;
 
 // §7.5 코드 검사(모델과 별개)
-export function codeCheck(sb: Storyboard): Issue[] {
+export function codeCheck(sb: Storyboard, spec: BeatSpec = DEFAULT_SPEC): Issue[] {
   const issues: Issue[] = [];
   const err = (panelId: string | null, detail: string, severity: Issue["severity"] = "error") => issues.push({ panelId, severity, type: "code_check", detail });
   const panels = allPanels(sb);
   if (panels.length < PANEL_RANGE.min || panels.length > PANEL_RANGE.max * sb.episodes.length) err(null, `패널 수 ${panels.length} (범위 ${PANEL_RANGE.min}~${PANEL_RANGE.max}/화)`);
-  const order = beatOrderError(panels.map((p) => p.beat));
+  const order = beatOrderError(panels.map((p) => p.beat), spec, panels.map((p) => p.index));
   if (order) err(null, `beat 순서·누락: ${order}`);
   const quiz = panels.filter((p) => p.beat === "summary_quiz");
-  if (quiz.length && (!quiz.some((p) => p.quizRole === "question") || !quiz.some((p) => p.quizRole === "answer"))) err(null, "요약 퀴즈는 문제 패널과 답 패널을 나눠야 합니다", "warning");
+  if (spec.template === "default" && quiz.length && (!quiz.some((p) => p.quizRole === "question") || !quiz.some((p) => p.quizRole === "answer"))) err(null, "요약 퀴즈는 문제 패널과 답 패널을 나눠야 합니다", "warning");
   for (const p of panels) {
     if (p.bubbles.length > MAX_BUBBLES) err(p.id, `말풍선 ${p.bubbles.length}개(최대 ${MAX_BUBBLES})`);
     if (PROMPT_MATH.test(p.imagePrompt)) err(p.id, "imagePrompt 에 수식·숫자 패턴이 있습니다");
