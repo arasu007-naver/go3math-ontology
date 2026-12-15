@@ -23,3 +23,11 @@ export function viewerEpisodes(manifest: Manifest, assetIds: Map<string, number>
     })),
   }));
 }
+
+// 뷰어 주소의 ?v= (게시 버전). 없으면 null(활성 게시본), 양의 정수면 그 버전, 그 외는 undefined(잘못된 주소 → 404)
+export function versionParam(v: string | string[] | undefined): number | null | undefined {
+  const s = Array.isArray(v) ? v[0] : v;
+  if (s === undefined || s === "") return null;
+  if (!/^[1-9]\d{0,8}$/.test(s)) return undefined;
+  return Number(s);
+}

@@ -210,7 +210,7 @@
 - **c2wStoryboardEdit**: `web/src/lib/c2w/storyboardEdit.ts` (별칭: insertEpisode, insertPanels, parsePanelsInput, 패널 앞에 추가)
 - **c2wBibleService**: `web/src/lib/server/c2wBibleService.ts`
 - **c2wViewer**: `web/src/lib/c2w/viewer.ts` (별칭: viewerEpisodes)
-- **c2wViewerService**: `web/src/lib/server/c2wViewerService.ts` (별칭: publishedWebtoonView)
+- **c2wViewerService**: `web/src/lib/server/c2wViewerService.ts` (별칭: publishedWebtoonView, webtoonVersions, 이전 버전 보기)
 - **c2wImageService**: `web/src/lib/server/c2wImageService.ts` (별칭: 웹 렌더·합성 버튼, planStep, startStep, publishNow, 웹 게시)
 - **c2wApiRoutes**: `web/src/app/api/c2w`
 - **c2wBibleGenerateRoute**: `web/src/app/api/c2w/bible/generate/route.ts` (별칭: 웹 바이블 시트 생성)
