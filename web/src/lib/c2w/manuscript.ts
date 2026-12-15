@@ -58,3 +58,12 @@ export function buildManuscript(kind: ManuscriptKind, concepts: { title: string;
   const title = `[대제목] ${concepts[0]?.title ?? ""}`.trimEnd(); // 선택한 개념 중 첫 번째 개념의 제목. [칠판 내용] 바로 윗줄
   return [steps ? "[템플릿] 순서" : "[템플릿] 열거", HEAD, "", title, "[칠판 내용]", ...board, "", "[진행]", ...open, ...talk, ...close].join("\n");
 }
+
+// '원고 작성' 버튼: 제목/내용 원고(템플릿 머리줄 없음 → 모델 작성 경로). 이미지는 원래 위치의 <img> 줄
+export function buildDraft(c: { title: string; statement: string; statementHtml?: string }): string {
+  const parts = c.statementHtml ? statementParts(c.statementHtml) : [];
+  const body: string[] = parts.some((p) => p.kind === "image")
+    ? parts.map((p) => (p.kind === "text" ? p.text : `<img src="${esc(p.src)}" alt="${esc(p.alt)}">`))
+    : c.statement ? [c.statement] : [];
+  return [`제목: ${c.title}`, `내용: ${body[0] ?? ""}`.trimEnd(), ...body.slice(1)].join("\n");
+}

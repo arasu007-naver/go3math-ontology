@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildManuscript, statementParts } from "./manuscript.ts";
+import { buildDraft, buildManuscript, statementParts } from "./manuscript.ts";
 
 const cs = [{ title: "A", statement: "a내용\n둘째줄" }, { title: "B", statement: "b" }, { title: "C", statement: "" }];
 
@@ -60,4 +60,33 @@ test("statementHtml 에 이미지가 없으면 statementHtml 없이 만든 것�
 test("statementParts: 글 없이 이미지만이면 (개념 내용 없음) 줄이 앞에", () => {
   assert.deepEqual(statementParts('<img src="https://x/a.png" alt="A">'), [{ kind: "image", src: "https://x/a.png", alt: "A" }]);
   assert.ok(buildManuscript("steps", [{ title: "A", statement: "", statementHtml: '<img src="https://x/a.png">' }]).includes('선생님: (개념 내용 없음)\n<img src="https://x/a.png" alt="">'));
+});
+
+const DRAFT_HTML = '<p>앞 문장</p><img src="https://ex.com/a.png" alt="그림 A"><p>뒤 문장</p>';
+const DRAFT_MS = '제목: A\n내용: 앞 문장\n<img src="https://ex.com/a.png" alt="그림 A">\n뒤 문장';
+
+test("buildDraft: 제목/내용, 이미지는 원래 위치의 <img> 줄", () => {
+  assert.equal(buildDraft({ title: "A", statement: "내용이다" }), "제목: A\n내용: 내용이다");
+  assert.equal(buildDraft({ title: "A", statement: "앞 문장 뒤 문장", statementHtml: DRAFT_HTML }), DRAFT_MS);
+  assert.equal(buildDraft({ title: "A", statement: "내용이다", statementHtml: "<p>내용이다</p>" }), buildDraft({ title: "A", statement: "내용이다" }));
+  assert.equal(buildDraft({ title: "A", statement: "" }), "제목: A\n내용:");
+});
+
+test("buildDraft 원고: default 템플릿·모델 경로, 이미지 패널 narration = alt", async () => {
+  const { detectTemplate, extractImages } = await import("./beats.ts");
+  const { parseUnits } = await import("./msUnits.ts");
+  const { runScriptStage } = await import("./runner.ts");
+  const { ctxOf, fakeText, memoryStore, rawConcept } = await import("./testkit.ts");
+  assert.equal(detectTemplate(DRAFT_MS), "default");
+  assert.equal(parseUnits(DRAFT_MS), null);
+  assert.deepEqual(extractImages(DRAFT_MS), [{ src: "https://ex.com/a.png", alt: "그림 A" }]);
+  for (const [alt, want] of [["그림 A", "그림 A"], ["", null]] as const) {
+    const store = memoryStore();
+    const ms = buildDraft({ title: "A", statement: "x", statementHtml: `<p>앞</p><img src="https://ex.com/a.png" alt="${alt}"><p>뒤</p>` });
+    await runScriptStage(ctxOf(store, fakeText("gemini"), fakeText("claude")), rawConcept(), { manuscript: ms });
+    const imgs = store.scripts[0].storyboard.episodes.flatMap((e) => e.panels).filter((p) => p.board?.kind === "image");
+    assert.equal(imgs.length, 1);
+    assert.equal(imgs[0].board!.image, 1);
+    assert.equal(imgs[0].narration, want);
+  }
 });

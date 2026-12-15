@@ -5,7 +5,7 @@ import { Check, ExternalLink, Images, Layers, Pencil, Wrench, X } from "lucide-r
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import { layoutStoryboard } from "@/lib/c2w/layout";
-import { buildManuscript } from "@/lib/c2w/manuscript";
+import { buildDraft, buildManuscript } from "@/lib/c2w/manuscript";
 import { MAX_EPISODES } from "@/lib/c2w/validate";
 import { insertEpisode, insertPanels, newPanelId, parsePanelsInput } from "@/lib/c2w/storyboardEdit";
 import type { ConceptBundle, Issue, Outline, Panel, Storyboard, Verification } from "@/lib/c2w/types";
@@ -59,7 +59,7 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
     setFixState((m) => ({ ...m, [conceptId]: next }));
   };
   const [listMsg, setListMsg] = useState<string | null>(null);
-  const [template, setTemplate] = useState<"basic" | "steps" | "list">("basic");
+  const [template, setTemplate] = useState<"basic" | "draft" | "steps" | "list">("basic");
   const [manuscript, setManuscript] = useState("");
   const [lastFilled, setLastFilled] = useState("");
   const [writing, setWriting] = useState(false);
@@ -129,6 +129,24 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
     setManuscript(text);
     setLastFilled(text);
     setTemplate(kind);
+  };
+  const applyDraft = async () => {
+    if (!selected) return setWriteMsg({ text: "개념을 먼저 고르세요.", error: false });
+    if (dirty && !window.confirm("원고 스크립트를 템플릿으로 바꿀까요? 지금 내용은 사라집니다.")) return;
+    let c: { title: string; statement: string; statementHtml?: string };
+    try {
+      const res = await api(`/api/c2w/jobs/${selected}/detail`);
+      if (!res.ok) throw new Error();
+      const d = (await res.json()) as Detail;
+      c = { title: plain(d.bundle?.title ?? d.view.title) || titleOf(selected), statement: d.bundle?.statement ?? "", statementHtml: d.statementView?.statementHtml };
+    } catch {
+      c = { title: titleOf(selected), statement: "" };
+    }
+    const text = buildDraft(c);
+    setWriteMsg(null);
+    setManuscript(text);
+    setLastFilled(text);
+    setTemplate("draft");
   };
   const write = async () => {
     if (!list.length || !manuscript.trim() || writing) return;
@@ -256,7 +274,13 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
       </aside>
       <section className="min-w-0 min-h-0 flex flex-col border-r border-white/10" data-testid="c2w-concept-col">
         <div className="px-2 py-1 flex items-center justify-end gap-1 border-b border-white/10" data-testid="c2w-template-row">
+          <span data-testid="c2w-template-label" className="text-[11px] text-gray-400 mr-1">템플릿:</span>
           {tplBtn("basic", "기본")}
+          {mode !== "bundle" && (
+            <button type="button" onClick={() => void applyDraft()} aria-pressed={template === "draft"} data-testid="c2w-template-draft" className="rounded px-2 py-0.5 text-[11px] font-semibold bg-blue-600 text-white hover:bg-blue-500">
+              원고 작성
+            </button>
+          )}
           {tplBtn("steps", "순서")}
           {tplBtn("list", "열거")}
         </div>
