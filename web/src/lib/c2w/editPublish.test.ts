@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
 import { deletePanel, draftFromManifest, insertPanel, replacePanel } from "./editDraft.ts";
-import { editsBase, publishDraft } from "./editPublish.ts";
+import { editsBase, publishDraft, unreferencedEditKeys } from "./editPublish.ts";
 import { memoryStore } from "./memoryStore.ts";
 import { sharpRasterizer } from "./raster.ts";
 import type { Manifest } from "./runner.ts";
@@ -136,4 +136,14 @@ test("publishDraft: 편집 상태를 매니페스트 panel.edit 에 남겨 다�
   const again = draftFromManifest(manifest, 2, null);
   assert.equal(again.panels.find((p) => p.id === "e1p02")!.rawKey, "v/panels/e1p02.raw.png");
   assert.equal(again.panels.find((p) => p.id === "e1b01")!.source, "board");
+});
+
+test("unreferencedEditKeys: 어느 게시본·초안도 가리키지 않는 edits/{uuid}.png 만 고른다(게시 폴더 edits/v{N}/ 는 건드리지 않음)", () => {
+  const b = editsBase("dev", 7);
+  const u = (n: number) => `${b}${String(n).padStart(8, "0")}-0000-4000-8000-000000000000.png`;
+  const manifests = [{ panels: [{ composedKey: u(1), edit: { source: "edited", baseKey: u(2) } }, { composedKey: "v/panels/e1p01.png" }] }] as unknown as Manifest[];
+  const draft = { panels: [{ key: u(3), baseKey: u(4) }] } as unknown as Parameters<typeof unreferencedEditKeys>[3];
+  const keys = [u(1), u(2), u(3), u(4), u(5), `${b}v6/episodes/1/seg-1.webp`, "v/panels/e1p01.png", `${editsBase("dev", 8)}${u(6).split("/").pop()}`];
+  assert.deepEqual(unreferencedEditKeys(7, keys, manifests, draft, "dev"), [u(5)]);
+  assert.deepEqual(unreferencedEditKeys(7, keys, manifests, null, "dev"), [u(3), u(4), u(5)]);
 });

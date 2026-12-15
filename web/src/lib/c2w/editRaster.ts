@@ -4,8 +4,9 @@ import { cropLayer, type EditBubble } from "./editDraft.ts";
 import { inlineFormulas } from "./latex.ts";
 import { LAYOUT, wrapText, type PanelLayer, type PlacedBubble } from "./layout.ts";
 import { boardFrameSvg, sharpRasterizer } from "./raster.ts";
+import { EDIT_LIMITS } from "./editLimits.ts";
 
-export const EDIT_LIMITS = { minHeight: 200, maxHeight: 2000, maxBytes: 5 * 1024 * 1024 } as const;
+export { EDIT_LIMITS };
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 // 편집기에서 내보낸 패널 그림: PNG, 폭 = 웹툰 폭, 높이 200~2,000px, 5MB 이하
@@ -68,7 +69,13 @@ export async function rebakePanel(o: { raw: Uint8Array | null; composed?: Uint8A
   let img = sharp(baked);
   if (o.overlay) img = sharp(await img.composite([{ input: Buffer.from(o.overlay), top: 0, left: 0 }]).png().toBuffer());
   const png = new Uint8Array(await img.extract({ left: 0, top, width: w, height: h - top - bottom }).png().toBuffer());
-  return { png, layer: cropLayer(layer, { top, bottom }, h), height: h - top - bottom };
+  return { png, layer: cropLayer(layer, { top, bottom }, h, o.raw ? "move" : "drop"), height: h - top - bottom };
+}
+
+// 편집기 JSON 이 상한을 넘으면 사람이 읽을 오류, 아니면 null
+export function jsonTooBig(v: unknown, label: string): string | null {
+  const n = JSON.stringify(v ?? null).length;
+  return n > EDIT_LIMITS.maxJsonChars ? `${label} 데이터가 ${(n / 1e6).toFixed(1)}MB 로 너무 큽니다(최대 ${EDIT_LIMITS.maxJsonChars / 1e6}MB). 수식 그림이나 획을 줄여 주세요.` : null;
 }
 
 // 판서 모달의 바탕: 작업 판서 패널과 같은 칠판(나무 테두리 + 초록 칠판)

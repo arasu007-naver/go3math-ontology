@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changeCount, cropLayer, deletePanel, draftFromManifest, draftLayout, insertPanel, newPanelId, replacePanel, type DraftPanel } from "./editDraft.ts";
+import { changeCount, cropLayer, deletePanel, draftFromManifest, draftLayout, insertEpisode, insertPanel, newPanelId, replacePanel, type DraftPanel } from "./editDraft.ts";
 import type { PanelLayer } from "./layout.ts";
 import type { Manifest } from "./runner.ts";
 
@@ -124,4 +124,21 @@ test("draftFromManifest: 앞선 편집 게시의 편집 상태(manifest panel.ed
   assert.deepEqual([d.panels[1].source, d.panels[1].canvas], ["board", { objects: [2] }]);
   assert.equal(changeCount(d, m, null), 0);
   assert.equal(changeCount(replacePanel(d, "e1b01", { key: "edits/c.png" }), m, null), 1);
+});
+
+test("insertEpisode: 새 패널의 화 번호를 insertPanel 과 같게 정한다(1화를 다 지운 뒤 맨 앞 추가도 id 와 화가 맞다)", () => {
+  let d = draftFromManifest(manifest(), 3, null);
+  d = deletePanel(deletePanel(d, "e1p01"), "e1p02");
+  assert.equal(insertEpisode(d, null), 2);
+  const id = newPanelId(d, insertEpisode(d, null), "b");
+  const after = insertPanel(d, null, newPanel(id));
+  assert.deepEqual([after.panels[0].id, after.panels[0].episodeNo], ["e2b01", 2]);
+  assert.equal(insertEpisode(d, "e2p01"), 2);
+  assert.equal(insertEpisode(draftFromManifest(manifest(), 3, null), null), 1);
+});
+
+test("cropLayer drop: 잘림선에 걸친 말풍선은 옮기지 않고 뺀다(그림이 그냥 잘리는 경우)", () => {
+  const l = layer("p", 1, [bubble(10, 80, "위에 걸침"), bubble(200, 80, "안쪽"), bubble(540, 80, "아래 걸침")]);
+  const c = cropLayer(l, { top: 50, bottom: 50 }, 600, "drop");
+  assert.deepEqual(c.bubbles.map((b) => [b.text, b.rect.y]), [["안쪽", 150]]);
 });

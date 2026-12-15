@@ -90,6 +90,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, onCancel
     if (!s || !o || o.role !== "bubble") return;
     o.set({ data: { ...(o.data ?? {}), kind: k }, backgroundColor: k === "narration" ? "#fff6d6" : "#ffffff" });
     s.canvas.requestRenderAll();
+    ref.current?.markChanged();
     setSelKind(k);
   };
 

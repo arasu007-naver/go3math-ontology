@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import BoardNoteModal, { type BoardNoteResult } from "@/components/c2w/editor/BoardNoteModal";
 import PanelEditModal, { type PanelEditResult } from "@/components/c2w/editor/PanelEditModal";
 import { api } from "@/lib/api";
+import { EDIT_LIMITS } from "@/lib/c2w/editLimits";
 import type { DraftPanel } from "@/lib/c2w/editDraft";
 import type { DraftView } from "@/lib/server/c2wEditService";
 
@@ -55,7 +56,12 @@ export default function ViewerEditClient({ conceptId, conceptTitle }: { conceptI
       setBusy(false);
     }
   };
-  const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  // 앱 proxy 가 10MB 넘는 본문을 잘라 읽으므로 보내기 전에 막고 알기 쉽게 알린다
+  const json = (method: string, body: unknown): RequestInit => {
+    const text = JSON.stringify(body);
+    if (text.length > EDIT_LIMITS.maxRequestChars) throw new Error(`저장할 내용이 ${(text.length / 1e6).toFixed(1)}MB 로 너무 큽니다(최대 ${(EDIT_LIMITS.maxRequestChars / 1e6).toFixed(1)}MB). 덧그림·수식 그림을 줄여 주세요.`);
+    return { method, headers: { "Content-Type": "application/json" }, body: text };
+  };
 
   // 모달 저장은 실패하면 오류를 모달에 띄우도록 던진다
   const save = async (fn: () => Promise<DraftView | null>) => {
@@ -89,10 +95,15 @@ export default function ViewerEditClient({ conceptId, conceptTitle }: { conceptI
   const discard = async () => {
     if (!confirm("초안의 편집을 모두 버립니다. 계속할까요?")) return;
     setBusy(true);
+    setErr(null);
     try {
-      await api(base, { method: "DELETE" });
+      const res = await api(base, { method: "DELETE" });
+      const b = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) throw new Error(b?.error ?? `HTTP ${res.status}`);
       router.push(viewerUrl);
       router.refresh();
+    } catch (e) {
+      setErr(`초안을 버리지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setBusy(false);
     }
@@ -217,7 +228,8 @@ export default function ViewerEditClient({ conceptId, conceptTitle }: { conceptI
           rawUrl={view.images[modal.id]?.raw ? `/api/c2w/assets/${view.images[modal.id].raw}` : null}
           baseUrl={`/api/c2w/assets/${view.images[modal.id]?.base}`}
           onCancel={() => setModal(null)}
-          onSave={(r: PanelEditResult) => save(() => call(`${base}/panels`, json("PUT", { mode: "edit", id: modal.id, ...r })))}
+          // 원본 그림을 받아 말풍선을 고쳤을 때만 서버가 말풍선을 다시 굽는다(아니면 게시 그림 위에 덧그림·잘라내기만)
+          onSave={(r: PanelEditResult) => save(() => call(`${base}/panels`, json("PUT", { mode: "edit", id: modal.id, withBubbles: !!view.images[modal.id]?.raw, ...r })))}
         />
       )}
     </div>

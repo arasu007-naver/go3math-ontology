@@ -26,6 +26,7 @@ export type FabricCanvasHandle = {
   paste(): void;
   undo(): void;
   canUndo(): boolean;
+  markChanged(): void; // 객체 속성만 바꾼 뒤(색·말풍선 종류) 실행 취소 기록을 남긴다
   resetHistory(): void; // 지금 상태를 실행 취소의 시작점으로(처음에 올린 객체가 실행 취소로 사라지지 않게)
   toJSON(): unknown; // 바탕은 빼고 객체만
   toPNG(o?: { transparent?: boolean; hide?: (o: FabricObject) => boolean }): string;
@@ -94,7 +95,10 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
   const applyBackground = (f: FabricNamespace, c: FCanvas, bg: CanvasBackground, done?: () => void) => {
     const setImg = (url: string) =>
       f.Image.fromURL(url, (img) => {
-        img.set({ selectable: false, evented: false, scaleX: c.getWidth() / (img.width || 1), scaleY: c.getHeight() / (img.height || 1) });
+        // 서버 합성(composePanel: resize fit cover, 가운데)과 같게: 비율을 지켜 꽉 채우고 넘치는 쪽은 가운데 기준으로 잘린다
+        const iw = img.width || 1, ih = img.height || 1;
+        const k = Math.max(c.getWidth() / iw, c.getHeight() / ih);
+        img.set({ selectable: false, evented: false, scaleX: k, scaleY: k, left: (c.getWidth() - iw * k) / 2, top: (c.getHeight() - ih * k) / 2 });
         c.setBackgroundImage(img, () => {
           c.renderAll();
           done?.();
@@ -211,8 +215,10 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
         const cv = c();
         if (!cv) return;
         cv.freeDrawingBrush.color = col;
-        for (const o of cv.getActiveObjects()) o.set(o.type === "textbox" ? { fill: col } : { stroke: col });
+        const sel = cv.getActiveObjects();
+        for (const o of sel) o.set(o.type === "textbox" ? { fill: col } : { stroke: col });
         cv.requestRenderAll();
+        if (sel.length) snapshot();
       },
       setBrushWidth(w) {
         brushW.current = w;
@@ -315,6 +321,7 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
         });
       },
       canUndo: () => history.current.length > 1,
+      markChanged: () => snapshot(),
       resetHistory() {
         const cv = c();
         if (cv) history.current = [JSON.stringify({ objects: cv.toJSON(EXTRA).objects })];

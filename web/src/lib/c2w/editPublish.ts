@@ -11,6 +11,17 @@ const MIME = { webp: "image/webp", png: "image/png" } as const;
 // 편집 파일 경로: webtoon/{env}/concepts/{id}/edits/ (작업 화면 산출물 v{스크립트 버전}/ 과 겹치지 않는다)
 export const editsBase = (env: string, conceptId: number) => `${(process.env.C2W_S3_PREFIX || "webtoon/").replace(/\/?$/, "/")}${env}/concepts/${conceptId}/edits/`.normalize("NFC");
 
+// 편집 그림 정리: edits/{uuid}.png 중 어느 게시본 매니페스트(panel.composedKey, edit.baseKey·rawKey)도, 지금 초안(key·baseKey)도 가리키지 않는 키.
+// 게시 폴더(edits/v{N}/…)와 다른 개념의 키는 고르지 않는다.
+export function unreferencedEditKeys(conceptId: number, keys: string[], manifests: Manifest[], draft: Pick<Draft, "panels"> | null, env: "dev" | "prod"): string[] {
+  const base = editsBase(env, conceptId);
+  const own = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[0-9a-f-]{36}\\.png$`);
+  const used = new Set<string>();
+  for (const m of manifests) for (const p of m.panels) [p.composedKey, p.rawKey, p.edit?.baseKey, p.edit?.rawKey].forEach((k) => k && used.add(k));
+  for (const p of draft?.panels ?? []) [p.key, p.baseKey].forEach((k) => k && used.add(k));
+  return keys.filter((k) => own.test(k) && !used.has(k));
+}
+
 // 앱용 필드(rawKey 등)는 편집 결과 기준으로 두고, 다음 편집에 필요한 상태는 edit 에 따로 남긴다
 function editState(p: DraftPanel): { edit?: PanelEditState } {
   if (p.source === "published") return {};

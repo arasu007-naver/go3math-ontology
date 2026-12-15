@@ -46,10 +46,16 @@ const indexOf = (d: Draft, id: string) => {
 };
 
 // afterId 뒤에 넣는다(null = 맨 앞). 새 패널은 바로 앞 패널의 화, 맨 앞이면 첫 화.
+// 새 패널의 화: 맨 앞이면 지금 첫 패널의 화(패널이 없으면 1), 아니면 앞 패널의 화 — id(newPanelId)도 이 화로 만든다
+export function insertEpisode(d: Draft, afterId: string | null): number {
+  if (afterId === null) return d.panels[0]?.episodeNo ?? 1;
+  return d.panels[indexOf(d, afterId)].episodeNo;
+}
+
 export function insertPanel(d: Draft, afterId: string | null, p: Omit<DraftPanel, "episodeNo">): Draft {
   if (d.panels.some((x) => x.id === p.id)) throw new Error(`패널 ${p.id} 이(가) 이미 있습니다.`);
   const at = afterId === null ? 0 : indexOf(d, afterId) + 1;
-  const episodeNo = afterId === null ? Math.min(...d.panels.map((x) => x.episodeNo), 1) : d.panels[at - 1].episodeNo;
+  const episodeNo = insertEpisode(d, afterId);
   const panels = [...d.panels];
   panels.splice(at, 0, { ...structuredClone(p), episodeNo });
   return { ...d, panels };
@@ -78,10 +84,11 @@ export function newPanelId(d: Draft, episodeNo: number, prefix: "b" | "n"): stri
 
 // 원본 높이 height 에서 위 crop.top·아래 crop.bottom 을 잘라낸 그림 기준으로 층을 옮긴다.
 // 말풍선이 완전히 밖이면 빼고, 걸치면 크기를 유지한 채 잘린 범위 안으로 밀어 넣는다. 수식은 밖이면 뺀다.
-export function cropLayer(layer: PanelLayer, crop: { top: number; bottom: number }, height: number): PanelLayer {
+// straddle: 잘림선에 걸친 말풍선을 남는 영역 안으로 옮기거나(move — 말풍선을 그 자리에 다시 굽는 경우) 뺀다(drop — 그림이 그냥 잘리는 경우)
+export function cropLayer(layer: PanelLayer, crop: { top: number; bottom: number }, height: number, straddle: "move" | "drop" = "move"): PanelLayer {
   const h = height - crop.top - crop.bottom;
   const bubbles = layer.bubbles
-    .filter((b) => b.rect.y + b.rect.h > crop.top && b.rect.y < height - crop.bottom)
+    .filter((b) => (straddle === "drop" ? b.rect.y >= crop.top && b.rect.y + b.rect.h <= height - crop.bottom : b.rect.y + b.rect.h > crop.top && b.rect.y < height - crop.bottom))
     .map((b) => {
       const y = Math.min(Math.max(b.rect.y - crop.top, 0), Math.max(h - b.rect.h, 0));
       return { ...b, rect: { ...b.rect, y } };
