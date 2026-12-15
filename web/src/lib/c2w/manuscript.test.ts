@@ -90,3 +90,11 @@ test("buildDraft 원고: default 템플릿·모델 경로, 이미지 패널 narr
     assert.equal(imgs[0].narration, want);
   }
 });
+
+test("묶음 본문이 비면 개념 원본(statementHtml)의 글을 쓴다", () => {
+  const src = "<p>첫 줄</p><p>둘째 줄 * 보충</p>";
+  assert.equal(buildDraft({ title: "A", statement: "", statementHtml: src }), "제목: A\n내용: 첫 줄\n둘째 줄 * 보충");
+  assert.equal(buildDraft({ title: "A", statement: "", statementHtml: "평문 원본" }), "제목: A\n내용: 평문 원본");
+  assert.ok(buildManuscript("list", [{ title: "A", statement: "", statementHtml: src }]).includes("선생님: 첫 줄\n둘째 줄 (narration: 보충)"));
+  assert.equal(buildDraft({ title: "A", statement: "묶음 본문", statementHtml: src }), "제목: A\n내용: 묶음 본문"); // 묶음이 있으면 그대로
+});
