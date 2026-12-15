@@ -7,7 +7,8 @@ const cs = [{ title: "A", statement: "a내용\n둘째줄" }, { title: "B", state
 test("steps: 대제목 줄, 당황 → 대제목 질문 → 판서 → 단계별 세부 질문 → 정리", () => {
   const t = buildManuscript("steps", cs).split("\n");
   assert.equal(t[0], "[템플릿] 순서");
-  assert.ok(t[1].startsWith("[대제목] "));
+  assert.equal(t[t.indexOf("[칠판 내용]") - 1], "[대제목] A"); // [칠판 내용] 바로 윗줄 = 첫 개념 제목
+  assert.equal(t.filter((l) => l.startsWith("[대제목]")).length, 1);
   assert.ok(t.includes("1단계: A") && t.includes("3단계: C"));
   const i = t.indexOf("[진행]");
   assert.match(t[i + 1], /^서연: .*당황/);
@@ -24,6 +25,7 @@ test("steps: 대제목 줄, 당황 → 대제목 질문 → 판서 → 단계별
 test("list 형식", () => {
   const t = buildManuscript("list", cs).split("\n");
   assert.equal(t[0], "[템플릿] 열거");
+  assert.equal(t[t.indexOf("[칠판 내용]") - 1], "[대제목] A");
   assert.deepEqual(t.slice(t.indexOf("[칠판 내용]") + 1, t.indexOf("[칠판 내용]") + 4), ["- A", "- B", "- C"]);
   assert.ok(t.includes("서연: 'A'은(는) 무엇인가요?"));
   assert.equal(t[t.indexOf("[진행]") + 1], "선생님: (칠판에 항목을 모두 판서한다)");

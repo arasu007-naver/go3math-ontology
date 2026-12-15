@@ -165,7 +165,7 @@ interface ConceptBundle {
 - 한 step·item 의 컷은 이어서 놓는다. 같은 번호가 떨어져서 다시 나오면 `beat_index` 오류.
 - 코드 검증 오류: `beat_order`, `beat_missing`, `beat_index`(번호 빠짐·감소·없음), `beat_count:N/원고개수`. 퀴즈 문제/답 분리 검사는 default 만.
 - 프롬프트 버전: outline·script·revise `-v2`(판서 패널), 순서·열거는 `+steps`/`+list` 를 붙인다.
-- 원고는 HTML 또는 MD 텍스트다. 판별·세기는 평문 줄로 바꿔서 한다. `[대제목] …` 줄은 순서의 situation 질문과 원고 목록 제목에 쓴다.
+- 원고는 HTML 또는 MD 텍스트다. 판별·세기는 평문 줄로 바꿔서 한다. `[대제목] …` 줄은 순서의 situation 질문과 원고 목록 제목에 쓴다. 원고 템플릿(순서·열거)은 `[칠판 내용]` 바로 윗줄에 `[대제목] {선택한 개념 중 첫 번째 개념의 제목}`을 넣는다.
 
 ### 5.2 판서(칠판) 패널 — 세 템플릿 공용
 - 패널 `board: { kind: "text" | "image", lines?, image?, caption? }`. 패널 전체가 칠판(테두리 = 칠판 테두리)이고 **코드로 그린다**(이미지 모델·비용 없음, `raster.board`).
