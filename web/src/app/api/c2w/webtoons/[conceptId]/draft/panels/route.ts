@@ -1,0 +1,49 @@
+import { z } from "zod";
+import { requireSession } from "@/lib/server/auth";
+import { addDraftPanel, deleteDraftPanel, editDraftPanel, replaceDraftPanel } from "@/lib/server/c2wEditService";
+import { conceptIdParam, errorResponse } from "../../../../respond";
+import { Bubble, PngDataUrl, pngBytes } from "../../../edit-body";
+
+type Ctx = RouteContext<"/api/c2w/webtoons/[conceptId]/draft/panels">;
+const actorOf = (s: { user: { email?: string | null; name?: string | null } }) => s.user.email || s.user.name || "unknown";
+const PanelId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
+
+async function run(request: Request, ctx: Ctx, fn: (id: number, actor: string) => Promise<unknown>) {
+  const s = await requireSession();
+  if (s instanceof Response) return s;
+  const id = conceptIdParam((await ctx.params).conceptId);
+  if (!id) return Response.json({ error: "잘못된 요청입니다." }, { status: 400 });
+  try {
+    return Response.json(await fn(id, actorOf(s)));
+  } catch (e) {
+    if (e instanceof z.ZodError) return Response.json({ error: "잘못된 요청입니다." }, { status: 400 });
+    return errorResponse(e);
+  }
+}
+
+const Add = z.object({ kind: z.enum(["board", "note"]), afterId: PanelId.nullable(), png: PngDataUrl, canvas: z.unknown(), altText: z.string().max(2000) });
+// POST { kind, afterId, png, canvas, altText } → 판서·노트 패널 넣기(afterId null = 맨 앞)
+export async function POST(request: Request, ctx: Ctx) {
+  return run(request, ctx, async (id, actor) => {
+    const b = Add.parse(await request.json().catch(() => null));
+    return addDraftPanel(id, { kind: b.kind, afterId: b.afterId, png: pngBytes(b.png), canvas: b.canvas, altText: b.altText }, actor);
+  });
+}
+
+const Edit = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("edit"), id: PanelId, bubbles: z.array(Bubble).max(30), overlay: PngDataUrl.nullable(), overlayJson: z.unknown(), crop: z.object({ top: z.number().int().min(0), bottom: z.number().int().min(0) }) }),
+  z.object({ mode: z.literal("redraw"), id: PanelId, png: PngDataUrl, canvas: z.unknown(), altText: z.string().max(2000) }),
+]);
+// PUT { mode: "edit", … } 패널 편집 / { mode: "redraw", … } 판서·노트 다시 그리기
+export async function PUT(request: Request, ctx: Ctx) {
+  return run(request, ctx, async (id, actor) => {
+    const b = Edit.parse(await request.json().catch(() => null));
+    if (b.mode === "redraw") return replaceDraftPanel(id, { id: b.id, png: pngBytes(b.png), canvas: b.canvas, altText: b.altText }, actor);
+    return editDraftPanel(id, { id: b.id, bubbles: b.bubbles, overlay: b.overlay ? pngBytes(b.overlay) : null, overlayJson: b.overlayJson, crop: b.crop }, actor);
+  });
+}
+
+// DELETE ?id=패널 → 초안에서 패널 지우기
+export async function DELETE(request: Request, ctx: Ctx) {
+  return run(request, ctx, async (id, actor) => deleteDraftPanel(id, PanelId.parse(new URL(request.url).searchParams.get("id")), actor));
+}

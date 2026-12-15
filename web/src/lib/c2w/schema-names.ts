@@ -24,4 +24,5 @@ export const C2W = {
   bible: "c2w.character_bible",
   review: "c2w.review",
   config: "c2w.config",
+  webtoonDraft: "c2w.webtoon_draft", // 뷰어 편집 초안(개념당 1행)
 } as const;

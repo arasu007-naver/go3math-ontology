@@ -1,10 +1,11 @@
 import { C2W, KG_C2W } from "../schema-names.ts";
 
-// db/c2w-schema.sql 의 manuscript 열·인덱스, 게시 행 title 열과 같은 멱등 DDL. 웹 서버가 첫 c2w 요청 때 스스로 보장한다.
+// db/c2w-schema.sql 의 manuscript 열·인덱스, 게시 행 title 열, 편집 초안 테이블과 같은 멱등 DDL. 웹 서버가 첫 c2w 요청 때 스스로 보장한다.
 const DDL = [
   `alter table ${C2W.script} add column if not exists manuscript text`,
   `create index if not exists c2w_script_manuscript on ${C2W.script} (created_at desc, id desc) where manuscript is not null`,
   `alter table ${KG_C2W.webtoons} add column if not exists title text`, // 웹툰 제목(개념 제목과 따로, 버전마다)
+  `create table if not exists ${C2W.webtoonDraft} (concept_id bigint primary key, base_version int not null, title text, width int not null, panels jsonb not null, updated_by text, updated_at timestamptz not null default now())`, // 뷰어 편집 초안
 ];
 
 type Queryable = { query: (sql: string) => Promise<unknown> };
