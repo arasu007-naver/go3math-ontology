@@ -114,7 +114,7 @@ export async function startConceptJob(conceptId: number, actor: string, env: Rec
   void (async () => {
     try {
       const sync = await syncConceptFromLegacy(pool, conceptId);
-      if (sync.error) log.warn(`c2w ${conceptId}: legacy 동기화 실패 — ${sync.error}`);
+      if (sync.error) log.error(`c2w ${conceptId}: legacy 동기화 실패 — ${sync.error}`);
       const raw = await loadRawConcept(pool, conceptId);
       if (!raw) throw new Error("개념 원본을 읽지 못했습니다.");
       const r = await runScriptStage(ctx, raw, { bundleOnly: mode === "dry_run", manuscript, force: !!manuscript });
