@@ -134,3 +134,14 @@ test("스크립트 단계(원고 [진행]): 글은 원고 문장 그대로, 검�
   assert.deepEqual(s.verification!.issues.map((i) => i.severity), ["warning"]);
   assert.equal(s.verification!.verdict, "pass");
 });
+
+test("원고 단위: (narration: …) 은 줄 어디에 있어도 내레이션 단위(괄호·머리말은 뺀다)", () => {
+  const u = parseUnits("[등장인물] 선생님(teacher)\n[진행]\n선생님: 앞이다. (narration: 뒤 문장) 다시 대사.\n선생님: (narration: 처음부터)\n(narration: 따로 줄)")!;
+  assert.deepEqual(u.map((x) => [x.kind, x.speaker ?? null, x.text]), [
+    ["line", "teacher", "앞이다."],
+    ["note", null, "뒤 문장"],
+    ["line", "teacher", "다시 대사."],
+    ["note", null, "처음부터"],
+    ["note", null, "따로 줄"],
+  ]);
+});
