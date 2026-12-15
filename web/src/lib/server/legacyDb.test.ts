@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { withImageSrc } from "./legacyDb.ts";
+import { conceptStatementView, withImageSrc } from "./legacyDb.ts";
 
 const B = "https://qoolla1storage1account.blob.core.windows.net/qoollastoragecontainer/math-files/images";
 
@@ -26,4 +26,27 @@ test("무관한 img·수식 유지, script 제거", () => {
   const h = '<img src="https://x/y.png"> `a+b` $x$';
   assert.equal(withImageSrc(h, "p"), h);
   assert.equal(withImageSrc("a<script>alert(1)</script>b", "p"), "ab");
+});
+
+test("conceptStatementView: statement 의 hwp-img-id", () => {
+  const r = conceptStatementView('<p>A<img hwp-img-id="BIN1"/></p>', null, "p/q");
+  assert.ok(r.statementHtml.includes(`src="${B}/p/q/BIN1.jpg"`));
+  assert.ok(!r.statementHtml.includes("hwp-img-id"));
+  assert.deepEqual(r.images, [`${B}/p/q/BIN1.jpg`]);
+});
+test("conceptStatementView: html_statement 선택", () => {
+  const r = conceptStatementView("<p>텍스트만</p>", '<p>텍스트<img hwp-img-id="X"></p>', "d");
+  assert.ok(r.statementHtml.includes(`${B}/d/X.jpg`));
+  assert.ok(r.images.includes(`${B}/d/X.jpg`));
+});
+test("conceptStatementView: 절대 src", () => {
+  const r = conceptStatementView('<img src="https://e.com/a.png"> `a+b`', null, null);
+  assert.deepEqual(r.images, ["https://e.com/a.png"]);
+  assert.ok(r.statementHtml.includes("https://e.com/a.png") && r.statementHtml.includes("`a+b`"));
+});
+test("conceptStatementView: script 제거, 중복 제거, 빈 입력", () => {
+  assert.ok(!conceptStatementView("a<script>x</script>b", null, "p").statementHtml.includes("<script"));
+  const h = '<img hwp-img-id="Z">';
+  assert.equal(conceptStatementView(h, h, "p").images.length, 1);
+  assert.deepEqual(conceptStatementView(null, null, null), { statementHtml: "", images: [] });
 });

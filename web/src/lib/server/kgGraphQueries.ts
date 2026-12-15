@@ -1,5 +1,5 @@
 import { withReadOnly } from "@/lib/graphDb";
-import { stripHtml } from "@/lib/server/legacyDb";
+import { conceptStatementView, stripHtml } from "@/lib/server/legacyDb";
 
 const IMG_BASE = "https://qoolla1storage1account.blob.core.windows.net/qoollastoragecontainer/math-files/images";
 
@@ -98,12 +98,6 @@ export type GraphOverviewResponse = {
   nodes: GraphNodeDTO[];
   edges: GraphEdgeDTO[];
 };
-
-function extractImages(html: string | null, imgPath: string | null): string[] {
-  if (!html || !imgPath) return [];
-  const ids = [...html.matchAll(/hwp-img-id=\\?"([^"\\]+)/g)].map((m) => m[1]);
-  return [...new Set(ids)].map((id) => `${IMG_BASE}/${imgPath}/${id}.jpg`);
-}
 
 export async function getGraphOverview(opts: {
   includeConcepts?: boolean;
@@ -966,6 +960,7 @@ export async function getGraphNodeDetail(id: string) {
           ).rows
         : [];
 
+      const v = conceptStatementView(row.statement, row.html_statement, row.img_path);
       return {
         id,
         nodeType: "concept" as const,
@@ -978,7 +973,8 @@ export async function getGraphNodeDetail(id: string) {
           statement: stripHtml(row.statement),
           rawStatement: row.statement,
           htmlStatement: row.html_statement,
-          images: extractImages(row.statement || row.html_statement, row.img_path),
+          statementHtml: v.statementHtml,
+          images: v.images,
           conceptType: row.concept_type,
           mathField: row.math_field,
           curriculumType: row.curriculum_type,

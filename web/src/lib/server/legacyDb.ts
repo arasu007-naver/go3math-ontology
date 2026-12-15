@@ -75,6 +75,34 @@ export function withImageSrc(html: string | null, imgPath: string | null): strin
   });
 }
 
+// 개념 본문: src 가 채워진 HTML 과 이미지 URL 목록.
+export function conceptStatementView(
+  statement: string | null,
+  htmlStatement: string | null,
+  imgPath: string | null,
+): { statementHtml: string; images: string[] } {
+  const hasImg = (h: string | null) => !!h && /<img\b/i.test(h);
+  const source = hasImg(statement) ? statement : hasImg(htmlStatement) ? htmlStatement : statement || htmlStatement;
+  const absolute = (h: string | null): string[] => {
+    if (!h) return [];
+    const out: string[] = [];
+    for (const tag of h.match(/<img\b[^>]*>/gi) ?? []) {
+      const m = /\ssrc=\\?["']?(https?:\/\/[^"'\\\s>]+)/i.exec(tag);
+      if (m) out.push(m[1]);
+    }
+    return out;
+  };
+  const images = [
+    ...new Set([
+      ...imagesOf(statement, imgPath),
+      ...imagesOf(htmlStatement, imgPath),
+      ...absolute(statement),
+      ...absolute(htmlStatement),
+    ]),
+  ];
+  return { statementHtml: withImageSrc(source, imgPath), images };
+}
+
 const COLUMNS = "id, raw_title, raw_statement, html_statement, img_path, school_type, math_field, curriculum_year, is_on";
 
 function toConcept(r: RowDataPacket): LegacyConcept {

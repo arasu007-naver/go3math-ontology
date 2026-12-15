@@ -497,6 +497,7 @@ type ConceptDetailData = {
     mergedSourceIds: number[];
     title: string;
     statement: string;
+    statementHtml: string;
     images: string[];
     conceptType: string | null;
     mathField: string | null;
@@ -580,19 +581,29 @@ function ConceptInspectorView({
       {/* 수식 본문 뷰어 */}
       <div className="rounded-xl border border-white/10 bg-black/30 p-3 space-y-2">
         <span className="text-[10px] font-bold text-gray-400 uppercase">개념 본문 (Statement)</span>
-        <MathView
-          text={c.statement || "(본문 없음)"}
-          className="text-xs text-gray-200 whitespace-pre-line leading-relaxed break-words"
-        />
-        {c.images.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {c.images.map((src) => (
-              <a key={src} href={src} target="_blank" rel="noreferrer">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={src} alt="" className="h-16 rounded border border-white/10 bg-white" />
-              </a>
-            ))}
-          </div>
+        {/<img/i.test(c.statementHtml) ? (
+          <MathView
+            text={c.statementHtml}
+            html
+            className="text-xs text-gray-200 leading-relaxed break-words [&_img]:max-w-full [&_img]:bg-white [&_img]:rounded"
+          />
+        ) : (
+          <>
+            <MathView
+              text={c.statement || "(본문 없음)"}
+              className="text-xs text-gray-200 whitespace-pre-line leading-relaxed break-words"
+            />
+            {c.images.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {c.images.map((src) => (
+                  <a key={src} href={src} target="_blank" rel="noreferrer">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={src} alt="" className="h-16 rounded border border-white/10 bg-white" />
+                  </a>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
 
