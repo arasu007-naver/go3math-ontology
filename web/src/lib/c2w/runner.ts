@@ -109,6 +109,7 @@ export interface C2wStore {
 export interface ObjectStorage {
   put(key: string, body: Uint8Array | string, contentType: string): Promise<void>;
   get?(key: string): Promise<Uint8Array | null>; // 합성 단계가 원본 패널을 다시 읽는다
+  delete?(key: string): Promise<void>; // 뷰어 편집이 쓰지 않게 된 편집 그림을 지운다
 }
 
 export type RunCtx = {

@@ -150,7 +150,8 @@ export async function getDetail(conceptId: number, scriptId?: number) {
     pool.query(`SELECT * FROM ${C2W.conceptJob} WHERE concept_id = $1`, [conceptId]),
     pool.query(`SELECT * FROM ${C2W.script} WHERE concept_id = $1 ORDER BY version DESC`, [conceptId]),
     pool.query(`SELECT id, script_id, gate, decision, reason, actor, created_at FROM ${C2W.review} WHERE concept_id = $1 ORDER BY id DESC LIMIT 50`, [conceptId]),
-    pool.query(`SELECT id, script_id, kind, panel_id, storage_key, stale FROM ${C2W.asset} WHERE concept_id = $1 ORDER BY id DESC LIMIT 500`, [conceptId]),
+    // 뷰어 편집 그림·편집 게시 파일(…/edits/…)은 작업 화면 목록에 넣지 않는다(500개 상한을 잡아먹지 않게)
+    pool.query(`SELECT id, script_id, kind, panel_id, storage_key, stale FROM ${C2W.asset} WHERE concept_id = $1 AND storage_key NOT LIKE '%/edits/%' ORDER BY id DESC LIMIT 500`, [conceptId]),
   ]);
   if (!view) return null;
   const all = scripts.rows.map(toScript);

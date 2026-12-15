@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { kgPool } from "@/lib/p2c/server/db";
-import { changeCount, deletePanel, draftFromManifest, insertPanel, newPanelId, replacePanel, type Draft, type DraftPanel, type EditBubble } from "@/lib/c2w/editDraft";
-import { editsBase, publishDraft } from "@/lib/c2w/editPublish";
-import { checkUploadPng, EDIT_LIMITS, placeEditBubble, rebakePanel } from "@/lib/c2w/editRaster";
+import { changeCount, deletePanel, draftFromManifest, insertEpisode, insertPanel, newPanelId, replacePanel, type Draft, type EditBubble } from "@/lib/c2w/editDraft";
+import { editsBase, publishDraft, unreferencedEditKeys } from "@/lib/c2w/editPublish";
+import { checkUploadPng, EDIT_LIMITS, jsonTooBig, placeEditBubble, rebakePanel } from "@/lib/c2w/editRaster";
 import type { PanelLayer } from "@/lib/c2w/layout";
 import { sharpRasterizer } from "@/lib/c2w/raster";
 import { GateError, type Manifest, type WebtoonRow } from "@/lib/c2w/runner";
+import { draftStore, type DraftRow } from "@/lib/c2w/server/draftStore";
 import { ensureC2wColumns } from "@/lib/c2w/server/ensureColumns";
 import { s3Storage } from "@/lib/c2w/server/s3";
 import { createJobRun, finishJobRun, pgStore } from "@/lib/c2w/server/store";
@@ -51,26 +52,22 @@ async function readManifest(key: string): Promise<Manifest> {
   return JSON.parse(Buffer.from(b).toString("utf8")) as Manifest;
 }
 
-type DraftRow = { draft: Draft; updatedAt: string };
-async function loadDraft(conceptId: number): Promise<DraftRow | null> {
-  const r = await (await ready()).query(`SELECT base_version, title, width, panels, updated_at FROM ${C2W.webtoonDraft} WHERE concept_id = $1`, [conceptId]);
-  const x = r.rows[0];
-  if (!x) return null;
-  return { draft: { conceptId, baseVersion: Number(x.base_version), title: x.title ?? null, width: Number(x.width), panels: x.panels as DraftPanel[] }, updatedAt: new Date(x.updated_at).toISOString() };
-}
+const drafts = async () => draftStore(await ready());
+const loadDraft = async (conceptId: number) => (await drafts()).load(conceptId);
+// 읽은 판(rev)이 그대로일 때만 고친다(아니면 409)
+const saveDraft = async (row: DraftRow, d: Draft, actor: string) => (await drafts()).update(d, row.rev, actor);
+// rev(Postgres timestamptz 글자) → ISO
+const revIso = (rev: string) => new Date(rev.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00")).toISOString();
 
-async function saveDraft(d: Draft, actor: string) {
-  await (await ready()).query(
-    `INSERT INTO ${C2W.webtoonDraft} (concept_id, base_version, title, width, panels, updated_by, updated_at) VALUES ($1, $2, $3, $4, $5, $6, now())
-     ON CONFLICT (concept_id) DO UPDATE SET base_version = EXCLUDED.base_version, title = EXCLUDED.title, width = EXCLUDED.width, panels = EXCLUDED.panels, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-    [d.conceptId, d.baseVersion, d.title, d.width, JSON.stringify(d.panels), actor],
-  );
-}
-
-async function mustDraft(conceptId: number): Promise<Draft> {
+async function mustDraft(conceptId: number): Promise<DraftRow> {
   const r = await loadDraft(conceptId);
   if (!r) throw new GateError("편집 중인 초안이 없습니다. 수정을 다시 눌러 주세요.", 404);
-  return r.draft;
+  return r;
+}
+
+function tooBig(v: unknown, label: string) {
+  const e = jsonTooBig(v, label);
+  if (e) throw new GateError(e, 400);
 }
 
 // 저장 키 → 가장 최근 자산 id(그림 보기용)
@@ -90,7 +87,7 @@ async function view(conceptId: number): Promise<DraftView> {
   const base = baseRow ? await readManifest(baseRow.manifestKey) : null;
   const ids = await assetIds(d.panels.flatMap((p) => [p.key, p.rawKey, p.baseKey].filter((k): k is string => !!k)));
   const images = Object.fromEntries(d.panels.map((p) => [p.id, { image: ids.get(p.key) ?? null, raw: p.rawKey ? (ids.get(p.rawKey) ?? null) : null, base: ids.get(p.baseKey ?? p.key) ?? null }]));
-  return { draft: d, images, changes: base ? changeCount(d, base, baseRow?.title ?? null) : d.panels.length, activeVersion: active?.version ?? null, stale: active?.version !== d.baseVersion, updatedAt: row.updatedAt };
+  return { draft: d, images, changes: base ? changeCount(d, base, baseRow?.title ?? null) : d.panels.length, activeVersion: active?.version ?? null, stale: active?.version !== d.baseVersion, updatedAt: revIso(row.rev) };
 }
 
 // 편집 모드 열기: 초안이 있으면 그대로(낡았는지 표시), 없으면 지금 게시 버전에서 새로 만든다
@@ -98,17 +95,17 @@ export async function openDraft(conceptId: number, actor: string): Promise<Draft
   guard(conceptId);
   if (!(await loadDraft(conceptId))) {
     const a = await activeRow(conceptId);
-    await saveDraft(draftFromManifest(await readManifest(a.manifestKey), a.version, a.title ?? null), actor);
+    await (await drafts()).create(draftFromManifest(await readManifest(a.manifestKey), a.version, a.title ?? null), actor);
   }
   return view(conceptId);
 }
 
 export async function setDraftTitle(conceptId: number, title: string | null, actor: string): Promise<DraftView> {
   guard(conceptId);
-  const d = await mustDraft(conceptId);
+  const row = await mustDraft(conceptId);
   const t = title?.trim() || null;
   if (t && t.length > 100) throw new GateError("제목은 100자까지입니다.", 400);
-  await saveDraft({ ...d, title: t }, actor);
+  await saveDraft(row, { ...row.draft, title: t }, actor);
   return view(conceptId);
 }
 
@@ -130,33 +127,39 @@ async function checked(png: Uint8Array, width: number): Promise<number> {
 // 판서·노트 패널 넣기(afterId null = 맨 앞)
 export async function addDraftPanel(conceptId: number, x: { kind: "board" | "note"; afterId: string | null; png: Uint8Array; canvas: unknown; altText: string }, actor: string): Promise<DraftView> {
   guard(conceptId);
-  const d = await mustDraft(conceptId);
-  const height = await checked(x.png, d.width);
-  const episodeNo = x.afterId === null ? (d.panels[0]?.episodeNo ?? 1) : (d.panels.find((p) => p.id === x.afterId)?.episodeNo ?? 1);
+  tooBig(x.canvas, x.kind === "board" ? "판서" : "노트");
+  const row = await mustDraft(conceptId);
+  const d = row.draft;
   if (x.afterId !== null && !d.panels.some((p) => p.id === x.afterId)) throw new GateError(`패널 ${x.afterId} 이(가) 초안에 없습니다.`, 404);
+  const height = await checked(x.png, d.width);
   const key = await putEditImage(conceptId, x.png, d.width, height);
-  const id = newPanelId(d, episodeNo, x.kind === "board" ? "b" : "n");
-  await saveDraft(insertPanel(d, x.afterId, { id, source: x.kind, key, rawKey: null, width: d.width, height, altText: x.altText.trim() || (x.kind === "board" ? "판서" : "노트"), textLayer: null, canvas: x.canvas }), actor);
+  const id = newPanelId(d, insertEpisode(d, x.afterId), x.kind === "board" ? "b" : "n");
+  await saveDraft(row, insertPanel(d, x.afterId, { id, source: x.kind, key, rawKey: null, width: d.width, height, altText: x.altText.trim() || (x.kind === "board" ? "판서" : "노트"), textLayer: null, canvas: x.canvas }), actor);
   return view(conceptId);
 }
 
 // 판서·노트 패널을 편집기에서 다시 그려 바꾸기
 export async function replaceDraftPanel(conceptId: number, x: { id: string; png: Uint8Array; canvas: unknown; altText: string }, actor: string): Promise<DraftView> {
   guard(conceptId);
-  const d = await mustDraft(conceptId);
+  const row = await mustDraft(conceptId);
+  const d = row.draft;
   const p = d.panels.find((q) => q.id === x.id);
   if (!p) throw new GateError(`패널 ${x.id} 이(가) 초안에 없습니다.`, 404);
   if (p.source !== "board" && p.source !== "note") throw new GateError("판서·노트 패널만 다시 그릴 수 있습니다.", 400);
+  tooBig(x.canvas, p.source === "board" ? "판서" : "노트");
   const height = await checked(x.png, d.width);
   const key = await putEditImage(conceptId, x.png, d.width, height);
-  await saveDraft(replacePanel(d, x.id, { key, height, canvas: x.canvas, altText: x.altText.trim() || p.altText }), actor);
+  await saveDraft(row, replacePanel(d, x.id, { key, height, canvas: x.canvas, altText: x.altText.trim() || p.altText }), actor);
   return view(conceptId);
 }
 
 // 패널 편집(게시·편집 패널): 말풍선 다시 굽기 + 덧그림 + 잘라내기. 원본(raw)이 없으면 게시 그림 위에 덧그림·잘라내기만.
-export async function editDraftPanel(conceptId: number, x: { id: string; bubbles: EditBubble[]; overlay: Uint8Array | null; overlayJson: unknown; crop: { top: number; bottom: number } }, actor: string): Promise<DraftView> {
+// withBubbles: 편집기가 원본을 바탕으로 말풍선을 고쳤는가. 아니면(원본 그림을 못 받은 경우 포함) 말풍선은 손대지 않고 게시 그림 위에 덧그림·잘라내기만.
+export async function editDraftPanel(conceptId: number, x: { id: string; withBubbles: boolean; bubbles: EditBubble[]; overlay: Uint8Array | null; overlayJson: unknown; crop: { top: number; bottom: number } }, actor: string): Promise<DraftView> {
   guard(conceptId);
-  const d = await mustDraft(conceptId);
+  tooBig(x.overlayJson, "덧그림");
+  const row = await mustDraft(conceptId);
+  const d = row.draft;
   const p = d.panels.find((q) => q.id === x.id);
   if (!p) throw new GateError(`패널 ${x.id} 이(가) 초안에 없습니다.`, 404);
   if (p.source !== "published" && p.source !== "edited") throw new GateError("판서·노트 패널은 판서·노트 편집기로 고칩니다.", 400);
@@ -164,7 +167,8 @@ export async function editDraftPanel(conceptId: number, x: { id: string; bubbles
   const baseKey = p.baseKey ?? p.key;
   const prior: PanelLayer = p.editLayer ?? p.textLayer ?? { panelId: p.id, episodeNo: p.episodeNo, width: p.width, height: p.height, top: 0, bubbles: [], formulas: [], altText: p.altText };
   const st = storage();
-  const raw = p.rawKey ? await st.get!(p.rawKey) : null;
+  const raw = x.withBubbles && p.rawKey ? await st.get!(p.rawKey) : null;
+  if (x.withBubbles && p.rawKey && !raw) throw new GateError(`패널 ${p.id} 원본 그림을 찾을 수 없어 말풍선을 다시 구울 수 없습니다.`, 409);
   const composed = raw ? undefined : ((await st.get!(baseKey)) ?? undefined);
   if (!raw && !composed) throw new GateError(`패널 ${p.id} 그림을 찾을 수 없습니다.`, 409);
   let r: Awaited<ReturnType<typeof rebakePanel>>;
@@ -175,21 +179,43 @@ export async function editDraftPanel(conceptId: number, x: { id: string; bubbles
   }
   const editLayer: PanelLayer = raw ? { ...prior, bubbles: x.bubbles.map(placeEditBubble) } : prior;
   const key = await putEditImage(conceptId, r.png, d.width, r.height);
-  await saveDraft(replacePanel(d, x.id, { source: "edited", key, baseKey, height: r.height, textLayer: r.layer, editLayer, overlay: x.overlayJson, crop: x.crop }), actor);
+  await saveDraft(row, replacePanel(d, x.id, { source: "edited", key, baseKey, height: r.height, textLayer: r.layer, editLayer, overlay: x.overlayJson, crop: x.crop }), actor);
   return view(conceptId);
 }
 
 export async function deleteDraftPanel(conceptId: number, id: string, actor: string): Promise<DraftView> {
   guard(conceptId);
-  const d = await mustDraft(conceptId);
-  if (!d.panels.some((p) => p.id === id)) throw new GateError(`패널 ${id} 이(가) 초안에 없습니다.`, 404);
-  await saveDraft(deletePanel(d, id), actor);
+  const row = await mustDraft(conceptId);
+  if (!row.draft.panels.some((p) => p.id === id)) throw new GateError(`패널 ${id} 이(가) 초안에 없습니다.`, 404);
+  await saveDraft(row, deletePanel(row.draft, id), actor);
   return view(conceptId);
 }
 
-// 초안 버리기: 행만 지운다(편집 그림 파일은 어느 게시 행도 가리키지 않는 채 남는다)
+// 초안 버리기: 초안을 지우고, 어느 게시본도 가리키지 않는 편집 그림(파일·자산 행)을 정리한다
 export async function discardDraft(conceptId: number): Promise<void> {
-  await (await ready()).query(`DELETE FROM ${C2W.webtoonDraft} WHERE concept_id = $1`, [conceptId]);
+  if (isRunning(conceptId)) throw new GateError("실행 중에는 초안을 버릴 수 없습니다."); // 모킹 모드여도 버리기는 된다
+  await (await drafts()).remove(conceptId);
+  await sweepEditImages(conceptId);
+}
+
+// 편집 그림 정리: edits/{uuid}.png 중 어느 게시본·지금 초안도 가리키지 않는 것(버린 초안, 고쳐 쓰며 밀려난 그림). 실패해도 편집 흐름은 막지 않는다.
+async function sweepEditImages(conceptId: number): Promise<number> {
+  try {
+    const pool = await ready();
+    const rows = await pool.query(`SELECT DISTINCT storage_key FROM ${C2W.asset} WHERE concept_id = $1 AND panel_id IS NULL AND storage_key LIKE $2`, [conceptId, `${editsBase("dev", conceptId)}%`]);
+    const keys = rows.rows.map((r) => String(r.storage_key));
+    if (keys.length === 0) return 0;
+    const manifests = await Promise.all((await pgStore(pool).listWebtoons(conceptId)).map((w) => readManifest(w.manifestKey)));
+    const gone = unreferencedEditKeys(conceptId, keys, manifests, (await loadDraft(conceptId))?.draft ?? null, "dev");
+    if (gone.length === 0) return 0;
+    const st = storage();
+    for (const k of gone) await st.delete?.(k);
+    await pool.query(`DELETE FROM ${C2W.asset} WHERE concept_id = $1 AND panel_id IS NULL AND storage_key = ANY($2)`, [conceptId, gone]);
+    return gone.length;
+  } catch (e) {
+    console.warn(`[c2w-edit] 편집 그림 정리 실패(개념 ${conceptId}):`, e instanceof Error ? e.message : e);
+    return 0;
+  }
 }
 
 // 초안 게시 → 새 게시 버전. 작업 이력(job_run kind=publish, scope.source=web-edit)에 남기고 성공하면 초안을 지운다.
@@ -201,14 +227,17 @@ export async function publishDraftNow(conceptId: number, actor: string): Promise
   const pool = db();
   try {
     await ensureC2wColumns(pool);
-    const d = await mustDraft(conceptId);
+    const row = await mustDraft(conceptId);
+    const d = row.draft;
     const a = await activeRow(conceptId);
     if (a.version !== d.baseVersion) throw new GateError(`초안은 v${d.baseVersion} 기준인데 지금 게시 버전은 v${a.version}입니다. 초안을 버리고 다시 편집하세요.`);
     if (d.panels.length === 0) throw new GateError("패널이 하나도 없습니다. 패널을 하나 이상 남기세요.", 400);
     jobRunId = await createJobRun(pool, { kind: "publish", env: "dev", dryRun: false, callModels: false, scope: { scope: "ids", ids: [conceptId], source: "web-edit", baseVersion: d.baseVersion }, versions: {}, total: 1, createdBy: actor });
     markRunning(conceptId, jobRunId);
     const { webtoon } = await publishDraft({ store: pgStore(pool), storage: storage(), rasterizer: sharpRasterizer(), env: "dev", draft: d, actor, scriptId: a.scriptId, bibleVersion: a.bibleVersion });
-    await discardDraft(conceptId);
+    // 게시가 읽은 판일 때만 초안을 지운다(그사이 끝난 편집이 있으면 초안은 낡은 채 남아 경고로 보인다)
+    await (await drafts()).remove(conceptId, row.rev);
+    await sweepEditImages(conceptId);
     await finishJobRun(pool, jobRunId, { status: "done", processed: 1, failed: 0, costUsd: 0, error: null });
     return { version: webtoon.version };
   } catch (e) {

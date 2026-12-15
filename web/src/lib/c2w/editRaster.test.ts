@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
-import { EDIT_LIMITS, boardBackgroundPng, checkUploadPng, placeEditBubble, rebakePanel } from "./editRaster.ts";
+import { EDIT_LIMITS, boardBackgroundPng, checkUploadPng, jsonTooBig, placeEditBubble, rebakePanel } from "./editRaster.ts";
 import type { PanelLayer } from "./layout.ts";
 
 const solid = async (w: number, h: number, color = "#3366cc", format: "png" | "jpeg" = "png") =>
@@ -81,4 +81,17 @@ test("rebakePanel: 잘라낼 영역에 걸친 말풍선은 남는 영역 안으�
   assert.equal(r.layer.bubbles[0].rect.y, 410);
   const inside = await pixel(r.png, 60, 425); // 옮긴 말풍선(410~500) 안쪽은 흰색(원래 자리 450~ 에는 없는 곳)
   assert.ok(inside.slice(0, 3).every((v) => v > 230), `inside ${inside}`);
+});
+
+test("rebakePanel(원본 없음): 잘림선에 걸친 말풍선은 텍스트 층에서 뺀다(그림은 그냥 잘리므로)", async () => {
+  const base: PanelLayer = { panelId: "p", episodeNo: 1, width: 800, height: 600, top: 0, formulas: [], altText: "",
+    bubbles: [{ speaker: "t", kind: "speech", text: "걸침", latex: [], rect: { x: 40, y: 450, w: 300, h: 90 }, lines: ["걸침"], fontSize: 28 }, { speaker: "t", kind: "speech", text: "안", latex: [], rect: { x: 40, y: 100, w: 300, h: 90 }, lines: ["안"], fontSize: 28 }] };
+  const r = await rebakePanel({ raw: null, composed: await solid(800, 600), base, bubbles: [], overlay: null, crop: { top: 0, bottom: 100 } });
+  assert.deepEqual(r.layer.bubbles.map((b) => b.text), ["안"]);
+});
+
+test("jsonTooBig: 편집기 JSON 이 상한을 넘으면 알기 쉬운 오류", () => {
+  assert.equal(jsonTooBig({ objects: [] }, "캔버스"), null);
+  assert.equal(jsonTooBig(undefined, "캔버스"), null);
+  assert.match(jsonTooBig({ s: "x".repeat(EDIT_LIMITS.maxJsonChars) }, "캔버스")!, /캔버스.*MB/);
 });

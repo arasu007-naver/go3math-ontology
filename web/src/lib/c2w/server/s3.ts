@@ -1,4 +1,4 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import type { ObjectStorage } from "../runner.ts";
 
 // 객체 저장소(기존 MinIO, S3_*). 키의 한글은 NFC. dev 와 prod 는 접두사(webtoon/dev, webtoon/prod)로 나눈다.
@@ -26,6 +26,9 @@ export function s3Storage(env: Record<string, string | undefined> = process.env)
         throw e;
       }
     },
+    async delete(key) {
+      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key.normalize("NFC") }));
+    },
   };
 }
 
@@ -40,6 +43,9 @@ export function memoryStorage(): ObjectStorage & { objects: Map<string, { bytes:
     },
     async get(key) {
       return objects.get(key)?.body ?? null;
+    },
+    async delete(key) {
+      objects.delete(key);
     },
   };
 }
