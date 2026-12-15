@@ -2,11 +2,13 @@ import { sha256 } from "../e2c/hash.ts";
 import type { Pricing } from "../e2c/config.ts";
 import { callCost } from "../p2c/cost.ts";
 import { buildBundle, type RawConceptData } from "./bundle.ts";
-import { COMPOSE_VERSION, LAYOUT, layoutStoryboard, RASTER_VERSION, SEGMENT_MAX_BYTES, textLayerCovers, type Layout } from "./layout.ts";
+import { BOARD_WIDTH, COMPOSE_VERSION, LAYOUT, layoutStoryboard, ratio, RASTER_VERSION, SEGMENT_MAX_BYTES, textLayerCovers, type Layout } from "./layout.ts";
 import type { Rasterizer } from "./raster.ts";
+import { fetchBoardImage, type FetchedImage } from "./boardImage.ts";
 import { checkText, describeText } from "./textCheck.ts";
 import { castText, pickReferences, type Bible, type SheetImage } from "./bible.ts";
 import { maskJson, maskSecrets } from "./mask.ts";
+import { beatSpec, type BeatSpec } from "./beats.ts";
 import { outlineRequest, PROMPT_VERSIONS, reviseRequest, scriptRequest, verifyRequest } from "./prompt.ts";
 import {
   codeCheck, hasErrors, mergeVerification, normalizeOutline, normalizeStoryboard, validateOutline, validateStoryboard, validateVerification,
@@ -125,6 +127,7 @@ export type RunCtx = {
   // 합성에서 매니페스트에 적을 승인된 바이블 버전(시트 바이트 없이). bible 이 있으면 그쪽이 우선.
   bibleVersion?: number;
   onStage?: (s: Status) => void | Promise<void>;
+  fetchImage?: (src: string) => Promise<FetchedImage>; // 이미지 판서용 원고 이미지 받기(기본 fetchBoardImage)
 };
 
 export type Outcome = { conceptId: number; status: Status; reasons: ReviewReason[]; apiCalls: number; costUsd: number; scriptId: number | null; skippedLocked?: boolean; refused?: string };
@@ -224,7 +227,8 @@ export async function runScriptStage(ctx: RunCtx, raw: RawConceptData, opts: { b
   };
 
   // 단계 2 개요(작성 모델)
-  const o = await callText<Outline>(ctx, ctx.writer, outlineRequest(bundle, manuscript), validateOutline, conceptId, effHash, acc, forced);
+  const spec = beatSpec(manuscript); // 원고 템플릿(default·순서·열거)의 beat 구성
+  const o = await callText<Outline>(ctx, ctx.writer, outlineRequest(bundle, manuscript), (j) => validateOutline(j, spec), conceptId, effHash, acc, forced);
   if (!o.json) return fail(o.error === "not_configured" || !o.error?.startsWith("schema") ? "model_failed" : "outline_invalid", o.error);
   const outline = normalizeOutline(o.json);
   await setStatus(ctx, job, "outlined");
@@ -239,7 +243,7 @@ export async function runScriptStage(ctx: RunCtx, raw: RawConceptData, opts: { b
   // 단계 4 검증(검증 모델 + 코드 검사) → error 면 작성 모델이 1회 수정 → 재검증
   const verify = async (sb: Storyboard): Promise<Verification | null> => {
     const v = await callText<Verification>(ctx, ctx.verifier, verifyRequest(bundle, sb), validateVerification, conceptId, sha256(effHash + JSON.stringify(sb)), acc, forced);
-    return v.json ? mergeVerification(v.json, codeCheck(sb)) : null;
+    return v.json ? mergeVerification(v.json, codeCheck(sb, spec)) : null;
   };
   let verification = await verify(storyboard);
   if (!verification) return fail("model_failed");
@@ -288,7 +292,7 @@ export async function editScript(store: C2wStore, conceptId: number, storyboardJ
   if (bad) throw new GateError(`스크립트 형식 오류: ${bad}`, 400);
   const prev = (await store.getScript(job.currentScriptId))!;
   const { storyboard } = normalizeStoryboard(storyboardJson, conceptId);
-  const issues = codeCheck(storyboard);
+  const issues = codeCheck(storyboard, beatSpec(prev.manuscript));
   const script = await store.insertScript({ ...prev, storyboard, verification: { verdict: hasErrors(issues) ? "fix" : "pass", issues }, manualEdit: true, approvedBy: null, approvedAt: null });
   await store.markStale(conceptId, script.id);
   await store.addReview({ conceptId, scriptId: script.id, gate: "script", decision: "edit", before: prev.storyboard, after: storyboard, reason: reason ?? null, actor });
@@ -322,11 +326,13 @@ export type RenderOutcome = Outcome & {
   rendered: string[]; reused: string[]; failedPanels: { panelId: string; error: string }[]; textFlagged: string[]; imageCalls: number;
   detectCalls: number; detectFailed: { panelId: string; error: string }[]; // 검출기 오류: 그림은 두고 사람 확인
   budgetStopped?: string[]; // 예산에 닿아 그리지 않은 패널(다음 실행에서 이어 그림)
+  boardFlagged: { panelId: string; reason: string }[]; // 판서 패널: 이미지 못 받음·판서 넘침(그림은 두고 사람 확인)
+  boardPending: string[]; // 이미지를 처음 못 받은 판서 패널: rendered 로 넘어가지 않고 다시 렌더하면 다시 받는다
 };
 
 export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderOutcome> {
   const job = await ctx.store.getJob(conceptId);
-  const base = { conceptId, apiCalls: 0, costUsd: 0, rendered: [], reused: [], failedPanels: [], textFlagged: [], imageCalls: 0, detectCalls: 0, detectFailed: [] };
+  const base = { conceptId, apiCalls: 0, costUsd: 0, rendered: [], reused: [], failedPanels: [], textFlagged: [], imageCalls: 0, detectCalls: 0, detectFailed: [], boardFlagged: [], boardPending: [] };
   // T9: 스크립트 승인 전에는 거부, 이미지 호출 0회
   if (!job || job.status !== "script_approved" || !job.currentScriptId) {
     return { ...base, status: job?.status ?? "pending", reasons: job?.reviewReasons ?? [], scriptId: job?.currentScriptId ?? null, refused: "스크립트가 승인되지 않았습니다(script_approved 만 렌더)." };
@@ -336,7 +342,12 @@ export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderO
   const bible: NonNullable<RunCtx["bible"]> = ctx.bible ?? { version: 0, hash: "none", style: "" };
   const r: RenderOutcome = { ...base, status: job.status, reasons: [], scriptId: script.id };
   const overBudget = () => ctx.budgetUsd != null && (ctx.spentUsd ?? 0) + r.costUsd >= ctx.budgetUsd;
+  const spec = beatSpec(script.manuscript);
   for (const p of script.storyboard.episodes.flatMap((e) => e.panels)) {
+    if (p.board) {
+      await renderBoard(ctx, p, spec, script, conceptId, r); // 판서 패널: 이미지 모델 없이 칠판(비용 0, 예산 무관)
+      continue;
+    }
     const ph = panelHash(p, bible.hash, ctx.image.model);
     const have = await ctx.store.findPanelAsset(ph);
     if (have && !have.stale && have.scriptId === script.id) {
@@ -409,13 +420,65 @@ export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderO
     ...(r.failedPanels.length ? (["image_failed"] as const) : []),
     ...(r.textFlagged.length ? (["text_in_image", "human_review"] as const) : []),
     ...(r.detectFailed.length ? (["human_review"] as const) : []),
+    ...(r.boardFlagged.length ? (["human_review"] as const) : []),
+    ...(r.boardPending.length ? (["image_failed"] as const) : []),
     ...(r.budgetStopped?.length ? (["budget"] as const) : []),
   ];
   job.reviewReasons = [...new Set(reasons)];
   job.lastJobRunId = ctx.jobRunId;
-  if (!r.failedPanels.length && !r.budgetStopped?.length) job.status = "rendered";
+  if (!r.failedPanels.length && !r.budgetStopped?.length && !r.boardPending.length) job.status = "rendered";
   await ctx.store.saveJob(job);
   return { ...r, status: job.status, reasons: job.reviewReasons };
+}
+
+// ── 판서 패널 렌더 ── 칠판을 코드로 그린다. 이미지 판서는 원고 이미지를 받아 붙이고, 못 받으면 빈 칠판 + 사람 확인.
+// 못 받은 자산은 panelHash 에 ":unavailable" 을 붙여 저장해, 다음 렌더 때 정상 hash 로 찾지 못하고 다시 받아 본다.
+export const BOARD_VERSION = "c2w-board-v2"; // v2: 판서 글꼴 최대 96px
+export const boardHash = (p: Panel, src: string) => sha256(JSON.stringify([p.id, p.board, p.aspect, src, BOARD_VERSION]));
+export const boardSize = (aspect: string) => ({ width: BOARD_WIDTH, height: Math.round(BOARD_WIDTH / ratio(aspect)) });
+
+async function renderBoard(ctx: RunCtx, p: Panel, spec: BeatSpec, script: ScriptRow, conceptId: number, r: RenderOutcome): Promise<void> {
+  const b = p.board!;
+  const src = b.kind === "image" ? (spec.images[(b.image ?? 0) - 1]?.src ?? "") : "";
+  const ph = boardHash(p, src);
+  const have = await ctx.store.findPanelAsset(ph);
+  if (have && !have.stale && have.scriptId === script.id) {
+    r.reused.push(p.id);
+    return;
+  }
+  if (!ctx.rasterizer) {
+    r.failedPanels.push({ panelId: p.id, error: "no_rasterizer" });
+    return;
+  }
+  let image: Uint8Array | null = null;
+  let unavailable = "";
+  if (b.kind === "image") {
+    const got = src ? await (ctx.fetchImage ?? fetchBoardImage)(src).catch((e: Error) => ({ error: `fetch:${e.message}` })) : { error: "no_source" };
+    if ("bytes" in got) image = got.bytes;
+    else unavailable = got.error;
+  }
+  const size = boardSize(p.aspect);
+  const draw = (img: Uint8Array | null) => ctx.rasterizer!.board({ panelId: p.id, ...size, kind: b.kind, lines: b.lines, image: img, caption: b.caption });
+  let drawn;
+  try {
+    drawn = await draw(image);
+  } catch {
+    if (!image) throw new Error(`판서 패널 ${p.id} 를 그리지 못했습니다.`);
+    unavailable = "bad_image"; // 받은 바이트가 그림이 아니다
+    drawn = await draw(null);
+  }
+  // 저장 전에 이전에도 못 받았는지 본다(방금 저장한 자산과 헷갈리지 않게)
+  const prior = unavailable ? await ctx.store.findPanelAsset(`${ph}:unavailable`) : null;
+  const key = `${storageBase(ctx.env, conceptId, script.version)}panels/${p.id}.raw.png`;
+  await ctx.storage?.put(key, drawn.png, "image/png");
+  await ctx.store.saveAsset({ conceptId, scriptId: script.id, kind: "panel_raw", panelId: p.id, storageKey: key, sha256: sha256(Buffer.from(drawn.png).toString("base64")), width: size.width, height: size.height, bytes: drawn.png.length, panelHash: unavailable ? `${ph}:unavailable` : ph, stale: false });
+  if (unavailable) {
+    r.boardFlagged.push({ panelId: p.id, reason: `image_unavailable:${unavailable}` });
+    // 처음 못 받았으면 rendered 로 넘어가지 않는다(다시 렌더하면 다시 받는다). 이미 한 번 못 받았던 이미지면 빈 칠판으로 확정
+    if (!(prior && !prior.stale && prior.scriptId === script.id)) r.boardPending.push(p.id);
+  }
+  if (drawn.overflow) r.boardFlagged.push({ panelId: p.id, reason: "board_overflow" });
+  r.rendered.push(p.id);
 }
 
 // ── 단계 7~9 합성·레이아웃·자동 QA ──

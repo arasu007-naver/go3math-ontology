@@ -8,6 +8,7 @@ import { createJobRun, finishJobRun, loadConfig, pgStore, toJob, toScript } from
 import { ensureC2wColumns } from "@/lib/c2w/server/ensureColumns";
 import { createLogger } from "@/lib/c2w/mask";
 import { AFTER_SCRIPT_GATE, type Status } from "@/lib/c2w/types";
+import { bigTitle, plainLines } from "@/lib/c2w/beats";
 
 // /concept2webtoon 검토 화면과 개념 목록 카툰 버튼용(dev DB). 웹에서 시작한 작업은 묶음 → 개요 → 스크립트 → 검증까지만 돌고
 // script_review 에서 사람 승인을 기다린다. 이미지 생성(render)은 웹에서 호출하지 않는다.
@@ -164,10 +165,10 @@ export async function getDetail(conceptId: number, scriptId?: number) {
   };
 }
 
-// 원고 제목: 앞뒤 공백을 뺀 줄 가운데 '[' 로 시작하지 않는 첫 줄(없으면 첫 비어 있지 않은 줄), 최대 60자
+// 원고 제목: [대제목] 이 있으면 그 값, 없으면 앞뒤 공백을 뺀 줄 가운데 '[' 로 시작하지 않는 첫 줄(없으면 첫 비어 있지 않은 줄), 최대 60자
 export function manuscriptTitle(text: string): string {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const t = lines.find((l) => !l.startsWith("[")) ?? lines[0] ?? "";
+  const lines = plainLines(text).map((l) => l.trim()).filter(Boolean);
+  const t = bigTitle(text) ?? lines.find((l) => !l.startsWith("[")) ?? lines[0] ?? "";
   return t.length > 60 ? `${t.slice(0, 60)}…` : t;
 }
 

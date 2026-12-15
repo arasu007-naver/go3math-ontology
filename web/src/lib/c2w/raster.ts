@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { LAYOUT, placeFormulaBox, textWidth, RASTER_VERSION, SEGMENT_MAX_BYTES, type PanelLayer, type PlacedBubble, type QaIssue, type Rect } from "./layout.ts";
+import { BOARD_WIDTH, LAYOUT, placeFormulaBox, textWidth, wrapText, RASTER_VERSION, SEGMENT_MAX_BYTES, type PanelLayer, type PlacedBubble, type QaIssue, type Rect } from "./layout.ts";
 import { mathToSvg } from "./mathSvg.ts";
 
 // §10~§11 합성 래스터화(sharp). 원본 패널 그림 위에 말풍선·내레이션·수식 SVG 를 얹고, 화 스트립·세그먼트·썸네일을 만든다.
@@ -45,8 +45,8 @@ export function bubbleShape(b: PlacedBubble, panelH: number): string {
   return `${tail}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${n(r)}" ry="${n(r)}" ${attrs}/>${seam}`;
 }
 
-const textEl = (x: number, y: number, font: number, text: string, anchor = "start") =>
-  `<text x="${n(x)}" y="${n(y)}" font-size="${font}" font-family="${esc(FONT_FAMILY)}" fill="${INK}" text-anchor="${anchor}" xml:space="preserve">${esc(text)}</text>`;
+const textEl = (x: number, y: number, font: number, text: string, anchor = "start", color = INK) =>
+  `<text x="${n(x)}" y="${n(y)}" font-size="${font}" font-family="${esc(FONT_FAMILY)}" fill="${color}" text-anchor="${anchor}" xml:space="preserve">${esc(text)}</text>`;
 
 // 글자 조각의 실제 폭: 같은 글꼴로 그려 잘라 본다(librsvg 는 글자 폭을 알려 주지 않는다). 앞뒤 공백은 추정 폭을 더한다.
 const widthCache = new Map<string, number>();
@@ -72,12 +72,13 @@ export async function measureText(text: string, font: number): Promise<number> {
 }
 
 // 한 줄 = 글자 조각과 $수식$ 조각. 수식이 없으면 가운데 정렬 <text> 하나, 있으면 조각마다 실제 폭을 재서 이어 붙인다.
-async function lineSvg(line: string, cx: number, baselineY: number, font: number, issues: QaIssue[], panelId: string): Promise<{ svg: string; width: number }> {
+// x 는 align 이 middle 이면 가운데, start 면 왼쪽 끝
+async function lineSvg(line: string, cx: number, baselineY: number, font: number, issues: QaIssue[], panelId: string, color = INK, align: "middle" | "start" = "middle"): Promise<{ svg: string; width: number }> {
   const parts = line.split(/(\$[^$]+\$)/).filter(Boolean);
   const pieces: { w: number; draw: (x: number) => string }[] = [];
   for (const p of parts) {
     if (p.startsWith("$") && p.endsWith("$") && p.length > 2) {
-      const m = await mathToSvg(p.slice(1, -1), font, INK);
+      const m = await mathToSvg(p.slice(1, -1), font, color);
       if (m) {
         pieces.push({ w: m.width, draw: (x) => m.svg.replace("<svg ", `<svg x="${n(x)}" y="${n(baselineY - m.height + m.baseline)}" `) });
         continue;
@@ -85,11 +86,11 @@ async function lineSvg(line: string, cx: number, baselineY: number, font: number
       issues.push({ panelId, code: "formula_render_failed", detail: `대사 수식을 그리지 못해 원문으로 둡니다: ${p}` });
     }
     const w = await measureText(p, font);
-    pieces.push({ w, draw: (x) => textEl(x, baselineY, font, p) });
+    pieces.push({ w, draw: (x) => textEl(x, baselineY, font, p, "start", color) });
   }
   const width = pieces.reduce((a, b) => a + b.w, 0);
-  if (parts.length === 1 && pieces.length === 1 && !parts[0].startsWith("$")) return { svg: textEl(cx, baselineY, font, parts[0], "middle"), width };
-  let x = cx - width / 2;
+  if (parts.length === 1 && pieces.length === 1 && !parts[0].startsWith("$")) return { svg: textEl(cx, baselineY, font, parts[0], align, color), width };
+  let x = align === "middle" ? cx - width / 2 : cx;
   const svg = pieces.map((p) => {
     const s = p.draw(x);
     x += p.w;
@@ -145,6 +146,63 @@ export interface Rasterizer {
   composePanel(raw: Uint8Array, layer: PanelLayer): Promise<{ png: Uint8Array; issues: QaIssue[] }>;
   stitch(width: number, height: number, parts: { png: Uint8Array; top: number }[]): Promise<Uint8Array>; // PNG
   encode(png: Uint8Array, opts?: { crop?: { top: number; height: number }; resizeWidth?: number; maxBytes?: number }): Promise<Encoded>;
+  board(d: BoardDraw): Promise<BoardResult>; // 판서 패널: 패널 전체가 칠판(테두리 = 패널 테두리)
+}
+
+// ── 판서(칠판) 패널 ── 이미지 모델 없이 코드로 그린다. 글·수식은 분필색, 원고 이미지는 칠판 안쪽에 비율 유지로 붙인다.
+export const BOARD = { width: BOARD_WIDTH, chalk: "#f4f1e8", face: "#1f3a2c", wood: "#6b4423", woodDark: "#4a2e17", maxFont: 96, minFont: 32, fontStep: 4, pad: 0.08, captionFont: 44 } as const;
+export type BoardDraw = { panelId: string; width: number; height: number; kind: "text" | "image"; lines?: string[]; image?: Uint8Array | null; caption?: string };
+export type BoardResult = { png: Uint8Array; overflow: boolean; issues: QaIssue[] };
+
+function boardFrameSvg(w: number, h: number, inner: string): string {
+  const f = Math.round(Math.min(w, h) * 0.035);
+  // 분필 자국: 위치가 크기로만 정해지는 옅은 얼룩(같은 입력 → 같은 그림)
+  const smudges = [0.18, 0.42, 0.7, 0.86].map((k, i) => `<ellipse cx="${n(w * k)}" cy="${n(h * (0.25 + 0.17 * i))}" rx="${n(w * 0.16)}" ry="${n(h * 0.05)}" fill="#ffffff" fill-opacity="0.035"/>`).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`
+    + `<rect width="${w}" height="${h}" fill="${BOARD.wood}"/>`
+    + `<rect x="${f * 0.35}" y="${f * 0.35}" width="${n(w - f * 0.7)}" height="${n(h - f * 0.7)}" fill="none" stroke="${BOARD.woodDark}" stroke-width="${n(f * 0.12)}"/>`
+    + `<rect x="${f}" y="${f}" width="${w - f * 2}" height="${h - f * 2}" fill="${BOARD.face}" stroke="${BOARD.woodDark}" stroke-width="${n(f * 0.2)}"/>`
+    + `<clipPath id="face"><rect x="${f}" y="${f}" width="${w - f * 2}" height="${h - f * 2}"/></clipPath><g clip-path="url(#face)">${smudges}</g>` + inner + `</svg>`;
+}
+
+export async function boardPanel(d: BoardDraw): Promise<BoardResult> {
+  const { width: w, height: h } = d;
+  const issues: QaIssue[] = [];
+  const left = w * BOARD.pad, top = h * BOARD.pad, innerW = w - left * 2, innerH = h - top * 2;
+  const out: string[] = [];
+  let overflow = false;
+  let image: { input: Buffer; left: number; top: number } | null = null;
+  if (d.kind === "text") {
+    // 96px 에서 4px 씩 줄이며 줄바꿈해 높이가 들어가는 가장 큰 글꼴. 최소로도 넘치면 최소 글꼴로 그리고 overflow
+    let font: number = BOARD.minFont;
+    let wrapped: string[] = [];
+    for (let f: number = BOARD.maxFont; f >= BOARD.minFont; f -= BOARD.fontStep) {
+      wrapped = (d.lines ?? []).flatMap((l) => (l.trim() ? wrapText(l, innerW, f) : [""]));
+      font = f;
+      if (wrapped.length * f * LAYOUT.lineHeight <= innerH) break;
+    }
+    const lh = font * LAYOUT.lineHeight;
+    overflow = wrapped.length * lh > innerH;
+    const y0 = overflow ? top : top + (innerH - wrapped.length * lh) / 2;
+    for (const [i, line] of wrapped.entries()) {
+      const r = await lineSvg(line, left, y0 + i * lh + font * 0.95, font, issues, d.panelId, BOARD.chalk, "start");
+      if (r.width > innerW + 1) overflow = true;
+      out.push(r.svg);
+    }
+  } else {
+    const capH = d.caption ? BOARD.captionFont * 1.8 : 0;
+    if (d.caption) out.push(textEl(w / 2, h - top - BOARD.captionFont * 0.5, BOARD.captionFont, d.caption, "middle", BOARD.chalk));
+    if (d.image) {
+      const boxH = Math.max(1, Math.round(innerH - capH)), boxW = Math.round(innerW);
+      const fitted = await sharp(d.image).resize({ width: boxW, height: boxH, fit: "inside" }).png().toBuffer({ resolveWithObject: true });
+      image = { input: fitted.data, left: Math.round(left + (boxW - fitted.info.width) / 2), top: Math.round(top + (boxH - fitted.info.height) / 2) };
+    }
+  }
+  let img = sharp(Buffer.from(boardFrameSvg(w, h, out.join(""))));
+  if (image) img = img.composite([image]);
+  const png = new Uint8Array(await img.png().toBuffer());
+  if (overflow) issues.push({ panelId: d.panelId, code: "bubble_overflow", detail: "칠판 판서가 칠판을 넘칩니다(최소 글꼴로도 들어가지 않음)" });
+  return { png, overflow, issues };
 }
 
 const QUALITIES = [85, 75, 65, 55];
@@ -171,6 +229,7 @@ export function sharpRasterizer(): Rasterizer {
         .toBuffer();
       return new Uint8Array(png);
     },
+    board: boardPanel,
     async encode(png, opts = {}) {
       let img = sharp(png, { limitInputPixels: false });
       if (opts.crop) {

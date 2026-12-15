@@ -4,17 +4,21 @@ import { buildManuscript } from "./manuscript.ts";
 
 const cs = [{ title: "A", statement: "a내용\n둘째줄" }, { title: "B", statement: "b" }, { title: "C", statement: "" }];
 
-test("steps 형식과 학생 교대, 빈 내용", () => {
+test("steps: 대제목 줄, 당황 → 대제목 질문 → 판서 → 단계별 세부 질문 → 정리", () => {
   const t = buildManuscript("steps", cs).split("\n");
   assert.equal(t[0], "[템플릿] 순서");
+  assert.ok(t[1].startsWith("[대제목] "));
   assert.ok(t.includes("1단계: A") && t.includes("3단계: C"));
   const i = t.indexOf("[진행]");
-  assert.equal(t[i + 1], "서연: 1단계 'A'은(는) 무엇인가요?");
-  assert.equal(t[i + 2], "선생님: a내용");
-  assert.equal(t[i + 3], "둘째줄");
-  assert.equal(t[i + 4], "민준: 2단계 'B'은(는) 무엇인가요?");
-  assert.equal(t[i + 6], "서연: 3단계 'C'은(는) 무엇인가요?");
-  assert.equal(t[i + 7], "선생님: (개념 내용 없음)");
+  assert.match(t[i + 1], /^서연: .*당황/);
+  assert.match(t[i + 2], /^민준: 선생님, .*어떻게 해야/);
+  assert.match(t[i + 3], /^선생님: \(칠판에 1단계부터 3단계까지 판서한다\)/);
+  assert.equal(t[i + 4], "서연: 1단계 'A'에서는 구체적으로 무엇을 하나요?");
+  assert.equal(t[i + 5], "선생님: a내용");
+  assert.equal(t[i + 6], "둘째줄");
+  assert.equal(t[i + 7], "민준: 2단계 'B'에서는 구체적으로 무엇을 하나요?");
+  assert.equal(t[i + 10], "선생님: (개념 내용 없음)");
+  assert.match(t[t.length - 1], /^선생님: .*정리하면/);
 });
 
 test("list 형식", () => {
@@ -22,4 +26,5 @@ test("list 형식", () => {
   assert.equal(t[0], "[템플릿] 열거");
   assert.deepEqual(t.slice(t.indexOf("[칠판 내용]") + 1, t.indexOf("[칠판 내용]") + 4), ["- A", "- B", "- C"]);
   assert.ok(t.includes("서연: 'A'은(는) 무엇인가요?"));
+  assert.equal(t[t.indexOf("[진행]") + 1], "선생님: (칠판에 항목을 모두 판서한다)");
 });

@@ -1,3 +1,4 @@
+import type { BeatSpec } from "./beats.ts";
 // c2w(concept2webtoon) 공용 타입. 스펙: concept2webtoon.md v1.0, docs/c2w-schema.md
 import type { Usage } from "../p2c/types.ts";
 export type { Usage };
@@ -45,10 +46,15 @@ export interface ConceptBundle {
 export type BundleFlag = "no_index_bundle" | "no_problem" | "truncated" | "formula_unconverted";
 
 // §5 교육 개요
-export const BEATS = ["hook", "intuition", "definition", "example", "misconception", "summary_quiz"] as const;
-export type BeatKind = (typeof BEATS)[number];
+export const BEATS = ["hook", "intuition", "definition", "example", "misconception", "summary_quiz"] as const; // default 템플릿
+export const STEP_BEATS = ["situation", "overview", "step", "recap"] as const; // 순서 템플릿
+export const LIST_BEATS = ["overview", "item", "recap"] as const; // 열거 템플릿
+export const ALL_BEATS = [...BEATS, "situation", "overview", "step", "item", "recap"] as const;
+export type BeatKind = (typeof ALL_BEATS)[number];
 export interface Beat {
   kind: BeatKind;
+  index?: number; // 순서·열거: 단계·항목 번호(1부터)
+  title?: string; // 순서·열거: 단계·항목 이름
   summary?: string;
   visual?: string;
   formulas?: string[];
@@ -80,6 +86,7 @@ export interface Area {
 export interface Panel {
   id: string;
   beat: BeatKind;
+  index?: number; // 순서·열거: 이 패널이 다루는 단계·항목 번호
   shot: (typeof SHOTS)[number];
   scene: string;
   characters: { id: string; expression: string; pose?: string; position?: string }[];
@@ -92,6 +99,8 @@ export interface Panel {
   altText: string;
   aspect: string;
   quizRole?: "question" | "answer";
+  // 판서 패널: 패널 전체가 칠판(코드로 그림, 이미지 모델 안 씀). text = 칠판에 쓸 줄($…$ 수식 가능), image = 원고 이미지 번호(1부터)
+  board?: { kind: "text" | "image"; lines?: string[]; image?: number; caption?: string };
 }
 export interface Storyboard {
   conceptId: number;
@@ -135,6 +144,7 @@ export interface TextRequest {
   user: string;
   schema: Record<string, unknown>; // JSON Schema
   promptVersion: string;
+  beatSpec?: BeatSpec; // 원고 템플릿의 beat 구성(모킹 어댑터가 따른다). 실제 모델 어댑터는 쓰지 않는다
 }
 export interface TextOutput {
   json: unknown | null;

@@ -207,6 +207,8 @@
 - **i2c CLI**: `web/scripts/i2c.ts`
 - **c2wService**: `web/src/lib/server/c2wService.ts`
 - **c2wManuscript**: `web/src/lib/c2w/manuscript.ts` (별칭: buildManuscript, 원고 템플릿)
+- **c2wBeats**: `web/src/lib/c2w/beats.ts` (별칭: beatSpec, detectTemplate, extractImages, modelManuscript, 템플릿별 beat 구성, 원고 이미지 추출)
+- **c2wBoardImage**: `web/src/lib/c2w/boardImage.ts` (별칭: fetchBoardImage, isBlockedAddress, 판서 이미지 받기)
 - **c2wStoryboardEdit**: `web/src/lib/c2w/storyboardEdit.ts` (별칭: insertEpisode, insertPanels, parsePanelsInput, 패널 앞에 추가)
 - **c2wBibleService**: `web/src/lib/server/c2wBibleService.ts`
 - **c2wViewer**: `web/src/lib/c2w/viewer.ts` (별칭: viewerEpisodes)
