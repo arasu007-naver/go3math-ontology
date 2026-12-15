@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { beatSpec, bigTitle, countUnits, detectTemplate, extractImages, modelManuscript, plainLines } from "./beats.ts";
+import { beatSpec, bigTitle, boardLines, countUnits, detectTemplate, extractImages, modelManuscript, pinOverviewBoard, plainLines } from "./beats.ts";
 import { buildManuscript } from "./manuscript.ts";
-import { BEATS, type Outline } from "./types.ts";
+import { BEATS, type Outline, type Panel, type Storyboard } from "./types.ts";
 
 const cs = [{ title: "A", statement: "a" }, { title: "B", statement: "b" }, { title: "C", statement: "c" }];
 const STEPS_MS = buildManuscript("steps", cs);
@@ -148,4 +148,58 @@ test("리뷰: 이미지 태그 경계 — 괄호 든 md 주소, alt 속 >, data-
   assert.deepEqual(extractImages("![p](https://x/a_(1).png)"), [{ src: "https://x/a_(1).png", alt: "p" }]);
   assert.deepEqual(extractImages('<img alt="a > b" src="https://x/b.png">'), [{ src: "https://x/b.png", alt: "a > b" }]);
   assert.deepEqual(extractImages('<IMG data-src="https://x/lazy.png" src="https://x/real.png">'), [{ src: "https://x/real.png", alt: "" }]);
+});
+
+const SHAPES_MS = `[템플릿] 열거
+[장소] 강의실
+[등장인물] 선생님(teacher), 서연(seoyeon, 학생), 민준(minjun, 학생)
+[대주제] 도형의 기본
+[칠판 내용]
+- 점, 선, 그리고 면
+- 도형
+- 교선
+
+[진행]
+선생님: (칠판에 항목을 모두 판서한다)
+서연: '도형의 기본'은(는) 무엇인가요?
+선생님: 점이 움직인 자리는 선이 되고 선이 움직인 자리는 면이 된다.
+*선에는 직선과 곡선이 있고, 면에는 평면과 곡면이 있다.`;
+
+test("대제목: [대제목]·[대주제]·[대주체] 머리줄 모두", () => {
+  assert.equal(bigTitle(SHAPES_MS), "도형의 기본");
+  assert.equal(bigTitle("[대제목] 논술"), "논술");
+  assert.equal(bigTitle("[대주체] 도형의 기본"), "도형의 기본");
+  assert.deepEqual(boardLines(SHAPES_MS.replace("[대주제]", "[대주체]"))?.[0], "도형의 기본");
+});
+
+test("판서 줄: 대제목 다음에 [칠판 내용] 줄을 그대로", () => {
+  assert.deepEqual(boardLines(SHAPES_MS), ["도형의 기본", "- 점, 선, 그리고 면", "- 도형", "- 교선"]);
+  assert.deepEqual(boardLines(USER_STEPS), [
+    "1단계: 제시문이나 문제 내용 내의 키워드 및 핵심 개념 파악",
+    "2단계: 아이디어 구상 및 전략 수립 (풀이의 방향 설계)",
+    "3단계: 풀이 전개 및 논리 서술 (점수를 얻는 핵심 과정)",
+    "4단계: 검토 및 확인",
+  ]); // 대제목이 없으면 칠판 내용만
+  assert.equal(boardLines("[템플릿] 열거\n[진행]\n선생님: 안녕"), null); // 칠판 내용이 없으면 null
+  assert.equal(boardLines("그냥 원고"), null); // default 템플릿
+});
+
+const panel = (id: string, beat: Panel["beat"], board?: Panel["board"]): Panel =>
+  ({ id, beat, shot: "medium", aspect: "4:3", imagePrompt: "", characters: [], bubbles: [], formulas: [], narration: null, reservedAreas: [], altText: "", ...(board ? { board } : {}) }) as unknown as Panel;
+
+test("overview 판서 고정: 모델이 바꾼 항목을 원고 칠판 내용으로 되돌린다", () => {
+  const sb = {
+    conceptId: 330,
+    title: "t",
+    episodes: [{ no: 1, panels: [
+      panel("e1p01", "overview"),
+      panel("e1p02", "overview", { kind: "text", lines: ["[도형의 기본]", "1. 점, 선, 그리고 면", "2. 직선과 곡선", "3. 평면과 곡면"], caption: "도형의 기본" }),
+      panel("e1p03", "item", { kind: "text", lines: ["직선과 곡선"] }),
+    ] }],
+  } as unknown as Storyboard;
+  const out = pinOverviewBoard(sb, SHAPES_MS);
+  assert.deepEqual(out.episodes[0].panels[1].board?.lines, ["도형의 기본", "- 점, 선, 그리고 면", "- 도형", "- 교선"]);
+  assert.deepEqual(out.episodes[0].panels[2].board?.lines, ["직선과 곡선"]); // overview 밖의 판서는 그대로
+  assert.deepEqual(sb.episodes[0].panels[1].board?.lines?.[2], "2. 직선과 곡선"); // 입력은 바꾸지 않는다
+  assert.equal(pinOverviewBoard(sb, "그냥 원고"), sb); // default 원고는 손대지 않는다
 });
