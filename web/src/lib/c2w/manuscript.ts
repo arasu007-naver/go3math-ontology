@@ -20,6 +20,6 @@ export function buildManuscript(kind: ManuscriptKind, concepts: { title: string;
       ]
     : ["선생님: (칠판에 항목을 모두 판서한다)"];
   const close = steps ? [`선생님: (칠판을 가리키며) 정리하면, ${concepts.map((c) => c.title).join(" → ")}. 이 순서만 기억하면 돼.`] : [];
-  const head = steps ? [`[템플릿] 순서`, "[대제목] (무엇을 하는 순서인지 적으세요)"] : ["[템플릿] 열거"];
-  return [...head, HEAD, "", "[칠판 내용]", ...board, "", "[진행]", ...open, ...talk, ...close].join("\n");
+  const title = `[대제목] ${concepts[0]?.title ?? ""}`.trimEnd(); // 선택한 개념 중 첫 번째 개념의 제목. [칠판 내용] 바로 윗줄
+  return [steps ? "[템플릿] 순서" : "[템플릿] 열거", HEAD, "", title, "[칠판 내용]", ...board, "", "[진행]", ...open, ...talk, ...close].join("\n");
 }
