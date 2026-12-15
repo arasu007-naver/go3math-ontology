@@ -67,6 +67,11 @@
 - **ConceptSearchDock**: `web/src/components/p2c/ConceptSearchDock.tsx`
 - **Index2ConceptsClient**: `web/src/components/i2c/Index2ConceptsClient.tsx`
 - **Concept2WebtoonClient**: `web/src/components/c2w/Concept2WebtoonClient.tsx`
+- **FabricCanvasView**: `web/src/components/c2w/editor/FabricCanvas.tsx` (별칭: 편집기 캔버스, fabric 캔버스, PortraitModeCanvas 이식)
+- **c2wFabricTypes**: `web/src/components/c2w/editor/fabricTypes.ts` (별칭: loadFabric)
+- **MathInput**: `web/src/components/c2w/editor/MathInput.tsx` (별칭: 수식 입력, MathInputBox 이식)
+- **EditorLab**: `web/src/app/concept2webtoon/editor-lab/page.tsx` (별칭: 편집기 임시 확인 페이지)
+- **handwriting**: `web/src/app/fonts.ts` (별칭: 손글씨 폰트, 나눔손글씨 펜)
 - **RollbackWebtoonButton**: `web/src/components/c2w/RollbackWebtoonButton.tsx` (별칭: 이 버전으로 되돌리기)
 - **CartoonFabButton**: `web/src/components/c2w/CartoonFab.tsx` (별칭: 카툰 FAB, useC2wJob, C2wStatusLine)
 - **BibleReviewClient**: `web/src/components/c2w/BibleReviewClient.tsx` (별칭: 캐릭터 바이블 검토 화면)
