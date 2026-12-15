@@ -1,8 +1,8 @@
 "use client";
 
 // 패널 편집 모달: 원본 그림(말풍선 없는 raw)을 바탕으로 말풍선을 객체로 옮기고(이동·크기·더블클릭으로 글 고치기·추가·잘라내기/붙이기),
-// 그 위에 덧그림을 그리고, 위·아래를 잘라낸다. 저장하면 서버가 말풍선을 다시 굽고 덧그림을 얹어 잘라낸다.
-// 원본이 없는 패널(판서 이미지 등)은 게시 그림 위에 덧그림·잘라내기만.
+// 그 위에 덧그림을 그리고, 위·아래를 잘라낸다. '확인'을 누르면 보이는 캔버스 그대로(바탕 + 말풍선 + 덧그림)의 스냅숏을 보내고,
+// 서버가 잘라내 저장소에 두고 패널 그림을 그것으로 바꾼다. 원본이 없는 패널(판서 이미지 등)은 게시 그림 위에 덧그림·잘라내기만.
 import { useCallback, useRef, useState } from "react";
 import type { DraftPanel, EditBubble } from "@/lib/c2w/editDraft";
 import type { PanelLayer } from "@/lib/c2w/layout";
@@ -12,7 +12,10 @@ import type { FabricObject } from "./fabricTypes";
 import { EditorModal, EditorToolbar, PRIMARY, SECONDARY } from "./EditorParts";
 import MathInput from "./MathInput";
 
-export type PanelEditResult = { bubbles: EditBubble[]; overlay: string | null; overlayJson: unknown; crop: { top: number; bottom: number } };
+// snapshot: 잘라내기 전 패널 크기의 캔버스 PNG(data URL). bubbles·overlayJson·crop 은 다시 편집할 때 되살릴 편집 상태.
+export type PanelEditResult = { snapshot: string; bubbles: EditBubble[]; formulas: PanelLayer["formulas"]; overlayJson: unknown; crop: { top: number; bottom: number } };
+// 서버가 그린 수식 상자(x·y 왼쪽 위, url PNG data URL)
+export type FormulaBox = { latex: string; x: number; y: number; w: number; h: number; url: string };
 
 const KINDS: { kind: BubbleKind; label: string }[] = [
   { kind: "speech", label: "대사" },
@@ -29,11 +32,12 @@ const COLORS = [
 const MIN_H = 200;
 const BUBBLE_FONT = 28;
 
-export default function PanelEditModal({ width, panel, rawUrl, baseUrl, onCancel, onSave }: {
+export default function PanelEditModal({ width, panel, rawUrl, baseUrl, loadFormulas, onCancel, onSave }: {
   width: number;
   panel: DraftPanel;
   rawUrl: string | null; // 말풍선 없는 원본(있으면 말풍선을 객체로 편집)
   baseUrl: string; // 원본이 없을 때 바탕(편집 전 게시 그림)
+  loadFormulas: () => Promise<FormulaBox[]>; // 원본 위 편집일 때 수식 상자(원본에는 수식이 없다)
   onCancel: () => void;
   onSave: (r: PanelEditResult) => Promise<void>;
 }) {
@@ -60,16 +64,26 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, onCancel
   };
 
   // 캔버스가 준비되면 말풍선 객체를 올린다(덧그림 JSON 은 initialJson 으로 먼저 올라와 있다)
-  const onReady = useCallback(() => {
+  const onReady = useCallback(async () => {
     const s = ref.current?.fabric();
     if (s && withBubbles && layer) {
       for (const b of layer.bubbles) s.canvas.add(bubbleBox(s.f, { text: b.text, kind: b.kind, speaker: b.speaker, x: b.rect.x, y: b.rect.y, w: b.rect.w, h: b.rect.h }));
       s.canvas.on("selection:created", () => syncKind());
       s.canvas.on("selection:updated", () => syncKind());
       s.canvas.on("selection:cleared", () => setSelKind(null));
+      // 수식 상자: 원본에는 수식이 없으므로 서버가 그린 상자를 옮길 수 있는 그림으로 올린다(스냅숏에 그대로 들어간다)
+      try {
+        for (const fm of await loadFormulas()) {
+          const img = await new Promise<FabricObject>((res) => s.f.Image.fromURL(fm.url, (o) => res(o)));
+          img.set({ left: fm.x, top: fm.y, role: "formula", data: { latex: fm.latex, text: fm.latex } });
+          s.canvas.add(img);
+        }
+      } catch (e) {
+        setErr(`수식을 불러오지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
+      }
       s.canvas.renderAll();
     }
-    ref.current?.resetHistory(); // 원래 말풍선이 실행 취소로 사라지지 않게
+    ref.current?.resetHistory(); // 원래 말풍선·수식이 실행 취소로 사라지지 않게
     setReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -117,11 +131,13 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, onCancel
             return { speaker: (o.data?.speaker as string | null) ?? null, kind: (o.data?.kind as BubbleKind) ?? "speech", text: String(o.text ?? ""), rect: { x: Math.round(o.left ?? 0), y: Math.round(o.top ?? 0), w: Math.round(w), h: Math.round(h) } };
           }).filter((b) => b.text.trim())
         : [];
-      const drawn = objs.filter((o) => !isBubble(o));
+      const formulas = withBubbles
+        ? objs.filter((o) => o.role === "formula").map((o) => ({ latex: String(o.data?.latex ?? ""), x: Math.round((o.left ?? 0) + o.getScaledWidth() / 2), y: Math.round((o.top ?? 0) + o.getScaledHeight() / 2) })).filter((f) => f.latex)
+        : [];
       const json = c.toJSON() as { objects: { role?: string }[] };
-      const overlayJson = { objects: json.objects.filter((o) => o.role !== "bubble") };
-      const overlay = drawn.length ? c.toPNG({ transparent: true, hide: isBubble }) : null;
-      await onSave({ bubbles, overlay, overlayJson, crop });
+      const overlayJson = { objects: json.objects.filter((o) => o.role !== "bubble" && o.role !== "formula") }; // 말풍선·수식은 층에서 다시 올린다
+      const snapshot = c.toPNG(); // 보이는 그대로(선택 표시는 빼고)
+      await onSave({ snapshot, bubbles, formulas, overlayJson, crop });
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
       setBusy(false);
@@ -138,7 +154,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, onCancel
         <>
           {err && <span className="mr-auto text-sm text-red-600" role="alert">{err}</span>}
           <button type="button" className={SECONDARY} onClick={onCancel}>취소</button>
-          <button type="button" className={PRIMARY} disabled={!ready || busy} onClick={save}>{busy ? "저장 중…" : "저장"}</button>
+          <button type="button" className={PRIMARY} disabled={!ready || busy} onClick={save}>{busy ? "저장 중…" : "확인"}</button>
         </>
       }
     >
@@ -158,7 +174,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, onCancel
         }
       />
       <p className="text-xs text-gray-500">
-        {withBubbles ? "말풍선은 끌어 옮기고 모서리로 크기를 바꾸며, 두 번 눌러 글을 고칩니다($…$ 는 수식). 저장하면 말풍선 모양으로 다시 그립니다." : "이 패널은 말풍선 없는 원본이 없어 덧그림과 잘라내기만 할 수 있습니다."}
+        {withBubbles ? "말풍선은 끌어 옮기고 모서리로 크기를 바꾸며, 두 번 눌러 글을 고칩니다($…$ 는 수식). '확인'을 누르면 보이는 그대로 패널 그림이 됩니다." : "이 패널은 말풍선 없는 원본이 없어 덧그림과 잘라내기만 할 수 있습니다."}
       </p>
       <div className="flex items-start gap-3">
         <div className="relative max-h-[70vh] overflow-auto border border-gray-200" style={{ width: width + 2 }}>
