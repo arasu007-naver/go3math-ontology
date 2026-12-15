@@ -112,3 +112,16 @@ test("changeCount: 넣기·지우기·바꾸기·제목 변경을 센다", () =>
   assert.equal(changeCount(d, m, null), 3);
   assert.equal(changeCount({ ...d, title: "새 제목" }, m, null), 4);
 });
+
+test("draftFromManifest: 앞선 편집 게시의 편집 상태(manifest panel.edit)를 되살려 다시 편집할 수 있다, 변경 수는 0", () => {
+  const m = manifest();
+  const editLayer = layer("e1p01", 1, [bubble(500, 80, "원래 자리")]);
+  m.panels[0] = { ...m.panels[0], rawKey: null, composedKey: "edits/a.png", height: 500, edit: { source: "edited", rawKey: "raw/e1p01", baseKey: "c/e1p01", editLayer, overlay: { objects: [1] }, crop: { top: 100, bottom: 0 } } };
+  m.panels.splice(1, 0, { id: "e1b01", episodeNo: 1, top: 0, width: 800, height: 600, rawKey: null, composedKey: "edits/b.png", altText: "판서", edit: { source: "board", canvas: { objects: [2] } } });
+  const d = draftFromManifest(m, 5, null);
+  const p = d.panels[0];
+  assert.deepEqual([p.source, p.rawKey, p.baseKey, p.crop, p.overlay, p.editLayer?.bubbles[0].text], ["edited", "raw/e1p01", "c/e1p01", { top: 100, bottom: 0 }, { objects: [1] }, "원래 자리"]);
+  assert.deepEqual([d.panels[1].source, d.panels[1].canvas], ["board", { objects: [2] }]);
+  assert.equal(changeCount(d, m, null), 0);
+  assert.equal(changeCount(replacePanel(d, "e1b01", { key: "edits/c.png" }), m, null), 1);
+});

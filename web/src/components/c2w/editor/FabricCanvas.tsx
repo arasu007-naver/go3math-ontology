@@ -26,6 +26,7 @@ export type FabricCanvasHandle = {
   paste(): void;
   undo(): void;
   canUndo(): boolean;
+  resetHistory(): void; // 지금 상태를 실행 취소의 시작점으로(처음에 올린 객체가 실행 취소로 사라지지 않게)
   toJSON(): unknown; // 바탕은 빼고 객체만
   toPNG(o?: { transparent?: boolean; hide?: (o: FabricObject) => boolean }): string;
 };
@@ -314,6 +315,10 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
         });
       },
       canUndo: () => history.current.length > 1,
+      resetHistory() {
+        const cv = c();
+        if (cv) history.current = [JSON.stringify({ objects: cv.toJSON(EXTRA).objects })];
+      },
       toJSON() {
         const cv = c();
         return cv ? { objects: cv.toJSON(EXTRA).objects } : { objects: [] };

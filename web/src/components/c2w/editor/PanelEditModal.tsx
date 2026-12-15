@@ -69,6 +69,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, onCancel
       s.canvas.on("selection:cleared", () => setSelKind(null));
       s.canvas.renderAll();
     }
+    ref.current?.resetHistory(); // 원래 말풍선이 실행 취소로 사라지지 않게
     setReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

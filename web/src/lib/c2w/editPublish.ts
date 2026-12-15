@@ -1,15 +1,23 @@
 // 뷰어 편집 초안 → 새 게시 버전. 패널 그림을 화별로 이어 붙여 세그먼트·썸네일·매니페스트를 edits/v{N}/ 에 쓰고 게시 행을 넣는다.
 // 매니페스트는 c2w.asset 행을 남기지 않는다(작업 화면의 게시·합성 단계가 편집 매니페스트를 집어 가지 않게).
 import { createHash } from "node:crypto";
-import { draftLayout, type Draft } from "./editDraft.ts";
+import { draftLayout, type Draft, type DraftPanel } from "./editDraft.ts";
 import { COMPOSE_VERSION, RASTER_VERSION, SEGMENT_MAX_BYTES, type PanelLayer } from "./layout.ts";
 import type { Rasterizer } from "./raster.ts";
-import { GateError, THUMB_WIDTH, type AssetKind, type C2wStore, type Manifest, type ObjectStorage, type WebtoonRow } from "./runner.ts";
+import { GateError, THUMB_WIDTH, type AssetKind, type C2wStore, type Manifest, type ObjectStorage, type PanelEditState, type WebtoonRow } from "./runner.ts";
 
 const MIME = { webp: "image/webp", png: "image/png" } as const;
 
 // 편집 파일 경로: webtoon/{env}/concepts/{id}/edits/ (작업 화면 산출물 v{스크립트 버전}/ 과 겹치지 않는다)
 export const editsBase = (env: string, conceptId: number) => `${(process.env.C2W_S3_PREFIX || "webtoon/").replace(/\/?$/, "/")}${env}/concepts/${conceptId}/edits/`.normalize("NFC");
+
+// 앱용 필드(rawKey 등)는 편집 결과 기준으로 두고, 다음 편집에 필요한 상태는 edit 에 따로 남긴다
+function editState(p: DraftPanel): { edit?: PanelEditState } {
+  if (p.source === "published") return {};
+  const drop = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+  if (p.source === "edited") return { edit: drop({ source: "edited" as const, rawKey: p.rawKey, baseKey: p.baseKey, editLayer: p.editLayer, overlay: p.overlay, crop: p.crop }) };
+  return { edit: drop({ source: p.source, canvas: p.canvas }) };
+}
 
 export async function publishDraft(x: { store: C2wStore; storage: ObjectStorage; rasterizer: Rasterizer; env: string; draft: Draft; actor: string; scriptId: number; bibleVersion: number }): Promise<{ webtoon: WebtoonRow; manifest: Manifest }> {
   const { store, storage, rasterizer, draft: d } = x;
@@ -60,19 +68,17 @@ export async function publishDraft(x: { store: C2wStore; storage: ObjectStorage;
   const manifest: Manifest = {
     conceptId: d.conceptId, version, scriptId: x.scriptId, bibleVersion: x.bibleVersion, composeVersion: COMPOSE_VERSION, rasterVersion: RASTER_VERSION, width: d.width,
     episodes,
-    panels: d.panels.map((p) => ({ id: p.id, episodeNo: p.episodeNo, top: tops.get(p.id)!, width: p.width, height: p.height, rawKey: p.source === "published" ? p.rawKey : null, composedKey: p.key, altText: p.altText })),
+    panels: d.panels.map((p) => ({ id: p.id, episodeNo: p.episodeNo, top: tops.get(p.id)!, width: p.width, height: p.height, rawKey: p.source === "published" ? p.rawKey : null, composedKey: p.key, altText: p.altText, ...editState(p) })),
     textLayer,
     thumbnailKey,
   };
   const manifestKey = `${base}manifest.json`;
   await storage.put(manifestKey, JSON.stringify(manifest), "application/json");
 
-  // 게시 직전에 한 번 더: 그림을 만드는 사이 다른 게시가 끼었으면 거절(새 파일은 아무 행도 가리키지 않는 채 남는다)
-  const now = (await store.listWebtoons(d.conceptId)).find((r) => r.isActive);
-  if (now?.version !== d.baseVersion) throw new GateError(`게시하는 사이 v${now?.version} 이(가) 게시되었습니다. 초안을 버리고 다시 편집하세요.`, 409);
+  // 게시 행은 잠금 안에서 활성 버전이 아직 기준 버전일 때만 넣는다(그사이 다른 게시가 끼었으면 409, 새 파일은 아무 행도 가리키지 않는 채 남는다)
   const webtoon = await store.publish({
     conceptId: d.conceptId, scriptId: x.scriptId, bibleVersion: x.bibleVersion, manifestKey, thumbnailKey,
     episodeCount: episodes.length, panelCount: d.panels.length, altTexts: Object.fromEntries(d.panels.map((p) => [p.id, p.altText])), textLayer, publishedBy: x.actor, title: d.title,
-  });
+  }, { expectActiveVersion: d.baseVersion });
   return { webtoon, manifest };
 }

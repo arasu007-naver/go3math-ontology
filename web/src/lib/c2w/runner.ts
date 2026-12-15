@@ -103,7 +103,7 @@ export interface C2wStore {
   findPanelAsset(panelHash: string): Promise<AssetRow | null>;
   saveAsset(a: AssetRow): Promise<AssetRow>;
   addReview(r: ReviewRow): Promise<void>;
-  publish(r: PublishRow): Promise<WebtoonRow>; // 기존 활성 행 비활성화 + 새 행
+  publish(r: PublishRow, opts?: { expectActiveVersion?: number }): Promise<WebtoonRow>; // 기존 활성 행 비활성화 + 새 행. expectActiveVersion: 잠금 안에서 활성 버전이 다르면 409
   listWebtoons(conceptId: number): Promise<WebtoonRow[]>; // 그 개념의 게시 행 전부(최신 버전 먼저)
 }
 export interface ObjectStorage {
@@ -488,9 +488,16 @@ const layoutWidth = () => Number(process.env.C2W_WIDTH) || LAYOUT.width; // D7: 
 export type Manifest = {
   conceptId: number; version: number; scriptId: number; bibleVersion: number; composeVersion: string; rasterVersion: string | null; width: number;
   episodes: { no: number; height: number; stripKey: string | null; segments: { no: number; top: number; height: number; panelIds: string[]; key: string; bytes: number | null; format: string }[] }[];
-  panels: { id: string; episodeNo: number; top: number; width: number; height: number; rawKey: string | null; composedKey: string | null; altText: string }[];
+  panels: { id: string; episodeNo: number; top: number; width: number; height: number; rawKey: string | null; composedKey: string | null; altText: string; edit?: PanelEditState }[];
   textLayer: Layout["panels"];
   thumbnailKey: string | null;
+};
+
+// 뷰어 편집 게시가 남기는 패널 편집 상태(앱은 읽지 않는다): 다음 편집에서 원본·말풍선·덧그림·잘라내기·캔버스를 되살린다
+export type PanelEditState = {
+  source: "board" | "note" | "edited";
+  rawKey?: string | null; baseKey?: string; editLayer?: Layout["panels"][number]; overlay?: unknown; crop?: { top: number; bottom: number }; // edited
+  canvas?: unknown; // board·note
 };
 
 const MIME = { webp: "image/webp", png: "image/png" } as const;

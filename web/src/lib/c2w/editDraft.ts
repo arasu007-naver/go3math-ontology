@@ -28,7 +28,14 @@ export function draftFromManifest(m: Manifest, baseVersion: number, title: strin
   const layers = new Map(m.textLayer.map((l) => [l.panelId, l]));
   const panels: DraftPanel[] = m.panels
     .filter((p) => p.composedKey)
-    .map((p) => ({ id: p.id, source: "published", episodeNo: p.episodeNo, key: p.composedKey!, rawKey: p.rawKey, width: p.width, height: p.height, altText: p.altText, textLayer: structuredClone(layers.get(p.id) ?? null) }));
+    .map((p) => {
+      const base: DraftPanel = { id: p.id, source: "published", episodeNo: p.episodeNo, key: p.composedKey!, rawKey: p.rawKey, width: p.width, height: p.height, altText: p.altText, textLayer: structuredClone(layers.get(p.id) ?? null) };
+      if (!p.edit) return base;
+      // 앞선 편집 게시의 편집 상태를 되살린다(다시 편집할 수 있게)
+      const e = structuredClone(p.edit);
+      if (e.source === "edited") return { ...base, source: "edited", rawKey: e.rawKey ?? null, baseKey: e.baseKey, editLayer: e.editLayer, overlay: e.overlay, crop: e.crop };
+      return { ...base, source: e.source, rawKey: null, textLayer: null, canvas: e.canvas };
+    });
   return { conceptId: m.conceptId, baseVersion, title, width: m.width, panels };
 }
 
@@ -121,6 +128,7 @@ export function changeCount(d: Draft, base: Manifest, baseTitle: string | null):
   const ids = new Set(d.panels.map((p) => p.id));
   const added = d.panels.filter((p) => !baseIds.has(p.id)).length;
   const removed = [...baseIds].filter((id) => !ids.has(id)).length;
-  const changed = d.panels.filter((p) => baseIds.has(p.id) && p.source !== "published").length;
+  const baseKey = new Map(base.panels.map((p) => [p.id, p.composedKey]));
+  const changed = d.panels.filter((p) => baseIds.has(p.id) && p.key !== baseKey.get(p.id)).length; // 그림이 바뀐 패널
   return added + removed + changed + ((d.title ?? null) !== (baseTitle ?? null) ? 1 : 0);
 }

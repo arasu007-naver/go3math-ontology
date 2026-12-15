@@ -195,20 +195,24 @@ export async function discardDraft(conceptId: number): Promise<void> {
 // 초안 게시 → 새 게시 버전. 작업 이력(job_run kind=publish, scope.source=web-edit)에 남기고 성공하면 초안을 지운다.
 export async function publishDraftNow(conceptId: number, actor: string): Promise<{ version: number }> {
   guard(conceptId);
-  const pool = await ready();
-  const d = await mustDraft(conceptId);
-  const a = await activeRow(conceptId);
-  if (a.version !== d.baseVersion) throw new GateError(`초안은 v${d.baseVersion} 기준인데 지금 게시 버전은 v${a.version}입니다. 초안을 버리고 다시 편집하세요.`);
-  if (d.panels.length === 0) throw new GateError("패널이 하나도 없습니다. 패널을 하나 이상 남기세요.", 400);
-  const jobRunId = await createJobRun(pool, { kind: "publish", env: "dev", dryRun: false, callModels: false, scope: { scope: "ids", ids: [conceptId], source: "web-edit", baseVersion: d.baseVersion }, versions: {}, total: 1, createdBy: actor });
-  markRunning(conceptId, jobRunId);
+  // 확인 직후 await 없이 실행 표시를 건다: 같은 개념의 두 번째 게시(두 탭·재시도)는 guard 에서 막힌다
+  markRunning(conceptId, `web-edit-${randomUUID()}`);
+  let jobRunId: string | null = null;
+  const pool = db();
   try {
+    await ensureC2wColumns(pool);
+    const d = await mustDraft(conceptId);
+    const a = await activeRow(conceptId);
+    if (a.version !== d.baseVersion) throw new GateError(`초안은 v${d.baseVersion} 기준인데 지금 게시 버전은 v${a.version}입니다. 초안을 버리고 다시 편집하세요.`);
+    if (d.panels.length === 0) throw new GateError("패널이 하나도 없습니다. 패널을 하나 이상 남기세요.", 400);
+    jobRunId = await createJobRun(pool, { kind: "publish", env: "dev", dryRun: false, callModels: false, scope: { scope: "ids", ids: [conceptId], source: "web-edit", baseVersion: d.baseVersion }, versions: {}, total: 1, createdBy: actor });
+    markRunning(conceptId, jobRunId);
     const { webtoon } = await publishDraft({ store: pgStore(pool), storage: storage(), rasterizer: sharpRasterizer(), env: "dev", draft: d, actor, scriptId: a.scriptId, bibleVersion: a.bibleVersion });
     await discardDraft(conceptId);
     await finishJobRun(pool, jobRunId, { status: "done", processed: 1, failed: 0, costUsd: 0, error: null });
     return { version: webtoon.version };
   } catch (e) {
-    await finishJobRun(pool, jobRunId, { status: "failed", processed: 1, failed: 1, costUsd: 0, error: (e instanceof Error ? e.message : String(e)).slice(0, 300) }).catch(() => undefined);
+    if (jobRunId) await finishJobRun(pool, jobRunId, { status: "failed", processed: 1, failed: 1, costUsd: 0, error: (e instanceof Error ? e.message : String(e)).slice(0, 300) }).catch(() => undefined);
     throw e;
   } finally {
     markRunning(conceptId, null);

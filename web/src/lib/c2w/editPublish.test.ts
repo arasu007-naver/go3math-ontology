@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
-import { deletePanel, draftFromManifest, insertPanel } from "./editDraft.ts";
+import { deletePanel, draftFromManifest, insertPanel, replacePanel } from "./editDraft.ts";
 import { editsBase, publishDraft } from "./editPublish.ts";
 import { memoryStore } from "./memoryStore.ts";
 import { sharpRasterizer } from "./raster.ts";
@@ -102,4 +102,38 @@ test("publishDraft: 여러 화 — 화마다 세그먼트, 첫 패널 썸네일"
   assert.deepEqual(manifest.episodes.map((e) => [e.no, e.height, e.segments.map((s) => s.panelIds)]), [[1, 600, [["e1p01"]]], [2, 1320, [["e1p02", "e1b01"]]]]);
   assert.deepEqual(manifest.panels.map((p) => [p.id, p.episodeNo, p.top]), [["e1p01", 1, 0], ["e1p02", 2, 0], ["e1b01", 2, 720]]);
   assert.equal(webtoon.title, null);
+});
+
+test("publishDraft: 그림을 쓰는 사이 다른 게시가 끼면(잠금 안 확인) 409, 끼어든 게시만 남는다", async () => {
+  const { store, storage, m, v1 } = await setup();
+  const d = draftFromManifest(m, v1.version, null);
+  const racing = { ...storage, async put(key: string, body: Uint8Array | string, ct: string) {
+    await storage.put(key, body, ct);
+    if (key.endsWith("manifest.json") && key.includes("/edits/")) {
+      // 매니페스트를 쓴 직후 게시 행 직전에 작업 화면 게시가 끼어든다(확인과 INSERT 사이)
+      const realList = store.listWebtoons.bind(store);
+      await store.publish({ ...v1, publishedBy: "c@x" });
+      store.listWebtoons = async (id: number) => (await realList(id)).map((w) => (w.version === 2 ? { ...w, isActive: false } : w.version === 1 ? { ...w, isActive: true } : w));
+    }
+  } };
+  await assert.rejects(publishDraft({ store, storage: racing, rasterizer: sharpRasterizer(), env: "dev", draft: d, actor: "b@x", scriptId: 6, bibleVersion: 2 }), (e: Error & { status?: number }) => e.status === 409);
+  const rows = (await memoryRows(store));
+  assert.deepEqual(rows.map((r) => [r.version, r.publishedBy]), [[2, "c@x"], [1, "a@x"]]);
+});
+const memoryRows = (s: ReturnType<typeof memoryStore>) => s.listWebtoons(7);
+
+test("publishDraft: 편집 상태를 매니페스트 panel.edit 에 남겨 다음 편집에서 되살린다(앱용 rawKey 는 null)", async () => {
+  const { store, storage, m, v1 } = await setup();
+  let d = draftFromManifest(m, v1.version, null);
+  d = insertPanel(d, null, board);
+  d = replacePanel(d, "e1p02", { source: "edited", key: "edits/board.png", baseKey: "v/panels/e1p02.png", editLayer: m.textLayer[1], overlay: { objects: ["x"] }, crop: { top: 0, bottom: 0 } });
+  const { manifest } = await publishDraft({ store, storage, rasterizer: sharpRasterizer(), env: "dev", draft: d, actor: "b@x", scriptId: 6, bibleVersion: 2 });
+  const e = manifest.panels.find((p) => p.id === "e1p02")!;
+  assert.equal(e.rawKey, null);
+  assert.deepEqual([e.edit?.source, e.edit?.rawKey, e.edit?.baseKey, e.edit?.overlay], ["edited", "v/panels/e1p02.raw.png", "v/panels/e1p02.png", { objects: ["x"] }]);
+  assert.deepEqual(manifest.panels.find((p) => p.id === "e1b01")!.edit, { source: "board", canvas: { objects: [] } });
+  assert.equal(manifest.panels.find((p) => p.id === "e1p01")!.edit, undefined);
+  const again = draftFromManifest(manifest, 2, null);
+  assert.equal(again.panels.find((p) => p.id === "e1p02")!.rawKey, "v/panels/e1p02.raw.png");
+  assert.equal(again.panels.find((p) => p.id === "e1b01")!.source, "board");
 });

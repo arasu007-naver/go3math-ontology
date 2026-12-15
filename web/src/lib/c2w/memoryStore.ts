@@ -1,3 +1,4 @@
+import { GateError } from "./runner.ts";
 import type { AssetRow, C2wStore, CallRecord, ConceptJob, ReviewRow, ScriptRow, WebtoonRow } from "./runner.ts";
 
 // 메모리 저장소: --write 없는 실행(DB 쓰기 0건)과 테스트에서 쓴다.
@@ -69,7 +70,9 @@ export function memoryStore(): C2wStore & {
     async addReview(r) {
       reviews.push(structuredClone(r));
     },
-    async publish(r) {
+    async publish(r, opts = {}) {
+      const active = webtoons.find((w) => w.conceptId === r.conceptId && w.isActive);
+      if (opts.expectActiveVersion !== undefined && active?.version !== opts.expectActiveVersion) throw new GateError(`게시 버전이 v${active?.version ?? "없음"} 으로 바뀌었습니다(기대 v${opts.expectActiveVersion}).`, 409);
       const version = Math.max(0, ...webtoons.filter((w) => w.conceptId === r.conceptId).map((w) => w.version)) + 1;
       const row: WebtoonRow = { ...structuredClone(r), id: webtoons.length + 1, version, isActive: true, supersededBy: null };
       for (const w of webtoons) {
