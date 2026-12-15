@@ -72,8 +72,8 @@ export async function measureText(text: string, font: number): Promise<number> {
 }
 
 // 한 줄 = 글자 조각과 $수식$ 조각. 수식이 없으면 가운데 정렬 <text> 하나, 있으면 조각마다 실제 폭을 재서 이어 붙인다.
-// x 는 align 이 middle 이면 가운데, start 면 왼쪽 끝
-async function lineSvg(line: string, cx: number, baselineY: number, font: number, issues: QaIssue[], panelId: string, color = INK, align: "middle" | "start" = "middle"): Promise<{ svg: string; width: number }> {
+// x 는 align 이 middle 이면 가운데, start 면 왼쪽 끝, end 면 오른쪽 끝
+async function lineSvg(line: string, cx: number, baselineY: number, font: number, issues: QaIssue[], panelId: string, color = INK, align: "middle" | "start" | "end" = "middle"): Promise<{ svg: string; width: number }> {
   const parts = line.split(/(\$[^$]+\$)/).filter(Boolean);
   const pieces: { w: number; draw: (x: number) => string }[] = [];
   for (const p of parts) {
@@ -90,7 +90,7 @@ async function lineSvg(line: string, cx: number, baselineY: number, font: number
   }
   const width = pieces.reduce((a, b) => a + b.w, 0);
   if (parts.length === 1 && pieces.length === 1 && !parts[0].startsWith("$")) return { svg: textEl(cx, baselineY, font, parts[0], align, color), width };
-  let x = align === "middle" ? cx - width / 2 : cx;
+  let x = align === "middle" ? cx - width / 2 : align === "end" ? cx - width : cx;
   const svg = pieces.map((p) => {
     const s = p.draw(x);
     x += p.w;
@@ -104,8 +104,12 @@ export async function bubbleSvg(b: PlacedBubble, panelH: number, issues: QaIssue
   const out = [bubbleShape(b, panelH)];
   const lh = b.fontSize * LAYOUT.lineHeight;
   const top = b.rect.y + (b.rect.h - b.lines.length * lh) / 2;
+  // 정렬: 왼쪽·오른쪽은 칸 안쪽 여백(줄을 감은 폭과 같은 LAYOUT.pad)에 붙인다
+  const anchor = b.align === "left" ? "start" : b.align === "right" ? "end" : "middle";
+  const ax = anchor === "start" ? b.rect.x + LAYOUT.pad : anchor === "end" ? b.rect.x + b.rect.w - LAYOUT.pad : b.rect.x + b.rect.w / 2;
   for (const [k, line] of b.lines.entries()) {
-    const r = await lineSvg(line, b.rect.x + b.rect.w / 2, top + k * lh + b.fontSize * 0.95, b.fontSize, issues, panelId);
+    if (!line.trim()) continue; // 빈 줄은 자리만 차지
+    const r = await lineSvg(line, ax, top + k * lh + b.fontSize * 0.95, b.fontSize, issues, panelId, INK, anchor);
     if (r.width > b.rect.w - 8) issues.push({ panelId, code: "bubble_overflow", detail: `말풍선 ${i + 1} ${k + 1}번째 줄이 폭을 넘습니다(수식 폭)` });
     out.push(r.svg);
   }

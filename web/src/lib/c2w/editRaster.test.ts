@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
-import { EDIT_LIMITS, boardBackgroundPng, checkUploadPng, formulaImages, jsonTooBig, placeEditBubble, renderEditObjects, snapshotPanel } from "./editRaster.ts";
+import { EDIT_LIMITS, boardBackgroundPng, checkUploadPng, formulaImages, jsonTooBig, placeEditBubble, renderEditObjects, snapshotPanel, toPlaced } from "./editRaster.ts";
 import { sharpRasterizer } from "./raster.ts";
 import type { PanelLayer } from "./layout.ts";
 
@@ -141,4 +141,38 @@ test("snapshotPanel: 이미 놓인 말풍선(lines·fontSize 있음)은 다시 �
   const placedB = { ...speech("줄은 그대로"), latex: [], lines: ["줄은", "그대로"], fontSize: 24 };
   const r = await snapshotPanel({ png: await solid(800, 600), base: baseLayer(), bubbles: [placedB], crop: { top: 0, bottom: 0 } });
   assert.deepEqual([r.layer.bubbles[0].lines, r.layer.bubbles[0].fontSize], [["줄은", "그대로"], 24]);
+});
+
+test("placeEditBubble: 글의 줄바꿈(\\n)은 그 자리에서 줄을 나누고, 빈 줄도 지킨다", () => {
+  const p = placeEditBubble({ ...speech("첫 줄\n\n셋째 줄"), rect: { x: 0, y: 0, w: 400, h: 200 } });
+  assert.deepEqual(p.lines, ["첫 줄", "", "셋째 줄"]);
+});
+
+test("placeEditBubble: 정렬(align)을 층에 남긴다 — 없으면 가운데", () => {
+  assert.equal(placeEditBubble(speech("가")).align, undefined);
+  assert.equal(placeEditBubble({ ...speech("가"), align: "left" }).align, "left");
+  assert.equal(toPlaced({ ...speech("가"), align: "right", lines: ["가"], fontSize: 24 }).align, "right");
+});
+
+// 글자 잉크의 가로 범위(내레이션 노란 바탕 위 어두운 화소)
+async function inkSpan(png: Uint8Array): Promise<[number, number]> {
+  const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
+  let lo = Infinity, hi = -Infinity;
+  for (let y = 6; y < info.height - 6; y++)
+    for (let x = 6; x < info.width - 6; x++) {
+      const i = (y * info.width + x) * info.channels;
+      if (data[i] < 120) { lo = Math.min(lo, x); hi = Math.max(hi, x); }
+    }
+  return [lo, hi];
+}
+
+test("renderEditObjects: 왼쪽·가운데·오른쪽 정렬로 글을 칸 안에서 그 쪽에 붙여 그린다", async () => {
+  const at = async (align?: "left" | "center" | "right") => {
+    const r = await renderEditObjects({ width: 800, height: 400, bubbles: [{ speaker: null, kind: "narration", text: "짧은 글", rect: { x: 40, y: 40, w: 600, h: 80 }, align }], formulas: [] });
+    return inkSpan(r.bubbles[0].png);
+  };
+  const [l, c, rt] = [await at("left"), await at(), await at("right")];
+  assert.ok(l[0] >= 16 && l[0] < 40, `left ${l}`);
+  assert.ok(Math.abs((c[0] + c[1]) / 2 - 300) < 12, `center ${c}`);
+  assert.ok(rt[1] <= 600 - 16 && rt[1] > 560, `right ${rt}`);
 });

@@ -7,7 +7,8 @@
 // 원본이 없는 패널(판서 이미지 등)은 게시 그림 위에 덧그림·잘라내기만.
 import { useCallback, useRef, useState } from "react";
 import type { DraftPanel, EditBubble } from "@/lib/c2w/editDraft";
-import type { PanelLayer, PlacedBubble } from "@/lib/c2w/layout";
+import { AlignCenter, AlignLeft, AlignRight } from "lucide-react";
+import type { PanelLayer, PlacedBubble, TextAlign } from "@/lib/c2w/layout";
 import type { BubbleKind } from "@/lib/c2w/types";
 import FabricCanvasView, { type FabricCanvasHandle } from "./FabricCanvas";
 import type { FabricObject } from "./fabricTypes";
@@ -35,9 +36,14 @@ const COLORS = [
   { name: "파랑", value: "#1e4fd8" },
   { name: "흰색", value: "#ffffff" },
 ];
+const ALIGNS: { align: TextAlign; label: string; Icon: typeof AlignLeft }[] = [
+  { align: "left", label: "왼쪽 정렬", Icon: AlignLeft },
+  { align: "center", label: "가운데 정렬", Icon: AlignCenter },
+  { align: "right", label: "오른쪽 정렬", Icon: AlignRight },
+];
 const MIN_H = 200;
 
-type Sel = { text: string; kind: BubbleKind } | null;
+type Sel = { text: string; kind: BubbleKind; align: TextAlign } | null;
 
 export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, onCancel, onSave }: {
   width: number;
@@ -95,7 +101,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
       s.canvas.setActiveObject(n);
       s.canvas.requestRenderAll();
       ref.current?.markChanged();
-      setSel({ text: b.text, kind: b.kind });
+      setSel({ text: b.text, kind: b.kind, align: b.align ?? "center" });
     } catch (e) {
       setErr(`말풍선을 다시 그리지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -105,7 +111,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
 
   const syncSel = () => {
     const o = fab()?.canvas.getActiveObject();
-    setSel(o?.role === "bubble" ? { text: placedOf(o).text, kind: placedOf(o).kind } : null);
+    setSel(o?.role === "bubble" ? { text: placedOf(o).text, kind: placedOf(o).kind, align: placedOf(o).align ?? "center" } : null);
   };
 
   // 캔버스가 준비되면 층의 말풍선·내레이션·수식을 서버 그림 객체로 올린다(덧그림 JSON 은 initialJson 으로 먼저 올라와 있다)
@@ -130,7 +136,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
         const o = e.target;
         if (o?.role !== "bubble" || ((o.scaleX ?? 1) === 1 && (o.scaleY ?? 1) === 1)) return;
         const p = placedOf(o);
-        void rerender(o, { speaker: p.speaker, kind: p.kind, text: p.text, rect: rectOf(o) });
+        void rerender(o, { speaker: p.speaker, kind: p.kind, text: p.text, rect: rectOf(o), align: p.align });
       });
       s.canvas.renderAll();
     }
@@ -159,14 +165,15 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
     }
   };
 
-  // 오른쪽 칸의 글·종류를 선택한 말풍선에 적용(서버가 다시 그림)
+  // 오른쪽 칸의 글·종류·정렬을 선택한 말풍선에 적용(서버가 다시 그림). 글의 줄바꿈은 그대로 줄이 된다
   const applySel = (next: Partial<NonNullable<Sel>>) => {
     const o = fab()?.canvas.getActiveObject();
     if (!o || o.role !== "bubble" || !sel) return;
     const p = placedOf(o);
-    const text = (next.text ?? sel.text).trim();
-    if (!text) return setErr("말풍선 글이 비었습니다. 지우려면 지우기를 누르세요.");
-    void rerender(o, { speaker: p.speaker, kind: next.kind ?? sel.kind, text, rect: rectOf(o) });
+    const text = (next.text ?? sel.text).replace(/\s+$/, "").replace(/^\s*\n/, "");
+    if (!text.trim()) return setErr("말풍선 글이 비었습니다. 지우려면 지우기를 누르세요.");
+    const align = next.align ?? sel.align;
+    void rerender(o, { speaker: p.speaker, kind: next.kind ?? sel.kind, text, rect: rectOf(o), ...(align === "center" ? {} : { align }) });
   };
 
   const maxCrop = height - MIN_H;
@@ -246,7 +253,22 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
                       {KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
                     </select>
                   </label>
-                  <label className="flex flex-col gap-1">글
+                  <div className="flex items-center gap-1" role="group" aria-label="글 정렬">
+                    {ALIGNS.map(({ align, label, Icon }) => (
+                      <button
+                        key={align}
+                        type="button"
+                        aria-label={label}
+                        title={label}
+                        aria-pressed={sel.align === align}
+                        className={`rounded border p-1 ${sel.align === align ? "border-gray-800 bg-gray-800 text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-100"}`}
+                        onClick={() => applySel({ align })}
+                      >
+                        <Icon size={16} aria-hidden />
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex flex-col gap-1">글 <span className="text-xs font-normal text-gray-500">Enter 로 줄바꿈</span>
                     <textarea ref={textRef} aria-label="말풍선 글" className="min-h-[96px] rounded border border-gray-300 p-1 text-sm" value={sel.text} onChange={(e) => setSel({ ...sel, text: e.target.value })} />
                   </label>
                   <button type="button" className="self-start rounded bg-gray-800 px-3 py-1 text-white disabled:opacity-40" onClick={() => applySel({ text: sel.text })}>적용</button>
