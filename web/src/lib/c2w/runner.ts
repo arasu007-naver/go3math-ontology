@@ -9,7 +9,8 @@ import { checkText, describeText } from "./textCheck.ts";
 import { castText, pickReferences, type Bible, type SheetImage } from "./bible.ts";
 import { maskJson, maskSecrets } from "./mask.ts";
 import { beatSpec, pinOverviewBoard, type BeatSpec } from "./beats.ts";
-import { outlineRequest, PROMPT_VERSIONS, reviseRequest, scriptRequest, verifyRequest } from "./prompt.ts";
+import { fillUnits, parseUnits, validateUnitStoryboard, type UnitStoryboard } from "./msUnits.ts";
+import { outlineRequest, PROMPT_VERSIONS, reviseRequest, scriptRequest, unitReviseRequest, unitScriptRequest, verifyRequest } from "./prompt.ts";
 import {
   codeCheck, hasErrors, mergeVerification, normalizeOutline, normalizeStoryboard, validateOutline, validateStoryboard, validateVerification,
 } from "./validate.ts";
@@ -238,28 +239,59 @@ export async function runScriptStage(ctx: RunCtx, raw: RawConceptData, opts: { b
 
   // 단계 3 스크립트(작성 모델)
   const outlineHash = sha256(effHash + JSON.stringify(outline));
-  const s = await callText<Storyboard>(ctx, ctx.writer, scriptRequest(bundle, outline, manuscript), validateStoryboard, conceptId, outlineHash, acc, forced);
-  if (!s.json) return fail(s.error?.startsWith("schema") ? "script_invalid" : "model_failed", s.error);
-  let { storyboard, unconverted } = normalizeStoryboard(s.json, conceptId);
-  storyboard = pinOverviewBoard(storyboard, manuscript); // overview 판서는 원고의 대제목·칠판 내용 그대로
-  await setStatus(ctx, job, "scripted");
+  const units = parseUnits(manuscript); // 원고 [진행]이 있으면 대사를 그대로 쓴다: 모델은 단위 번호와 연출만 고른다
+  let storyboard: Storyboard;
+  let unconverted = 0;
+  let verification: Verification;
+  if (units && manuscript) {
+    const s = await callText<UnitStoryboard>(ctx, ctx.writer, unitScriptRequest(bundle, outline, manuscript, units), validateUnitStoryboard, conceptId, outlineHash, acc, forced);
+    if (!s.json) return fail(s.error?.startsWith("schema") ? "script_invalid" : "model_failed", s.error);
+    let raw = s.json;
+    const check = (u: UnitStoryboard) => {
+      const f = fillUnits(u, units, manuscript, conceptId);
+      return { storyboard: f.storyboard, issues: [...f.issues, ...codeCheck(f.storyboard, spec)] };
+    };
+    let filled = check(raw);
+    await setStatus(ctx, job, "scripted");
+    // 단계 4 코드 검사 → error 면 작성 모델이 1회 수정(단위 번호·연출만) → 검증 모델 1회
+    if (hasErrors(filled.issues)) {
+      const errs = filled.issues.filter((i) => i.severity === "error");
+      const r = await callText<UnitStoryboard>(ctx, ctx.writer, unitReviseRequest(bundle, outline, manuscript, units, raw, errs), validateUnitStoryboard, conceptId, sha256(outlineHash + JSON.stringify(raw) + JSON.stringify(errs)), acc, forced);
+      if (r.json) {
+        raw = r.json;
+        filled = check(raw);
+      }
+    }
+    storyboard = filled.storyboard;
+    const v = await callText<Verification>(ctx, ctx.verifier, verifyRequest(bundle, storyboard), validateVerification, conceptId, sha256(effHash + JSON.stringify(storyboard)), acc, forced);
+    if (!v.json) return fail("model_failed");
+    // 글은 사람이 쓴 원고 그대로라 모델이 고칠 수 없다: 검증 모델의 지적은 경고로 사람 검토에 넘긴다
+    verification = mergeVerification({ verdict: "pass", issues: v.json.issues.map((i) => ({ ...i, severity: "warning" as const })) }, filled.issues);
+  } else {
+    const s = await callText<Storyboard>(ctx, ctx.writer, scriptRequest(bundle, outline, manuscript), validateStoryboard, conceptId, outlineHash, acc, forced);
+    if (!s.json) return fail(s.error?.startsWith("schema") ? "script_invalid" : "model_failed", s.error);
+    ({ storyboard, unconverted } = normalizeStoryboard(s.json, conceptId));
+    storyboard = pinOverviewBoard(storyboard, manuscript); // overview 판서는 원고의 대제목·칠판 내용 그대로
+    await setStatus(ctx, job, "scripted");
 
-  // 단계 4 검증(검증 모델 + 코드 검사) → error 면 작성 모델이 1회 수정 → 재검증
-  const verify = async (sb: Storyboard): Promise<Verification | null> => {
-    const v = await callText<Verification>(ctx, ctx.verifier, verifyRequest(bundle, sb), validateVerification, conceptId, sha256(effHash + JSON.stringify(sb)), acc, forced);
-    return v.json ? mergeVerification(v.json, codeCheck(sb, spec)) : null;
-  };
-  let verification = await verify(storyboard);
-  if (!verification) return fail("model_failed");
-  if (hasErrors(verification.issues)) {
-    const errs: Issue[] = verification.issues.filter((i) => i.severity === "error");
-    const r = await callText<Storyboard>(ctx, ctx.writer, reviseRequest(bundle, outline, storyboard, errs, manuscript), validateStoryboard, conceptId, sha256(outlineHash + JSON.stringify(storyboard) + JSON.stringify(errs)), acc, forced);
-    if (r.json) {
-      ({ storyboard, unconverted } = normalizeStoryboard(r.json, conceptId));
-      storyboard = pinOverviewBoard(storyboard, manuscript);
-      const v2 = await verify(storyboard);
-      if (!v2) return fail("model_failed");
-      verification = v2;
+    // 단계 4 검증(검증 모델 + 코드 검사) → error 면 작성 모델이 1회 수정 → 재검증
+    const verify = async (sb: Storyboard): Promise<Verification | null> => {
+      const v = await callText<Verification>(ctx, ctx.verifier, verifyRequest(bundle, sb), validateVerification, conceptId, sha256(effHash + JSON.stringify(sb)), acc, forced);
+      return v.json ? mergeVerification(v.json, codeCheck(sb, spec)) : null;
+    };
+    const v1 = await verify(storyboard);
+    if (!v1) return fail("model_failed");
+    verification = v1;
+    if (hasErrors(verification.issues)) {
+      const errs: Issue[] = verification.issues.filter((i) => i.severity === "error");
+      const r = await callText<Storyboard>(ctx, ctx.writer, reviseRequest(bundle, outline, storyboard, errs, manuscript), validateStoryboard, conceptId, sha256(outlineHash + JSON.stringify(storyboard) + JSON.stringify(errs)), acc, forced);
+      if (r.json) {
+        ({ storyboard, unconverted } = normalizeStoryboard(r.json, conceptId));
+        storyboard = pinOverviewBoard(storyboard, manuscript);
+        const v2 = await verify(storyboard);
+        if (!v2) return fail("model_failed");
+        verification = v2;
+      }
     }
   }
   const failed = hasErrors(verification.issues);

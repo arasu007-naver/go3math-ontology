@@ -1,6 +1,6 @@
 import { checkLatex, inlineFormulas, toLatex } from "./latex.ts";
 import { DEFAULT_SPEC, unitBeat, type BeatSpec } from "./beats.ts";
-import { BUBBLE_KINDS, ISSUE_TYPES, SHOTS, type Issue, type Outline, type Panel, type Storyboard, type Verification } from "./types.ts";
+import { BUBBLE_KINDS, ISSUE_TYPES, SHOTS, type BeatKind, type Issue, type Outline, type Panel, type Storyboard, type Verification } from "./types.ts";
 
 // §5·§6·§7 코드 검증. 스키마 검사는 오류 문자열(재요청 사유)을, 코드 검사는 Issue[] 를 돌려준다.
 export const PANEL_RANGE = { min: 12, max: 24 }; // D1: 1화 12~24컷
@@ -24,7 +24,7 @@ export function beatOrderError(kinds: string[], spec: BeatSpec = DEFAULT_SPEC, i
     if (i < last) return `beat_order:${k}`;
     last = i;
   }
-  const missing = beats.filter((b) => !kinds.includes(b));
+  const missing = beats.filter((b) => !kinds.includes(b) && !spec.optional?.includes(b as BeatKind));
   if (missing.length) return `beat_missing:${missing.join(",")}`;
   if (spec.template === "default") return null;
   const unit = unitBeat(spec)!;

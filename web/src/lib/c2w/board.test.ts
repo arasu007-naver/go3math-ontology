@@ -79,7 +79,7 @@ test("지시문·스키마: 판서 규칙, 이미지 목록은 번호만(주소 
   const b = buildBundle(rawConcept()).bundle;
   const o = mockOutline("t", beatSpec(STEPS_IMG));
   const r = scriptRequest(b, o, STEPS_IMG);
-  assert.equal(r.promptVersion, "c2w-script-v2+ms+steps");
+  assert.equal(r.promptVersion, "c2w-script-v3+ms+steps");
   assert.match(r.system, /board/);
   assert.match(r.system, /이미지 2개\(\[이미지 1: 그림A\], \[이미지 2: 그림B\]\)/);
   assert.ok(!r.user.includes("https://ex.com") && r.user.includes("[이미지 1: 그림A]"));

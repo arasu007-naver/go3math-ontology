@@ -1,6 +1,6 @@
 // c2w 테스트 도구: 원본 행 픽스처, 가짜 텍스트·이미지 어댑터, 실행 컨텍스트
 import type { RawConceptData } from "./bundle.ts";
-import { mockOutline, mockStoryboard, TINY_PNG } from "./adapters/mock.ts";
+import { mockJson, mockOutline, mockStoryboard, TINY_PNG } from "./adapters/mock.ts";
 import { memoryStore } from "./memoryStore.ts";
 import type { RunCtx } from "./runner.ts";
 import { DEFAULT_BIBLE, type Bible } from "./bible.ts";
@@ -41,7 +41,7 @@ export function fakeText(provider: "gemini" | "claude", script: Script = () => (
     async generate(r: TextRequest, validate: (j: unknown) => string | null): Promise<TextOutput> {
       a.stages.push(r.stage);
       const n = a.count++;
-      const def = r.stage === "outline" ? mockOutline("함수의 극한", r.beatSpec) : r.stage === "verify" ? { verdict: "pass", issues: [] } : mockStoryboard("함수의 극한", 0, r.beatSpec);
+      const def = mockJson("함수의 극한", r);
       const o = { json: def, raw: { ok: true }, model: `${provider}-test`, latencyMs: 1, usage: { inputTokens: 1000, outputTokens: 200 }, ...script(r, n) };
       if (o.error) return { ...o, json: null };
       const bad = validate(o.json);
