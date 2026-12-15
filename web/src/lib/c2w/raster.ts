@@ -99,20 +99,24 @@ async function lineSvg(line: string, cx: number, baselineY: number, font: number
   return { svg, width };
 }
 
+// 말풍선 1개(모양 + 글 줄, 패널 좌표). 패널 합성과 뷰어 편집기의 말풍선 객체가 같은 그림을 쓰게 한 곳에 둔다.
+export async function bubbleSvg(b: PlacedBubble, panelH: number, issues: QaIssue[] = [], panelId = "", i = 0): Promise<string> {
+  const out = [bubbleShape(b, panelH)];
+  const lh = b.fontSize * LAYOUT.lineHeight;
+  const top = b.rect.y + (b.rect.h - b.lines.length * lh) / 2;
+  for (const [k, line] of b.lines.entries()) {
+    const r = await lineSvg(line, b.rect.x + b.rect.w / 2, top + k * lh + b.fontSize * 0.95, b.fontSize, issues, panelId);
+    if (r.width > b.rect.w - 8) issues.push({ panelId, code: "bubble_overflow", detail: `말풍선 ${i + 1} ${k + 1}번째 줄이 폭을 넘습니다(수식 폭)` });
+    out.push(r.svg);
+  }
+  return out.join("");
+}
+
 // 패널 1장 위에 얹을 SVG(패널 크기 그대로)
 export async function panelOverlaySvg(layer: PanelLayer): Promise<{ svg: string; issues: QaIssue[] }> {
   const issues: QaIssue[] = [];
   const out: string[] = [];
-  for (const [i, b] of layer.bubbles.entries()) {
-    out.push(bubbleShape(b, layer.height));
-    const lh = b.fontSize * LAYOUT.lineHeight;
-    const top = b.rect.y + (b.rect.h - b.lines.length * lh) / 2;
-    for (const [k, line] of b.lines.entries()) {
-      const r = await lineSvg(line, b.rect.x + b.rect.w / 2, top + k * lh + b.fontSize * 0.95, b.fontSize, issues, layer.panelId);
-      if (r.width > b.rect.w - 8) issues.push({ panelId: layer.panelId, code: "bubble_overflow", detail: `말풍선 ${i + 1} ${k + 1}번째 줄이 폭을 넘습니다(수식 폭)` });
-      out.push(r.svg);
-    }
-  }
+  for (const [i, b] of layer.bubbles.entries()) out.push(await bubbleSvg(b, layer.height, issues, layer.panelId, i));
   // 칠판·종이 위 수식: 흰 바탕을 깔아 대비를 확보(§18 4.5:1). 말풍선·내레이션·앞 수식과 겹치지 않게 옮긴다.
   const taken: Rect[] = layer.bubbles.map((b) => b.rect);
   for (const f of layer.formulas) {

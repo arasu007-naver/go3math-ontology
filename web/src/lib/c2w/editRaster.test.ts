@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
-import { EDIT_LIMITS, boardBackgroundPng, checkUploadPng, formulaImages, jsonTooBig, placeEditBubble, snapshotPanel } from "./editRaster.ts";
+import { EDIT_LIMITS, boardBackgroundPng, checkUploadPng, formulaImages, jsonTooBig, placeEditBubble, renderEditObjects, snapshotPanel } from "./editRaster.ts";
+import { sharpRasterizer } from "./raster.ts";
 import type { PanelLayer } from "./layout.ts";
 
 const solid = async (w: number, h: number, color = "#3366cc", format: "png" | "jpeg" = "png") =>
@@ -95,4 +96,49 @@ test("formulaImages: 텍스트 층 수식을 서버와 같은 상자(흰 바탕�
 test("snapshotPanel: 편집기 수식(있으면)을 텍스트 층에 넣고 잘라내기에 맞춰 옮긴다", async () => {
   const r = await snapshotPanel({ png: await solid(800, 600), base: { ...baseLayer(), formulas: [{ latex: "옛", x: 100, y: 100 }] }, bubbles: [], formulas: [{ latex: "x^2", x: 400, y: 300 }], crop: { top: 100, bottom: 0 } });
   assert.deepEqual(r.layer.formulas, [{ latex: "x^2", x: 400, y: 200 }]);
+});
+
+const speech = (text: string, rect = { x: 100, y: 120, w: 360, h: 110 }) => ({ speaker: "t", kind: "speech" as const, text, rect });
+
+test("renderEditObjects: 말풍선을 서버 합성과 같은 모양(테두리·꼬리)의 투명 PNG 객체로, 자리는 그림 왼쪽 위", async () => {
+  const r = await renderEditObjects({ width: 800, height: 600, bubbles: [speech("안녕하세요")], formulas: [] });
+  const [b] = r.bubbles;
+  assert.ok(b.x <= b.placed.rect.x && b.y <= b.placed.rect.y, `pos ${[b.x, b.y]}`);
+  assert.ok(b.h > b.placed.rect.h + 20, "꼬리만큼 더 높다");
+  const m = await sharp(b.png).metadata();
+  assert.deepEqual([m.width, m.height], [b.w, b.h]);
+  const inside = await pixel(b.png, b.placed.rect.x - b.x + 12, b.placed.rect.y - b.y + b.placed.rect.h / 2);
+  assert.ok(inside[0] > 240 && inside[3] > 240, `inside ${inside}`);
+  const corner = await pixel(b.png, b.w - 1, b.h - 1);
+  assert.equal(corner[3], 0, "꼬리 밖 모서리는 투명");
+});
+
+test("renderEditObjects: 내레이션은 꼬리 없는 노란 상자, 수식 상자는 말풍선을 피해 놓는다", async () => {
+  const r = await renderEditObjects({ width: 800, height: 600, bubbles: [{ speaker: null, kind: "narration", text: "한편 그 시각", rect: { x: 40, y: 40, w: 400, h: 80 } }], formulas: [{ latex: "x^2", x: 240, y: 80 }] });
+  const [b] = r.bubbles;
+  assert.ok(Math.abs(b.h - b.placed.rect.h) <= 4, `no tail ${b.h} vs ${b.placed.rect.h}`);
+  const fill = await pixel(b.png, 10, Math.round(b.h / 2));
+  assert.deepEqual(fill.slice(0, 3), [255, 248, 220]);
+  const [f] = r.formulas;
+  const hit = f.y < b.y + b.h && f.y + f.h > b.y && f.x < b.x + b.w && f.x + f.w > b.x;
+  assert.ok(!hit, "수식이 내레이션과 겹치지 않음");
+});
+
+test("renderEditObjects: 객체를 패널 자리에 얹으면 서버 합성 말풍선과 같은 그림", async () => {
+  const layer: PanelLayer = { ...baseLayer(), bubbles: [placeEditBubble(speech("같은 모양인가요?"))] };
+  const server = await sharpRasterizer().composePanel(await solid(800, 600, "#88aa66"), layer);
+  const r = await renderEditObjects({ width: 800, height: 600, bubbles: [layer.bubbles[0]], formulas: [] });
+  const b = r.bubbles[0];
+  const mine = new Uint8Array(await sharp(await solid(800, 600, "#88aa66")).composite([{ input: Buffer.from(b.png), left: b.x, top: b.y }]).png().toBuffer());
+  const a = await sharp(server.png).removeAlpha().raw().toBuffer(), c = await sharp(mine).removeAlpha().raw().toBuffer();
+  assert.equal(a.length, c.length);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff += Math.abs(a[i] - c[i]);
+  assert.ok(diff / a.length < 1, `mean diff ${diff / a.length}`);
+});
+
+test("snapshotPanel: 이미 놓인 말풍선(lines·fontSize 있음)은 다시 줄바꿈하지 않고 그대로 층에 넣는다", async () => {
+  const placedB = { ...speech("줄은 그대로"), latex: [], lines: ["줄은", "그대로"], fontSize: 24 };
+  const r = await snapshotPanel({ png: await solid(800, 600), base: baseLayer(), bubbles: [placedB], crop: { top: 0, bottom: 0 } });
+  assert.deepEqual([r.layer.bubbles[0].lines, r.layer.bubbles[0].fontSize], [["줄은", "그대로"], 24]);
 });

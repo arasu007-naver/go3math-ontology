@@ -5,7 +5,8 @@ import type { Manifest } from "./runner.ts";
 import type { BubbleKind } from "./types.ts";
 
 export type DraftSource = "published" | "board" | "note" | "edited";
-export type EditBubble = { speaker: string | null; kind: BubbleKind; text: string; rect: Rect };
+// 편집기 말풍선. lines·fontSize·latex 가 있으면 이미 놓인 그대로(편집기 객체 그림과 같은 줄바꿈), 없으면 서버가 글을 상자에 맞춰 놓는다
+export type EditBubble = { speaker: string | null; kind: BubbleKind; text: string; rect: Rect; lines?: string[]; fontSize?: number; latex?: string[] };
 export type DraftPanel = {
   id: string;
   source: DraftSource;

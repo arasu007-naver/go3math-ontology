@@ -242,7 +242,7 @@
 - **c2wPrompt**: `web/src/lib/c2w/prompt.ts`
 - **c2wLayout**: `web/src/lib/c2w/layout.ts`
 - **c2wEditDraft**: `web/src/lib/c2w/editDraft.ts` (별칭: 초안 모델, draftLayout, cropLayer)
-- **c2wEditRaster**: `web/src/lib/c2w/editRaster.ts` (별칭: snapshotPanel, formulaImages, checkUploadPng, 패널 스냅숏 저장)
+- **c2wEditRaster**: `web/src/lib/c2w/editRaster.ts` (별칭: snapshotPanel, renderEditObjects, formulaImages, checkUploadPng, 패널 스냅숏 저장, 말풍선 객체 그림)
 - **altFromCanvas**: `web/src/lib/c2w/editorAlt.ts` (별칭: 판서·노트 대체 글)
 - **c2wEditPublish**: `web/src/lib/c2w/editPublish.ts` (별칭: publishDraft, 초안 게시, unreferencedEditKeys)
 - **EDIT_LIMITS**: `web/src/lib/c2w/editLimits.ts` (별칭: 뷰어 편집 상한)

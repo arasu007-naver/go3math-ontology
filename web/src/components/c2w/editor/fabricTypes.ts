@@ -14,7 +14,7 @@ export interface FabricObject {
   selectable?: boolean;
   evented?: boolean;
   text?: string;
-  role?: string; // c2w: "bubble"(패널 편집의 말풍선 묶음) 등
+  role?: string; // c2w: "bubble"(패널 편집의 말풍선·내레이션 그림), "formula"(수식 상자 그림)
   data?: Record<string, unknown>;
   set(options: Opts): FabricObject;
   get(property: string): unknown;
@@ -28,6 +28,7 @@ export interface FabricObject {
 export interface FabricCanvas {
   add(...objects: FabricObject[]): FabricCanvas;
   remove(...objects: FabricObject[]): FabricCanvas;
+  insertAt(object: FabricObject, index: number, nonSplicing?: boolean): FabricCanvas;
   renderAll(): FabricCanvas;
   requestRenderAll(): FabricCanvas;
   setBackgroundImage(image: FabricObject | null, callback?: () => void, options?: Opts): FabricCanvas;

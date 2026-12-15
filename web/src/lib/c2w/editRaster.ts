@@ -4,7 +4,7 @@ import { cropLayer, type EditBubble } from "./editDraft.ts";
 import { inlineFormulas } from "./latex.ts";
 import { LAYOUT, placeFormulaBox, wrapText, type PanelLayer, type PlacedBubble, type Rect } from "./layout.ts";
 import { mathToSvg } from "./mathSvg.ts";
-import { boardFrameSvg } from "./raster.ts";
+import { boardFrameSvg, bubbleSvg } from "./raster.ts";
 import { EDIT_LIMITS } from "./editLimits.ts";
 
 export { EDIT_LIMITS };
@@ -53,7 +53,7 @@ export async function snapshotPanel(o: { png: Uint8Array; base: PanelLayer; bubb
   const top = Math.round(o.crop.top), bottom = Math.round(o.crop.bottom);
   if (top < 0 || bottom < 0 || h - top - bottom < EDIT_LIMITS.minHeight) throw new Error(`잘라낸 뒤 높이가 ${EDIT_LIMITS.minHeight}px 보다 작습니다.`);
   const png = new Uint8Array(await sharp(o.png).extract({ left: 0, top, width: w, height: h - top - bottom }).png().toBuffer());
-  const layer: PanelLayer = { ...o.base, ...(o.bubbles ? { bubbles: o.bubbles.map(placeEditBubble) } : {}), ...(o.formulas ? { formulas: o.formulas } : {}) };
+  const layer: PanelLayer = { ...o.base, ...(o.bubbles ? { bubbles: o.bubbles.map(toPlaced) } : {}), ...(o.formulas ? { formulas: o.formulas } : {}) };
   return { png, layer: cropLayer(layer, { top, bottom }, h, "drop"), height: h - top - bottom };
 }
 
@@ -74,6 +74,27 @@ export async function formulaImages(layer: PanelLayer): Promise<{ latex: string;
     out.push({ latex: f.latex, x: Math.round(rect.x), y: Math.round(rect.y), w, h, png: new Uint8Array(await sharp(Buffer.from(svg)).png().toBuffer()) });
   }
   return out;
+}
+
+// 편집기에서 온 말풍선: 이미 놓인 것(lines·fontSize 있음)은 그대로, 아니면 글을 상자에 맞춰 놓는다
+export function toPlaced(b: EditBubble): PlacedBubble {
+  return b.lines?.length && b.fontSize ? { speaker: b.speaker, kind: b.kind, text: b.text, latex: b.latex ?? [], rect: b.rect, lines: b.lines, fontSize: b.fontSize } : placeEditBubble(b);
+}
+
+export type EditObjectImage = { x: number; y: number; w: number; h: number; png: Uint8Array }; // x·y = 그림 왼쪽 위(패널 좌표)
+
+// 패널 편집기 객체: 말풍선·내레이션(서버 합성과 같은 bubbleSvg 를 투명 PNG 로, 모양에 맞춰 잘라냄)과 수식 상자.
+// 편집기는 이 그림을 객체로 올려 옮기고, 글·종류·크기를 바꾸면 다시 받는다 — '확인' 스냅숏의 말풍선이 게시 패널과 같은 모양이 된다.
+export async function renderEditObjects(o: { width: number; height: number; bubbles: EditBubble[]; formulas: PanelLayer["formulas"] }): Promise<{ bubbles: (EditObjectImage & { placed: PlacedBubble })[]; formulas: (EditObjectImage & { latex: string })[] }> {
+  const bubbles: (EditObjectImage & { placed: PlacedBubble })[] = [];
+  for (const b of o.bubbles) {
+    const placed = toPlaced(b);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${o.width}" height="${o.height}" viewBox="0 0 ${o.width} ${o.height}">${await bubbleSvg(placed, o.height)}</svg>`;
+    const { data, info } = await sharp(Buffer.from(svg)).png().trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 0 }).toBuffer({ resolveWithObject: true });
+    bubbles.push({ placed, x: -(info.trimOffsetLeft ?? 0), y: -(info.trimOffsetTop ?? 0), w: info.width, h: info.height, png: new Uint8Array(data) });
+  }
+  const layer: PanelLayer = { panelId: "", episodeNo: 1, width: o.width, height: o.height, top: 0, bubbles: bubbles.map((b) => b.placed), formulas: o.formulas, altText: "" };
+  return { bubbles, formulas: await formulaImages(layer) };
 }
 
 // 편집기 JSON 이 상한을 넘으면 사람이 읽을 오류, 아니면 null

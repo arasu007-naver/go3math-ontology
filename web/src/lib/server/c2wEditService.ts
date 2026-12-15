@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { kgPool } from "@/lib/p2c/server/db";
 import { changeCount, deletePanel, draftFromManifest, insertEpisode, insertPanel, newPanelId, replacePanel, type Draft, type EditBubble } from "@/lib/c2w/editDraft";
 import { editsBase, publishDraft, unreferencedEditKeys } from "@/lib/c2w/editPublish";
-import { checkUploadPng, formulaImages, jsonTooBig, placeEditBubble, snapshotPanel } from "@/lib/c2w/editRaster";
+import { checkUploadPng, jsonTooBig, renderEditObjects, snapshotPanel, toPlaced } from "@/lib/c2w/editRaster";
 import type { PanelLayer } from "@/lib/c2w/layout";
 import { sharpRasterizer } from "@/lib/c2w/raster";
 import { GateError, type Manifest, type WebtoonRow } from "@/lib/c2w/runner";
@@ -172,21 +172,20 @@ export async function editDraftPanel(conceptId: number, x: { id: string; withBub
   } catch (e) {
     throw new GateError(e instanceof Error ? e.message : String(e), 400);
   }
-  const editLayer: PanelLayer = withBubbles ? { ...prior, bubbles: x.bubbles.map(placeEditBubble), formulas: x.formulas } : prior;
+  const editLayer: PanelLayer = withBubbles ? { ...prior, bubbles: x.bubbles.map(toPlaced), formulas: x.formulas } : prior;
   const key = await putEditImage(conceptId, r.png, d.width, r.height);
   await saveDraft(row, replacePanel(d, x.id, { source: "edited", key, baseKey: p.baseKey ?? p.key, height: r.height, textLayer: r.layer, editLayer, overlay: x.overlayJson, crop: x.crop }), actor);
   return view(conceptId);
 }
 
-// 패널 편집기에 올릴 수식 상자(원본 위에서 말풍선을 고치는 패널만 — 원본이 없으면 수식은 바탕 그림에 구워져 있다)
-export async function draftPanelFormulas(conceptId: number, id: string): Promise<{ formulas: { latex: string; x: number; y: number; w: number; h: number; url: string }[] }> {
-  const { draft } = await mustDraft(conceptId);
-  const p = draft.panels.find((q) => q.id === id);
-  if (!p) throw new GateError(`패널 ${id} 이(가) 초안에 없습니다.`, 404);
-  const layer = p.editLayer ?? p.textLayer;
-  if (!p.rawKey || !layer?.formulas.length) return { formulas: [] };
-  const imgs = await formulaImages(layer);
-  return { formulas: imgs.map(({ png, ...f }) => ({ ...f, url: `data:image/png;base64,${Buffer.from(png).toString("base64")}` })) };
+// 패널 편집기 객체 그림(말풍선·내레이션·수식 상자) — 상태 없음, 서버 합성과 같은 모양
+export async function renderDraftObjects(x: { width: number; height: number; bubbles: EditBubble[]; formulas: PanelLayer["formulas"] }) {
+  const r = await renderEditObjects(x);
+  const url = (png: Uint8Array) => `data:image/png;base64,${Buffer.from(png).toString("base64")}`;
+  return {
+    bubbles: r.bubbles.map(({ png, ...b }) => ({ ...b, url: url(png) })),
+    formulas: r.formulas.map(({ png, ...f }) => ({ ...f, url: url(png) })),
+  };
 }
 
 export async function deleteDraftPanel(conceptId: number, id: string, actor: string): Promise<DraftView> {
