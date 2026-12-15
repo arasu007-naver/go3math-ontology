@@ -80,6 +80,9 @@ export function memoryStore(): C2wStore & {
       webtoons.push(row);
       return structuredClone(row);
     },
+    async listWebtoons(conceptId) {
+      return structuredClone(webtoons.filter((w) => w.conceptId === conceptId).sort((a, b) => b.version - a.version));
+    },
   };
 }
 
@@ -95,5 +98,9 @@ export function readThroughStore(db: C2wStore): C2wStore & { mem: ReturnType<typ
     latestScript: (id) => first(mem.latestScript(id), () => db.latestScript(id)),
     getScript: (id) => first(mem.getScript(id), () => db.getScript(id)),
     findPanelAsset: (h) => first(mem.findPanelAsset(h), () => db.findPanelAsset(h)),
+    listWebtoons: async (id) => {
+      const m = await mem.listWebtoons(id);
+      return m.length ? m : db.listWebtoons(id).catch(() => []);
+    },
   };
 }

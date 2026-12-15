@@ -101,6 +101,10 @@ export function pgStore(db: pg.Pool): C2wStore {
         r.conceptId, r.scriptId, r.gate, r.decision, j(r.before), j(r.after), r.reason ?? null, r.actor,
       ]);
     },
+    async listWebtoons(conceptId) {
+      const r = await db.query(`SELECT * FROM ${KG_C2W.webtoons} WHERE concept_id = $1 ORDER BY version DESC`, [conceptId]);
+      return r.rows.map(toWebtoon);
+    },
     async publish(p) {
       const client = await db.connect();
       try {

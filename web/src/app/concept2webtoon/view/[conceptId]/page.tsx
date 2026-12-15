@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import AppHeader from "@/components/AppHeader";
+import RollbackWebtoonButton from "@/components/c2w/RollbackWebtoonButton";
 import { versionParam } from "@/lib/c2w/viewer";
 import { publishedWebtoonView, webtoonVersions } from "@/lib/server/c2wViewerService";
 
@@ -49,22 +50,23 @@ export default async function WebtoonViewPage({
                   href={href(x.version)}
                   aria-current={x.version === view.version ? "page" : undefined}
                   className={`rounded-full px-2 py-0.5 ${x.version === view.version ? "bg-sky-600 text-white" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
-                  title={`${x.publishedAt.slice(0, 10)} 게시 · ${x.panelCount}패널`}
+                  title={`${x.publishedAt.slice(0, 10)} 게시 · ${x.panelCount}패널${x.sameAs ? ` · v${x.sameAs} 로 되돌림` : ""}`}
                 >
-                  v{x.version}{x.active ? " (현재)" : ""}
+                  v{x.version}{x.sameAs ? `=v${x.sameAs}` : ""}{x.active ? " (현재)" : ""}
                 </Link>
               ))}
             </nav>
           )}
           {!view.active && (
-            <p className="mx-4 mb-2 rounded border border-amber-400/40 bg-amber-400/5 px-3 py-2 text-xs text-amber-200" data-testid="c2w-viewer-old">
-              이전 게시본 v{view.version}입니다{view.supersededAt ? ` (${view.supersededAt.slice(0, 10)}에 내려감)` : ""}.{" "}
+            <div className="mx-4 mb-2 flex flex-wrap items-center gap-2 rounded border border-amber-400/40 bg-amber-400/5 px-3 py-2 text-xs text-amber-200" data-testid="c2w-viewer-old">
+              <span>이전 게시본 v{view.version}입니다{view.supersededAt ? ` (${view.supersededAt.slice(0, 10)}에 내려감)` : ""}.</span>
               {current && (
                 <Link href={href(current.version)} className="text-sky-300 underline">
                   현재 v{current.version} 보기
                 </Link>
               )}
-            </p>
+              <RollbackWebtoonButton conceptId={conceptId} version={view.version} current={current?.version ?? null} />
+            </div>
           )}
           {view.episodes.map((e) => (
             <section key={e.no} aria-label={`${e.no}화`}>

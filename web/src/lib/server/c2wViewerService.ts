@@ -1,5 +1,7 @@
 import { kgPool } from "@/lib/p2c/server/db";
-import type { Manifest } from "@/lib/c2w/runner";
+import { GateError, rollbackPublish, type Manifest } from "@/lib/c2w/runner";
+import { createJobRun, finishJobRun, pgStore } from "@/lib/c2w/server/store";
+import { isRunning, markRunning } from "@/lib/server/c2wService";
 import { C2W, KG, KG_C2W } from "@/lib/c2w/schema-names";
 import { viewerEpisodes, type ViewerEpisode } from "@/lib/c2w/viewer";
 import { mockStorage } from "@/lib/server/c2wImageService";
@@ -22,12 +24,18 @@ export type WebtoonView = {
 
 const db = () => kgPool("dev");
 
-export type WebtoonVersion = { version: number; active: boolean; publishedAt: string; panelCount: number };
+export type WebtoonVersion = { version: number; active: boolean; publishedAt: string; panelCount: number; sameAs: number | null }; // sameAs: 같은 내용을 되돌려 다시 게시한 원래 버전
 
 // 그 개념의 모든 게시 버전(최신 먼저)
 export async function webtoonVersions(conceptId: number): Promise<WebtoonVersion[]> {
-  const r = await db().query(`SELECT version, is_active, published_at, panel_count FROM ${KG_C2W.webtoons} WHERE concept_id = $1 ORDER BY version DESC`, [conceptId]);
-  return r.rows.map((x) => ({ version: Number(x.version), active: !!x.is_active, publishedAt: new Date(x.published_at).toISOString(), panelCount: Number(x.panel_count) }));
+  const r = await db().query(`SELECT version, is_active, published_at, panel_count, manifest_key FROM ${KG_C2W.webtoons} WHERE concept_id = $1 ORDER BY version DESC`, [conceptId]);
+  // 같은 매니페스트의 가장 이른 버전(되돌리기로 다시 게시된 행이면 그 원래 버전)
+  const first = new Map<string, number>();
+  for (const x of [...r.rows].reverse()) if (!first.has(x.manifest_key)) first.set(x.manifest_key, Number(x.version));
+  return r.rows.map((x) => {
+    const orig = first.get(x.manifest_key)!;
+    return { version: Number(x.version), active: !!x.is_active, publishedAt: new Date(x.published_at).toISOString(), panelCount: Number(x.panel_count), sameAs: orig === Number(x.version) ? null : orig };
+  });
 }
 
 // version 이 없으면 활성 게시본, 있으면 그 버전(내려간 이전 버전 포함)
@@ -58,4 +66,26 @@ export async function publishedWebtoonView(conceptId: number, version: number | 
     bibleVersion: Number(row.bible_version),
     episodes: viewerEpisodes(manifest, ids),
   };
+}
+
+// 되돌리기(웹): 이전 게시 버전을 새 버전으로 다시 게시한다(현재 버전은 내려간다). 작업 이력(job_run kind=publish)에 남긴다.
+export async function rollbackWebtoon(conceptId: number, version: number, actor: string): Promise<{ version: number }> {
+  if (isRunning(conceptId)) throw new GateError("실행 중에는 되돌릴 수 없습니다.");
+  const pool = db();
+  // 없는 버전·현재 버전은 작업 이력을 남기기 전에 거절(rollbackPublish 도 다시 확인한다)
+  const target = (await pgStore(pool).listWebtoons(conceptId)).find((w) => w.version === version);
+  if (!target) throw new GateError(`게시 버전 v${version}이(가) 없습니다.`, 404);
+  if (target.isActive) throw new GateError(`v${version}은(는) 이미 현재 게시 버전입니다.`);
+  const jobRunId = await createJobRun(pool, { kind: "publish", env: "dev", dryRun: false, callModels: false, scope: { scope: "ids", ids: [conceptId], source: "web", rollbackTo: version }, versions: {}, total: 1, createdBy: actor });
+  markRunning(conceptId, jobRunId);
+  try {
+    const w = await rollbackPublish(pgStore(pool), conceptId, version, actor);
+    await finishJobRun(pool, jobRunId, { status: "done", processed: 1, failed: 0, costUsd: 0, error: null });
+    return { version: w.version };
+  } catch (e) {
+    await finishJobRun(pool, jobRunId, { status: "failed", processed: 1, failed: 1, costUsd: 0, error: (e instanceof Error ? e.message : String(e)).slice(0, 300) }).catch(() => undefined);
+    throw e;
+  } finally {
+    markRunning(conceptId, null);
+  }
 }

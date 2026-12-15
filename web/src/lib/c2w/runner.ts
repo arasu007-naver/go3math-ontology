@@ -101,6 +101,7 @@ export interface C2wStore {
   saveAsset(a: AssetRow): Promise<AssetRow>;
   addReview(r: ReviewRow): Promise<void>;
   publish(r: PublishRow): Promise<WebtoonRow>; // 기존 활성 행 비활성화 + 새 행
+  listWebtoons(conceptId: number): Promise<WebtoonRow[]>; // 그 개념의 게시 행 전부(최신 버전 먼저)
 }
 export interface ObjectStorage {
   put(key: string, body: Uint8Array | string, contentType: string): Promise<void>;
@@ -550,6 +551,20 @@ export async function runPublish(ctx: RunCtx, conceptId: number, actor: string):
   job.lastJobRunId = ctx.jobRunId;
   await ctx.store.saveJob(job);
   return { conceptId, status: "published", reasons: job.reviewReasons, apiCalls: 0, costUsd: 0, scriptId: script.id, webtoon };
+}
+
+// 되돌리기: 이전 게시 버전의 내용(스크립트·매니페스트·대체 텍스트·텍스트 레이어)을 새 버전으로 다시 게시한다.
+// 이전 행을 다시 켜지 않고 새 행을 넣어 이력이 한 줄로 남는다(현재 행은 내려간다). 작업(job) 상태는 바꾸지 않는다.
+export async function rollbackPublish(store: C2wStore, conceptId: number, version: number, actor: string): Promise<WebtoonRow> {
+  const rows = await store.listWebtoons(conceptId);
+  const target = rows.find((w) => w.version === version);
+  if (!target) throw new GateError(`게시 버전 v${version}이(가) 없습니다.`, 404);
+  if (target.isActive) throw new GateError(`v${version}은(는) 이미 현재 게시 버전입니다.`);
+  const t = target;
+  return store.publish({
+    conceptId, scriptId: t.scriptId, bibleVersion: t.bibleVersion, manifestKey: t.manifestKey, thumbnailKey: t.thumbnailKey,
+    episodeCount: t.episodeCount, panelCount: t.panelCount, altTexts: t.altTexts, textLayer: t.textLayer, publishedBy: actor,
+  });
 }
 
 export { PROMPT_VERSIONS };
