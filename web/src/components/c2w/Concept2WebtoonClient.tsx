@@ -372,7 +372,10 @@ function StatusChip({ status }: { status: string }) {
 }
 
 function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<string, unknown>) => Promise<string | null>; onRefresh: () => Promise<void> }) {
-  const htmlMode = /<(img|table)\b/i.test(d.statementView?.statementHtml ?? "");
+  const srcHtml = d.statementView?.statementHtml ?? "";
+  const htmlMode = /<(img|table)\b/i.test(srcHtml);
+  // 묶음이 아직 없으면 개념 원본을 그대로 보인다(태그가 있으면 HTML, 없으면 줄바꿈 유지 텍스트)
+  const srcIsHtml = /<[a-z][^>]*>/i.test(srcHtml);
   const [reason, setReason] = useState("");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -427,31 +430,31 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
           ))}
         </div>
         {v.error && <p className="text-red-400">{v.error}</p>}
+        <Block title="본문">
+          <div data-testid="c2w-statement" data-mode={htmlMode ? "html" : d.bundle ? "text" : "source"}>
+            {htmlMode || !d.bundle ? (
+              !srcHtml.trim() ? <p className="text-gray-500">본문이 비어 있습니다.</p> : <MathView text={srcHtml} html={srcIsHtml} className={`${srcIsHtml ? "whitespace-normal" : "whitespace-pre-line"} text-gray-300 leading-relaxed break-words [&_img]:max-w-full [&_img]:bg-white [&_img]:rounded [&_table]:border-collapse [&_td]:border [&_td]:border-white/20 [&_td]:px-1 [&_th]:border [&_th]:border-white/20 [&_th]:px-1`} />
+            ) : (
+              <>
+                <MathView text={d.bundle.statement} className="whitespace-pre-line text-gray-300" />
+                {!!d.statementView?.images.length && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {d.statementView.images.map((src) => (
+                      <a key={src} href={src} target="_blank" rel="noreferrer">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={src} alt="" data-testid="c2w-statement-image" className="h-16 rounded border border-white/10 bg-white" />
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+          {d.bundle && <p className="text-gray-500 mt-1">{d.bundle.unit.subject} &gt; {d.bundle.unit.unitName}</p>}
+        </Block>
         {!d.bundle && <p className="text-gray-500">개념 묶음이 아직 없습니다.</p>}
         {d.bundle && (
           <>
-            <Block title="본문">
-              <div data-testid="c2w-statement" data-mode={htmlMode ? "html" : "text"}>
-                {htmlMode ? (
-                  <MathView text={d.statementView!.statementHtml} html className="whitespace-normal text-gray-300 leading-relaxed break-words [&_img]:max-w-full [&_img]:bg-white [&_img]:rounded [&_table]:border-collapse [&_td]:border [&_td]:border-white/20 [&_td]:px-1 [&_th]:border [&_th]:border-white/20 [&_th]:px-1" />
-                ) : (
-                  <>
-                    <MathView text={d.bundle.statement} className="whitespace-pre-line text-gray-300" />
-                    {!!d.statementView?.images.length && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {d.statementView.images.map((src) => (
-                          <a key={src} href={src} target="_blank" rel="noreferrer">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={src} alt="" data-testid="c2w-statement-image" className="h-16 rounded border border-white/10 bg-white" />
-                          </a>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-              <p className="text-gray-500 mt-1">{d.bundle.unit.subject} &gt; {d.bundle.unit.unitName}</p>
-            </Block>
             <Block title={`선수 개념 ${d.bundle.prerequisites.length}`}>
               {d.bundle.prerequisites.map((p) => (
                 <p key={p.conceptId}>· {p.title}</p>
