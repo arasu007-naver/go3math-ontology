@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { viewerEpisodes } from "./viewer.ts";
+import { versionParam, viewerEpisodes } from "./viewer.ts";
 import type { Manifest } from "./runner.ts";
 
 const manifest = {
@@ -37,4 +37,13 @@ test("viewerEpisodes: 세그먼트 순서대로 자산 id·크기·대체 텍스
 test("viewerEpisodes: 자산이 없는 세그먼트는 assetId null", () => {
   const eps = viewerEpisodes(manifest, new Map([["k/seg-1.webp", 11]]));
   assert.equal(eps[0].segments[1].assetId, null);
+});
+
+test("버전 파라미터: 없으면 활성 게시본(null), 양의 정수면 그 버전, 그 외는 잘못된 값(undefined)", () => {
+  assert.equal(versionParam(undefined), null);
+  assert.equal(versionParam(""), null);
+  assert.equal(versionParam("1"), 1);
+  assert.equal(versionParam("12"), 12);
+  assert.equal(versionParam(["2", "3"]), 2); // ?v=2&v=3 → 첫 값
+  for (const bad of ["0", "-1", "1.5", "abc", "1e3", " 2", "99999999999"]) assert.equal(versionParam(bad), undefined, bad);
 });

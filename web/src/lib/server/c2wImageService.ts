@@ -1,7 +1,7 @@
 import { kgPool } from "@/lib/p2c/server/db";
 import { loadBibleForRender } from "@/lib/c2w/bibleRunner";
 import { sharpRasterizer } from "@/lib/c2w/raster";
-import { GateError, runCompose, runRender, type ObjectStorage, type RunCtx } from "@/lib/c2w/runner";
+import { GateError, runCompose, runPublish, runRender, type ObjectStorage, type RunCtx } from "@/lib/c2w/runner";
 import { C2W } from "@/lib/c2w/schema-names";
 import { pgBibleStore } from "@/lib/c2w/server/bibleStore";
 import { imageModel, mockModels, textDetector, textModels } from "@/lib/c2w/server/models";
@@ -126,4 +126,34 @@ export async function startStep(
   const job = (await getJobView(conceptId))!;
   const message = step === "compose" ? "합성을 시작했습니다." : plan.mode === "mock" ? `모킹으로 패널 ${plan.toRender}장을 그립니다(유료 호출 0).` : `패널 ${plan.toRender}장 렌더를 시작했습니다(예산 $${plan.budgetUsd}).`;
   return { job: { ...job, running: true, jobRunId }, plan, message };
+}
+
+// 게시(웹): 게시 승인(approved)된 개념의 합성 결과를 활성 웹툰으로 올린다(kg.concept_webtoons, 이전 활성 버전은 내린다).
+// 모킹 결과(서버 메모리)는 앱이 읽는 게시 표에 올리지 않는다. 합성 매니페스트가 저장소(S3)에 있어야 한다.
+export async function publishNow(conceptId: number, actor: string, env: Record<string, string | undefined> = process.env): Promise<{ status: string; version: number | null }> {
+  if (isRunning(conceptId)) throw new GateError("실행 중에는 게시할 수 없습니다.");
+  if (imageMode(env) === "mock") throw new GateError("모킹 결과는 게시하지 않습니다(게시 승인 상태로 둡니다).");
+  const pool = db();
+  const store = pgStore(pool);
+  const job = await store.getJob(conceptId);
+  if (!job || job.status !== "approved" || !job.currentScriptId) throw new GateError(`게시 승인(approved)된 개념만 게시합니다(현재 ${job?.status ?? "없음"}).`);
+  const manifest = (await store.listAssets(job.currentScriptId)).find((a) => a.kind === "manifest" && !a.stale);
+  const storage = s3Storage(env);
+  if (!manifest || !(await storage.get?.(manifest.storageKey))) throw new GateError("합성 결과(매니페스트)가 저장소에 없습니다. 합성을 다시 해 주세요.");
+  const cfg = await loadConfig(pool);
+  const jobRunId = await createJobRun(pool, { kind: "publish", env: "dev", dryRun: false, callModels: false, scope: { scope: "ids", ids: [conceptId], source: "web" }, versions: {}, total: 1, createdBy: actor });
+  markRunning(conceptId, jobRunId);
+  try {
+    const { writer, verifier } = textModels(env); // 게시는 모델을 부르지 않는다(RunCtx 자리 채움)
+    const ctx: RunCtx = { jobRunId, env: "dev", store, writer, verifier, image: null, storage, rasterizer: sharpRasterizer(), pricing: cfg.pricing, bibleVersion: (await pgBibleStore(pool).approved())?.version };
+    const r = await runPublish(ctx, conceptId, actor);
+    await finishJobRun(pool, jobRunId, { status: r.refused ? "failed" : "done", processed: 1, failed: r.refused ? 1 : 0, costUsd: 0, error: r.refused ?? null });
+    if (r.refused) throw new GateError(r.refused);
+    return { status: r.status, version: r.webtoon?.version ?? null };
+  } catch (e) {
+    if (!(e instanceof GateError)) await finishJobRun(pool, jobRunId, { status: "failed", processed: 1, failed: 1, costUsd: 0, error: (e instanceof Error ? e.message : String(e)).slice(0, 300) }).catch(() => undefined);
+    throw e;
+  } finally {
+    markRunning(conceptId, null);
+  }
 }

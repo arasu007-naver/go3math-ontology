@@ -1,17 +1,24 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import AppHeader from "@/components/AppHeader";
-import { publishedWebtoonView } from "@/lib/server/c2wViewerService";
+import RollbackWebtoonButton from "@/components/c2w/RollbackWebtoonButton";
+import { versionParam } from "@/lib/c2w/viewer";
+import { publishedWebtoonView, webtoonVersions } from "@/lib/server/c2wViewerService";
 
-// 게시된 웹툰 뷰어: 활성 게시 버전의 세로 스크롤 세그먼트를 순서대로 보여 준다(로그인은 proxy 가 확인).
+// 게시된 웹툰 뷰어: 활성 게시 버전(?v=N 이면 그 이전 버전)의 세로 스크롤 세그먼트를 순서대로 보여 준다(로그인은 proxy 가 확인).
 // 이미지는 /api/c2w/assets/[id] 가 비공개 버킷에서 읽어 준다. 대사는 화면 낭독기용 숨김 텍스트로 붙인다.
 export default async function WebtoonViewPage({
   params,
+  searchParams,
 }: PageProps<"/concept2webtoon/view/[conceptId]">) {
   const conceptId = Number.parseInt((await params).conceptId, 10);
   if (!Number.isFinite(conceptId) || conceptId <= 0) notFound();
-  const view = await publishedWebtoonView(conceptId);
+  const version = versionParam((await searchParams).v);
+  if (version === undefined) notFound();
+  const [view, versions] = await Promise.all([publishedWebtoonView(conceptId, version), webtoonVersions(conceptId)]);
   if (!view) notFound();
+  const current = versions.find((x) => x.active);
+  const href = (v: number) => `/concept2webtoon/view/${conceptId}${current?.version === v ? "" : `?v=${v}`}`;
   return (
     <>
       <AppHeader subtitle="Concept → Webtoon · 보기" />
@@ -34,6 +41,33 @@ export default async function WebtoonViewPage({
               </Link>
             </span>
           </div>
+          {versions.length > 1 && (
+            <nav aria-label="게시 버전" className="flex flex-wrap items-center gap-1 px-4 pb-2 text-xs" data-testid="c2w-viewer-versions">
+              <span className="text-gray-400">버전</span>
+              {versions.map((x) => (
+                <Link
+                  key={x.version}
+                  href={href(x.version)}
+                  aria-current={x.version === view.version ? "page" : undefined}
+                  className={`rounded-full px-2 py-0.5 ${x.version === view.version ? "bg-sky-600 text-white" : "bg-white/5 text-gray-300 hover:bg-white/10"}`}
+                  title={`${x.publishedAt.slice(0, 10)} 게시 · ${x.panelCount}패널${x.sameAs ? ` · v${x.sameAs} 로 되돌림` : ""}`}
+                >
+                  v{x.version}{x.sameAs ? `=v${x.sameAs}` : ""}{x.active ? " (현재)" : ""}
+                </Link>
+              ))}
+            </nav>
+          )}
+          {!view.active && (
+            <div className="mx-4 mb-2 flex flex-wrap items-center gap-2 rounded border border-amber-400/40 bg-amber-400/5 px-3 py-2 text-xs text-amber-200" data-testid="c2w-viewer-old">
+              <span>이전 게시본 v{view.version}입니다{view.supersededAt ? ` (${view.supersededAt.slice(0, 10)}에 내려감)` : ""}.</span>
+              {current && (
+                <Link href={href(current.version)} className="text-sky-300 underline">
+                  현재 v{current.version} 보기
+                </Link>
+              )}
+              <RollbackWebtoonButton conceptId={conceptId} version={view.version} current={current?.version ?? null} />
+            </div>
+          )}
           {view.episodes.map((e) => (
             <section key={e.no} aria-label={`${e.no}화`}>
               {view.episodes.length > 1 && (
