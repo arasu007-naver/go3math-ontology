@@ -3,6 +3,7 @@ import { PROMPT_VERSIONS } from "@/lib/c2w/prompt";
 import { editScript, reviewPublish, reviewScript, runScriptStage, GateError, type RunCtx } from "@/lib/c2w/runner";
 import { C2W, KG } from "@/lib/c2w/schema-names";
 import { loadRawConcept, resolveLegacyId } from "@/lib/c2w/server/kg";
+import { syncConceptFromLegacy } from "@/lib/c2w/server/legacySync";
 import { mockModels, textModels } from "@/lib/c2w/server/models";
 import { createJobRun, finishJobRun, loadConfig, pgStore, toJob, toScript } from "@/lib/c2w/server/store";
 import { ensureC2wColumns } from "@/lib/c2w/server/ensureColumns";
@@ -112,6 +113,8 @@ export async function startConceptJob(conceptId: number, actor: string, env: Rec
   // 응답은 바로 돌려주고, 단계 진행은 화면이 폴링한다
   void (async () => {
     try {
+      const sync = await syncConceptFromLegacy(pool, conceptId);
+      if (sync.error) log.warn(`c2w ${conceptId}: legacy 동기화 실패 — ${sync.error}`);
       const raw = await loadRawConcept(pool, conceptId);
       if (!raw) throw new Error("개념 원본을 읽지 못했습니다.");
       const r = await runScriptStage(ctx, raw, { bundleOnly: mode === "dry_run", manuscript, force: !!manuscript });
@@ -159,6 +162,7 @@ export async function listJobs(f: { status?: string; reason?: string } = {}) {
 
 export async function getDetail(conceptId: number, scriptId?: number) {
   const pool = await readyDb();
+  const legacySync = await syncConceptFromLegacy(pool, conceptId);
   const [view, job, scripts, reviews, assets] = await Promise.all([
     getJobView(conceptId),
     pool.query(`SELECT * FROM ${C2W.conceptJob} WHERE concept_id = $1`, [conceptId]),
@@ -177,6 +181,7 @@ export async function getDetail(conceptId: number, scriptId?: number) {
     versions: all.map((s) => ({ id: s.id, version: s.version, manualEdit: s.manualEdit, approvedBy: s.approvedBy, approvedAt: s.approvedAt, writerModel: s.writerModel, verifierModel: s.verifierModel })),
     reviews: reviews.rows,
     assets: assets.rows,
+    legacySync,
   };
 }
 

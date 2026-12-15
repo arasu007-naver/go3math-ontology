@@ -231,6 +231,7 @@
 - **c2wRollbackRoute**: `web/src/app/api/c2w/jobs/[conceptId]/rollback/route.ts` (별칭: 게시 되돌리기)
 - **c2wEditService**: `web/src/lib/server/c2wEditService.ts` (별칭: 뷰어 편집 서비스, openDraft, publishDraftNow, 편집 초안)
 - **c2wDraftRoute**: `web/src/app/api/c2w/webtoons/[conceptId]/draft/route.ts` (별칭: 편집 초안 열기·제목·버리기)
+- **c2wLegacySync**: `web/src/lib/c2w/server/legacySync.ts` (별칭: syncConceptFromLegacy, legacy 원본 수정 반영)
 - **c2wDraftPanelsRoute**: `web/src/app/api/c2w/webtoons/[conceptId]/draft/panels/route.ts` (별칭: 판서·노트 추가, 패널 편집 API)
 - **c2wDraftPublishRoute**: `web/src/app/api/c2w/webtoons/[conceptId]/draft/publish/route.ts` (별칭: 편집 초안 게시)
 - **c2wBoardBgRoute**: `web/src/app/api/c2w/webtoons/board-bg/route.ts` (별칭: 칠판 바탕)

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Check, ExternalLink, Images, Layers, Pencil, X } from "lucide-react";
+import { Check, ExternalLink, Images, Layers, Pencil, Wrench, X } from "lucide-react";
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import { layoutStoryboard } from "@/lib/c2w/layout";
@@ -24,12 +24,14 @@ type Detail = {
   versions: { id: number; version: number; manualEdit: boolean; approvedBy: string | null }[];
   reviews: { id: number; gate: string; decision: string; reason: string | null; actor: string; created_at: string }[];
   assets: { id: number; script_id: number | null; kind: string; panel_id: string | null; stale: boolean }[];
+  legacySync?: { updated: boolean; error?: string };
 };
 type StepPlan = { step: "render" | "compose"; allowed: boolean; reason: string | null; mode: string; panels: number; toRender: number; boards?: number; estimateUsd: number; budgetUsd: number; imageProvider: string | null; bibleVersion: number | null };
 
 const STATUSES = Object.keys(C2W_STATUS_LABEL).filter((s) => s !== "none");
 const REASONS = ["no_index_bundle", "no_problem", "truncated", "formula_unconverted", "verify_error", "human_review", "model_failed", "text_in_image", "image_failed", "bubble_overflow", "bubble_overlap", "budget"];
 const plain = (s: string | null | undefined) => (s ?? "").replace(/<[^>]*>/g, "").trim();
+const validLegacy = (id: number | null): id is number => typeof id === "number" && Number.isInteger(id) && id > 0;
 const errOf = async (res: Response) => ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `HTTP ${res.status}`;
 
 export default function Concept2WebtoonClient({ initialConcept }: { initialConcept: number | null }) {
@@ -38,6 +40,23 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
   const [selected, setSelected] = useState<number | null>(initialConcept);
   const [mode, setMode] = useState<"single" | "bundle">("single");
   const [bundle, setBundle] = useState<number[]>([]);
+  const [fixState, setFixState] = useState<Record<number, { busy?: boolean; ok?: boolean; msg?: string; err?: boolean }>>({});
+  const requestFix = async (conceptId: number, legacyId: number | null) => {
+    if (!legacyId || !Number.isInteger(legacyId) || legacyId <= 0) return;
+    setFixState((m) => ({ ...m, [conceptId]: { ...m[conceptId], busy: true } }));
+    let next: { ok?: boolean; msg: string; err?: boolean };
+    try {
+      const res = await api("/api/l2o/fix-request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ legacyId }) });
+      if (res.ok) next = { ok: true, msg: "수정 요청을 보냈습니다" };
+      else {
+        const e = ((await res.json().catch(() => null)) as { error?: string } | null)?.error;
+        next = { err: true, msg: e || `수정 요청 실패 (HTTP ${res.status})` };
+      }
+    } catch {
+      next = { err: true, msg: "수정 요청 실패 (네트워크 오류)" };
+    }
+    setFixState((m) => ({ ...m, [conceptId]: next }));
+  };
   const [listMsg, setListMsg] = useState<string | null>(null);
   const [template, setTemplate] = useState<"basic" | "steps" | "list">("basic");
   const [manuscript, setManuscript] = useState("");
@@ -192,6 +211,21 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
                   <div className="text-xs font-semibold truncate flex-1 min-w-0">{plain(it.title)}</div>
                   <button
                     type="button"
+                    aria-label="수정 요청"
+                    title={validLegacy(it.legacyId) ? "개념 수정 요청" : "legacy 원본이 없어 수정 요청을 보낼 수 없습니다"}
+                    data-testid="c2w-fix-request"
+                    data-concept-id={it.conceptId}
+                    disabled={!validLegacy(it.legacyId) || !!fixState[it.conceptId]?.busy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void requestFix(it.conceptId, it.legacyId);
+                    }}
+                    className="w-5 h-5 rounded-full shrink-0 flex items-center justify-center bg-orange-500 text-white hover:bg-orange-400 disabled:opacity-50"
+                  >
+                    <Wrench size={12} strokeWidth={3} fill={fixState[it.conceptId]?.ok ? "currentColor" : "none"} />
+                  </button>
+                  <button
+                    type="button"
                     aria-label="묶음에 넣기"
                     aria-pressed={isOn(it.conceptId)}
                     data-testid="c2w-item-toggle"
@@ -205,6 +239,9 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
                     {isOn(it.conceptId) && <Check size={12} strokeWidth={3} />}
                   </button>
                 </div>
+                {fixState[it.conceptId]?.msg && (
+                  <div className={`text-[10px] ${fixState[it.conceptId]?.err ? "text-red-400" : "text-emerald-300"}`} data-testid="c2w-fix-request-msg">{fixState[it.conceptId]?.msg}</div>
+                )}
                 <div className="text-[10px] text-gray-400 truncate">{it.unitName ?? "단원 없음"}</div>
                 <div className="flex gap-1 mt-0.5 flex-wrap items-center">
                   <StatusChip status={it.status} />
@@ -268,8 +305,10 @@ function ConceptPane({ conceptId, scriptId, onListChanged, msgTestId }: { concep
       return setMsg(await errOf(res));
     }
     setMsg(null);
-    setDetail((await res.json()) as Detail);
-  }, [conceptId, scriptId]);
+    const d = (await res.json()) as Detail;
+    setDetail(d);
+    if (d.legacySync?.updated) void onListChanged();
+  }, [conceptId, scriptId, onListChanged]);
 
   useEffect(() => {
     void loadDetail(); // eslint-disable-line react-hooks/set-state-in-effect -- 개념이 정해지면 상세를 읽는다
@@ -346,6 +385,7 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
   return (
     <div className="min-h-full">
       {addAt && <EditEplModal title={addAt.label} initial={addInitial(addAt)} onClose={() => setAddAt(null)} onConfirm={addConfirm} />}
+      {d.legacySync?.updated && <p className="px-4 py-2 text-xs text-amber-300 border-b border-white/10" data-testid="c2w-legacy-synced">admin-web에서 수정된 개념 원본을 반영했습니다. 웹툰에 반영하려면 원고를 다시 작성하세요.</p>}
       <section className="border-b border-white/10 p-4 space-y-3 text-xs" data-testid="c2w-bundle">
         <h2 className="text-sm font-bold">{plain(v.title)} <span className="text-gray-500 font-mono text-[10px]">#{v.conceptId}</span></h2>
         <div className="flex gap-1 flex-wrap items-center">
