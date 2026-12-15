@@ -15,11 +15,13 @@ export const LAYOUT = {
 } as const;
 export const BOARD_WIDTH = 1600; // 판서(칠판) 패널 원본 폭
 export const COMPOSE_VERSION = "c2w-compose-v1";
-export const RASTER_VERSION = "c2w-raster-v2"; // v2: 수식 상자가 말풍선·내레이션과 겹치지 않게 배치
+export const RASTER_VERSION = "c2w-raster-v3"; // v2: 수식 상자가 말풍선·내레이션과 겹치지 않게 배치, v3: speech 말풍선 몸통·꼬리를 한 윤곽선으로
 export const SEGMENT_MAX_BYTES = 1.5 * 1024 * 1024; // §11 세그먼트당 1.5MB
 
 export type Rect = { x: number; y: number; w: number; h: number };
-export type PlacedBubble = { speaker: string | null; kind: BubbleKind; text: string; latex: string[]; rect: Rect; lines: string[]; fontSize: number };
+export type TextAlign = "left" | "center" | "right";
+// align: 칸 안 글 정렬(뷰어 편집기에서 정한 것만 있음, 없으면 가운데)
+export type PlacedBubble = { speaker: string | null; kind: BubbleKind; text: string; latex: string[]; rect: Rect; lines: string[]; fontSize: number; align?: TextAlign };
 export type PanelLayer = {
   panelId: string;
   episodeNo: number;

@@ -18,4 +18,9 @@ export async function readBody(request: Request): Promise<unknown> {
   }
 }
 
-export const Bubble = z.object({ speaker: z.string().max(40).nullable(), kind: z.enum(BUBBLE_KINDS), text: z.string().max(500), rect: Rect });
+// lines·fontSize·latex: 이미 놓인 말풍선(편집기 객체 그림과 같은 줄바꿈)
+export const Bubble = z.object({
+  speaker: z.string().max(40).nullable(), kind: z.enum(BUBBLE_KINDS), text: z.string().max(500), rect: Rect,
+  lines: z.array(z.string().max(500)).max(20).optional(), fontSize: z.number().min(8).max(80).optional(), latex: z.array(z.string().max(500)).max(20).optional(),
+  align: z.enum(["left", "center", "right"]).optional(),
+});

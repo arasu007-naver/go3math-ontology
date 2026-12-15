@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { kgPool } from "@/lib/p2c/server/db";
 import { changeCount, deletePanel, draftFromManifest, insertEpisode, insertPanel, newPanelId, replacePanel, type Draft, type EditBubble } from "@/lib/c2w/editDraft";
 import { editsBase, publishDraft, unreferencedEditKeys } from "@/lib/c2w/editPublish";
-import { checkUploadPng, EDIT_LIMITS, jsonTooBig, placeEditBubble, rebakePanel } from "@/lib/c2w/editRaster";
+import { checkUploadPng, jsonTooBig, renderEditObjects, snapshotPanel, toPlaced } from "@/lib/c2w/editRaster";
 import type { PanelLayer } from "@/lib/c2w/layout";
 import { sharpRasterizer } from "@/lib/c2w/raster";
 import { GateError, type Manifest, type WebtoonRow } from "@/lib/c2w/runner";
@@ -153,9 +153,10 @@ export async function replaceDraftPanel(conceptId: number, x: { id: string; png:
   return view(conceptId);
 }
 
-// 패널 편집(게시·편집 패널): 말풍선 다시 굽기 + 덧그림 + 잘라내기. 원본(raw)이 없으면 게시 그림 위에 덧그림·잘라내기만.
-// withBubbles: 편집기가 원본을 바탕으로 말풍선을 고쳤는가. 아니면(원본 그림을 못 받은 경우 포함) 말풍선은 손대지 않고 게시 그림 위에 덧그림·잘라내기만.
-export async function editDraftPanel(conceptId: number, x: { id: string; withBubbles: boolean; bubbles: EditBubble[]; overlay: Uint8Array | null; overlayJson: unknown; crop: { top: number; bottom: number } }, actor: string): Promise<DraftView> {
+// 패널 편집(게시·편집 패널): 편집기 '확인' 때의 캔버스 스냅숏(바탕 + 말풍선 + 덧그림, 잘라내기 전 크기)을 저장소에 두고 패널 그림을 그것으로 바꾼다.
+// 다시 편집할 수 있게 편집 상태(말풍선 층·덧그림 JSON·잘라내기)도 남긴다. 바탕은 원본(raw)이 있으면 원본, 없으면 편집 전 게시 그림(baseKey).
+// withBubbles: 편집기가 원본 위에서 말풍선을 객체로 고쳤는가(아니면 말풍선은 바탕 그림에 구워진 그대로이고 층도 그대로).
+export async function editDraftPanel(conceptId: number, x: { id: string; withBubbles: boolean; bubbles: EditBubble[]; formulas: PanelLayer["formulas"]; snapshot: Uint8Array; overlayJson: unknown; crop: { top: number; bottom: number } }, actor: string): Promise<DraftView> {
   guard(conceptId);
   tooBig(x.overlayJson, "덧그림");
   const row = await mustDraft(conceptId);
@@ -163,24 +164,28 @@ export async function editDraftPanel(conceptId: number, x: { id: string; withBub
   const p = d.panels.find((q) => q.id === x.id);
   if (!p) throw new GateError(`패널 ${x.id} 이(가) 초안에 없습니다.`, 404);
   if (p.source !== "published" && p.source !== "edited") throw new GateError("판서·노트 패널은 판서·노트 편집기로 고칩니다.", 400);
-  if (x.overlay && x.overlay.length > EDIT_LIMITS.maxBytes) throw new GateError("덧그림이 5MB 를 넘습니다.", 400);
-  const baseKey = p.baseKey ?? p.key;
+  const withBubbles = x.withBubbles && !!p.rawKey;
   const prior: PanelLayer = p.editLayer ?? p.textLayer ?? { panelId: p.id, episodeNo: p.episodeNo, width: p.width, height: p.height, top: 0, bubbles: [], formulas: [], altText: p.altText };
-  const st = storage();
-  const raw = x.withBubbles && p.rawKey ? await st.get!(p.rawKey) : null;
-  if (x.withBubbles && p.rawKey && !raw) throw new GateError(`패널 ${p.id} 원본 그림을 찾을 수 없어 말풍선을 다시 구울 수 없습니다.`, 409);
-  const composed = raw ? undefined : ((await st.get!(baseKey)) ?? undefined);
-  if (!raw && !composed) throw new GateError(`패널 ${p.id} 그림을 찾을 수 없습니다.`, 409);
-  let r: Awaited<ReturnType<typeof rebakePanel>>;
+  let r: Awaited<ReturnType<typeof snapshotPanel>>;
   try {
-    r = await rebakePanel({ raw, composed, base: prior, bubbles: x.bubbles, overlay: x.overlay, crop: x.crop });
+    r = await snapshotPanel({ png: x.snapshot, base: prior, bubbles: withBubbles ? x.bubbles : null, formulas: withBubbles ? x.formulas : null, crop: x.crop });
   } catch (e) {
     throw new GateError(e instanceof Error ? e.message : String(e), 400);
   }
-  const editLayer: PanelLayer = raw ? { ...prior, bubbles: x.bubbles.map(placeEditBubble) } : prior;
+  const editLayer: PanelLayer = withBubbles ? { ...prior, bubbles: x.bubbles.map(toPlaced), formulas: x.formulas } : prior;
   const key = await putEditImage(conceptId, r.png, d.width, r.height);
-  await saveDraft(row, replacePanel(d, x.id, { source: "edited", key, baseKey, height: r.height, textLayer: r.layer, editLayer, overlay: x.overlayJson, crop: x.crop }), actor);
+  await saveDraft(row, replacePanel(d, x.id, { source: "edited", key, baseKey: p.baseKey ?? p.key, height: r.height, textLayer: r.layer, editLayer, overlay: x.overlayJson, crop: x.crop }), actor);
   return view(conceptId);
+}
+
+// 패널 편집기 객체 그림(말풍선·내레이션·수식 상자) — 상태 없음, 서버 합성과 같은 모양
+export async function renderDraftObjects(x: { width: number; height: number; bubbles: EditBubble[]; formulas: PanelLayer["formulas"] }) {
+  const r = await renderEditObjects(x);
+  const url = (png: Uint8Array) => `data:image/png;base64,${Buffer.from(png).toString("base64")}`;
+  return {
+    bubbles: r.bubbles.map(({ png, ...b }) => ({ ...b, url: url(png) })),
+    formulas: r.formulas.map(({ png, ...f }) => ({ ...f, url: url(png) })),
+  };
 }
 
 export async function deleteDraftPanel(conceptId: number, id: string, actor: string): Promise<DraftView> {

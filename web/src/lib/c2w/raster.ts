@@ -31,18 +31,32 @@ export function bubbleShape(b: PlacedBubble, panelH: number): string {
     }
     return `<polygon points="${pts.join(" ")}" ${attrs}/>`;
   }
-  const r = b.kind === "thought" ? h / 2 : Math.min(28, h / 2);
   const down = y + h + 34 <= panelH; // 꼬리는 아래로, 공간이 없으면 위로
   const cx = x + w * 0.3;
-  const base = down ? y + h : y;
-  const tip = down ? base + 30 : base - 30;
-  const tail =
-    b.kind === "thought"
-      ? `<circle cx="${n(cx - 6)}" cy="${n(down ? base + 14 : base - 14)}" r="8" ${attrs}/><circle cx="${n(cx - 18)}" cy="${n(down ? base + 30 : base - 30)}" r="5" ${attrs}/>`
-      : `<polygon points="${n(cx - 14)},${n(base)} ${n(cx + 14)},${n(base)} ${n(cx - 24)},${n(tip)}" ${attrs}/>`;
-  // 꼬리 → 몸통 → 이음매 덮개 순서로 그려 테두리가 몸통 안에 보이지 않게 한다
-  const seam = b.kind === "thought" ? "" : `<rect x="${n(cx - 12)}" y="${n(down ? base - 4 : base + 1)}" width="24" height="4" fill="#ffffff"/>`;
-  return `${tail}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${n(r)}" ry="${n(r)}" ${attrs}/>${seam}`;
+  if (b.kind === "thought") {
+    const r = h / 2;
+    const base = down ? y + h : y;
+    const tail = `<circle cx="${n(cx - 6)}" cy="${n(down ? base + 14 : base - 14)}" r="8" ${attrs}/><circle cx="${n(cx - 18)}" cy="${n(down ? base + 30 : base - 30)}" r="5" ${attrs}/>`;
+    return `${tail}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${n(r)}" ry="${n(r)}" ${attrs}/>`;
+  }
+  return `<path d="${speechPath(b.rect, cx, down)}" ${attrs}/>`;
+}
+
+// speech 말풍선: 둥근 몸통과 꼬리를 한 윤곽선으로(꼬리가 붙는 자리에 테두리선이 생기지 않게).
+// 꼬리 밑변은 cx±14, 끝은 (cx-24, 밑변±30). 모서리 반지름은 꼬리 밑변이 곧은 변 위에 오도록 줄인다.
+function speechPath({ x, y, w, h }: Rect, cx: number, down: boolean): string {
+  const r = Math.max(0, Math.min(28, h / 2, cx - 14 - x, x + w - (cx + 14)));
+  const tl = cx - 14, tr = cx + 14, tx = cx - 24;
+  const p = (a: number, c: number) => `${n(a)} ${n(c)}`;
+  const arc = (a: number, c: number) => `A ${n(r)} ${n(r)} 0 0 1 ${p(a, c)}`;
+  const topEdge = down ? `L ${p(x + w - r, y)}` : `L ${p(tl, y)} L ${p(tx, y - 30)} L ${p(tr, y)} L ${p(x + w - r, y)}`;
+  const bottomEdge = down ? `L ${p(tr, y + h)} L ${p(tx, y + h + 30)} L ${p(tl, y + h)} L ${p(x + r, y + h)}` : `L ${p(x + r, y + h)}`;
+  return [
+    `M ${p(x + r, y)}`, topEdge, arc(x + w, y + r),
+    `L ${p(x + w, y + h - r)}`, arc(x + w - r, y + h),
+    bottomEdge, arc(x, y + h - r),
+    `L ${p(x, y + r)}`, arc(x + r, y), "Z",
+  ].join(" ");
 }
 
 const textEl = (x: number, y: number, font: number, text: string, anchor = "start", color = INK) =>
@@ -72,8 +86,8 @@ export async function measureText(text: string, font: number): Promise<number> {
 }
 
 // 한 줄 = 글자 조각과 $수식$ 조각. 수식이 없으면 가운데 정렬 <text> 하나, 있으면 조각마다 실제 폭을 재서 이어 붙인다.
-// x 는 align 이 middle 이면 가운데, start 면 왼쪽 끝
-async function lineSvg(line: string, cx: number, baselineY: number, font: number, issues: QaIssue[], panelId: string, color = INK, align: "middle" | "start" = "middle"): Promise<{ svg: string; width: number }> {
+// x 는 align 이 middle 이면 가운데, start 면 왼쪽 끝, end 면 오른쪽 끝
+async function lineSvg(line: string, cx: number, baselineY: number, font: number, issues: QaIssue[], panelId: string, color = INK, align: "middle" | "start" | "end" = "middle"): Promise<{ svg: string; width: number }> {
   const parts = line.split(/(\$[^$]+\$)/).filter(Boolean);
   const pieces: { w: number; draw: (x: number) => string }[] = [];
   for (const p of parts) {
@@ -90,7 +104,7 @@ async function lineSvg(line: string, cx: number, baselineY: number, font: number
   }
   const width = pieces.reduce((a, b) => a + b.w, 0);
   if (parts.length === 1 && pieces.length === 1 && !parts[0].startsWith("$")) return { svg: textEl(cx, baselineY, font, parts[0], align, color), width };
-  let x = align === "middle" ? cx - width / 2 : cx;
+  let x = align === "middle" ? cx - width / 2 : align === "end" ? cx - width : cx;
   const svg = pieces.map((p) => {
     const s = p.draw(x);
     x += p.w;
@@ -99,20 +113,28 @@ async function lineSvg(line: string, cx: number, baselineY: number, font: number
   return { svg, width };
 }
 
+// 말풍선 1개(모양 + 글 줄, 패널 좌표). 패널 합성과 뷰어 편집기의 말풍선 객체가 같은 그림을 쓰게 한 곳에 둔다.
+export async function bubbleSvg(b: PlacedBubble, panelH: number, issues: QaIssue[] = [], panelId = "", i = 0): Promise<string> {
+  const out = [bubbleShape(b, panelH)];
+  const lh = b.fontSize * LAYOUT.lineHeight;
+  const top = b.rect.y + (b.rect.h - b.lines.length * lh) / 2;
+  // 정렬: 왼쪽·오른쪽은 칸 안쪽 여백(줄을 감은 폭과 같은 LAYOUT.pad)에 붙인다
+  const anchor = b.align === "left" ? "start" : b.align === "right" ? "end" : "middle";
+  const ax = anchor === "start" ? b.rect.x + LAYOUT.pad : anchor === "end" ? b.rect.x + b.rect.w - LAYOUT.pad : b.rect.x + b.rect.w / 2;
+  for (const [k, line] of b.lines.entries()) {
+    if (!line.trim()) continue; // 빈 줄은 자리만 차지
+    const r = await lineSvg(line, ax, top + k * lh + b.fontSize * 0.95, b.fontSize, issues, panelId, INK, anchor);
+    if (r.width > b.rect.w - 8) issues.push({ panelId, code: "bubble_overflow", detail: `말풍선 ${i + 1} ${k + 1}번째 줄이 폭을 넘습니다(수식 폭)` });
+    out.push(r.svg);
+  }
+  return out.join("");
+}
+
 // 패널 1장 위에 얹을 SVG(패널 크기 그대로)
 export async function panelOverlaySvg(layer: PanelLayer): Promise<{ svg: string; issues: QaIssue[] }> {
   const issues: QaIssue[] = [];
   const out: string[] = [];
-  for (const [i, b] of layer.bubbles.entries()) {
-    out.push(bubbleShape(b, layer.height));
-    const lh = b.fontSize * LAYOUT.lineHeight;
-    const top = b.rect.y + (b.rect.h - b.lines.length * lh) / 2;
-    for (const [k, line] of b.lines.entries()) {
-      const r = await lineSvg(line, b.rect.x + b.rect.w / 2, top + k * lh + b.fontSize * 0.95, b.fontSize, issues, layer.panelId);
-      if (r.width > b.rect.w - 8) issues.push({ panelId: layer.panelId, code: "bubble_overflow", detail: `말풍선 ${i + 1} ${k + 1}번째 줄이 폭을 넘습니다(수식 폭)` });
-      out.push(r.svg);
-    }
-  }
+  for (const [i, b] of layer.bubbles.entries()) out.push(await bubbleSvg(b, layer.height, issues, layer.panelId, i));
   // 칠판·종이 위 수식: 흰 바탕을 깔아 대비를 확보(§18 4.5:1). 말풍선·내레이션·앞 수식과 겹치지 않게 옮긴다.
   const taken: Rect[] = layer.bubbles.map((b) => b.rect);
   for (const f of layer.formulas) {

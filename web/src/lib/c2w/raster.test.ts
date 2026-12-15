@@ -48,13 +48,35 @@ test("수식은 MathJax 경로 SVG(글꼴 없이 그려짐), 잘못된 LaTeX 는
 
 test("말풍선 모양: speech 꼬리, thought 구름 점, shout 뾰족, narration 사각", () => {
   const base = layer().bubbles[0];
-  assert.match(bubbleShape(base, 600), /<polygon[^>]*\/><rect[^>]*rx=/);
+  assert.match(bubbleShape(base, 600), /^<path d="M[^"]*Z"[^>]*\/>$/); // 몸통과 꼬리가 한 윤곽선
   assert.equal((bubbleShape({ ...base, kind: "thought" }, 600).match(/<circle/g) ?? []).length, 2);
   assert.equal((bubbleShape({ ...base, kind: "shout" }, 600).match(/,/g) ?? []).length, 36);
   assert.match(bubbleShape({ ...base, kind: "narration" }, 600), /^<rect[^>]*fill="#fff8dc"/);
   // 아래 공간이 없으면 꼬리는 위로
   const top = bubbleShape({ ...base, rect: { x: 60, y: 480, w: 360, h: 110 } }, 600);
-  assert.match(top, /,450"? ?/);
+  assert.match(top, /[ ,]450[ "]/);
+});
+
+// 말풍선 1개를 패널에 그려 본다
+const drawShape = async (b: PanelLayer["bubbles"][number], h = 600) =>
+  new Uint8Array(await sharp(await solid(800, h, { r: 90, g: 140, b: 90 })).composite([{ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="${h}">${bubbleShape(b, h)}</svg>`) }]).png().toBuffer());
+
+test("speech 말풍선: 꼬리가 몸통에 붙는 자리에 테두리선이 없다(한 덩어리), 꼬리 바깥 테두리는 있다", async () => {
+  for (const rect of [{ x: 60, y: 40, w: 360, h: 110 }, { x: 60, y: 480, w: 360, h: 110 }]) {
+    const b = { ...layer().bubbles[0], rect };
+    const png = await drawShape(b);
+    const down = rect.y + rect.h + 34 <= 600;
+    const cx = rect.x + rect.w * 0.3;
+    const seamY = down ? rect.y + rect.h : rect.y;
+    for (let dy = -3; dy <= 3; dy++)
+      for (const dx of [-8, -4, 0, 4]) {
+        const [r, g, bl] = await pixel(png, cx + dx, seamY + dy);
+        assert.ok(r > 230 && g > 230 && bl > 230, `seam (${dx},${dy}) ${[r, g, bl]} ${down ? "down" : "up"}`);
+      }
+    // 몸통 테두리(꼬리에서 먼 곳)와 꼬리 끝 근처는 그대로 어둡다
+    const [er] = await pixel(png, rect.x + rect.w * 0.7, seamY);
+    assert.ok(er < 80, `body edge ${er}`);
+  }
 });
 
 test("오버레이 SVG: 대사 속 $수식$ 과 칠판 수식이 경로로 들어가고, 실패한 수식은 QA", async () => {

@@ -2,8 +2,9 @@
 import sharp from "sharp";
 import { cropLayer, type EditBubble } from "./editDraft.ts";
 import { inlineFormulas } from "./latex.ts";
-import { LAYOUT, wrapText, type PanelLayer, type PlacedBubble } from "./layout.ts";
-import { boardFrameSvg, sharpRasterizer } from "./raster.ts";
+import { LAYOUT, placeFormulaBox, wrapText, type PanelLayer, type PlacedBubble, type Rect } from "./layout.ts";
+import { mathToSvg } from "./mathSvg.ts";
+import { boardFrameSvg, bubbleSvg } from "./raster.ts";
 import { EDIT_LIMITS } from "./editLimits.ts";
 
 export { EDIT_LIMITS };
@@ -30,46 +31,72 @@ export function placeEditBubble(b: EditBubble): PlacedBubble {
   const rect = { x: Math.round(b.rect.x), y: Math.round(b.rect.y), w: Math.round(b.rect.w), h: Math.round(b.rect.h) };
   const inner = Math.max(1, rect.w - LAYOUT.pad * 2);
   let font: number = LAYOUT.font;
-  let lines = wrapText(b.text, inner, font);
+  // 글쓴이가 넣은 줄바꿈은 그 자리에서 나누고(빈 줄도 한 줄), 문단마다 칸 폭에 맞춰 다시 감는다
+  const wrap = (f: number) => b.text.replace(/\r\n?/g, "\n").split("\n").flatMap((para) => (para.trim() ? wrapText(para, inner, f) : [""]));
+  let lines = wrap(font);
   const need = () => lines.length * font * LAYOUT.lineHeight + LAYOUT.pad * 2;
   while (need() > rect.h && font > LAYOUT.minFont) {
     font -= 1;
-    lines = wrapText(b.text, inner, font);
+    lines = wrap(font);
   }
   if (need() > rect.h) rect.h = Math.ceil(need());
-  return { speaker: b.speaker, kind: b.kind, text: b.text, latex: inlineFormulas(b.text), rect, lines, fontSize: font };
+  return { speaker: b.speaker, kind: b.kind, text: b.text, latex: inlineFormulas(b.text), rect, lines, fontSize: font, ...(b.align ? { align: b.align } : {}) };
 }
 
-// 패널 편집 저장. raw(말풍선 없는 원본)가 있으면 원본 + 새 말풍선을 굽고, 없으면 기존 합성 그림(composed)을 바탕으로 쓴다(말풍선은 다시 굽지 않음).
-// 덧그림(투명 PNG, 원본 패널 크기)을 얹고 위·아래를 잘라낸다. 층은 cropLayer 로 옮긴다.
-export async function rebakePanel(o: { raw: Uint8Array | null; composed?: Uint8Array; base: PanelLayer; bubbles: EditBubble[]; overlay: Uint8Array | null; crop: { top: number; bottom: number } }): Promise<{ png: Uint8Array; layer: PanelLayer; height: number }> {
+// 패널 편집 저장: 편집기 캔버스 스냅숏(바탕 그림 + 말풍선 + 덧그림, 잘라내기 전 패널 크기)을 그대로 패널 그림으로 쓴다 — 다시 굽지 않는다.
+// 위·아래를 잘라내고, 텍스트 층은 편집기 말풍선(bubbles, 없으면 기존 층)을 잘라내기에 맞춰 옮긴다. 잘림선에 걸친 말풍선은 그림에서 그냥 잘리므로 층에서 뺀다.
+export async function snapshotPanel(o: { png: Uint8Array; base: PanelLayer; bubbles: EditBubble[] | null; formulas?: PanelLayer["formulas"] | null; crop: { top: number; bottom: number } }): Promise<{ png: Uint8Array; layer: PanelLayer; height: number }> {
   const { width: w, height: h } = o.base;
+  if (o.png.length > EDIT_LIMITS.maxBytes) throw new Error(`편집 그림이 ${EDIT_LIMITS.maxBytes / 1024 / 1024}MB 를 넘습니다.`);
+  if (!PNG_SIG.every((b, i) => o.png[i] === b)) throw new Error("편집 그림이 PNG 가 아닙니다.");
+  const m = await sharp(o.png).metadata().catch(() => null);
+  if (!m || m.format !== "png") throw new Error("편집 그림이 PNG 가 아닙니다.");
+  if (m.width !== w || m.height !== h) throw new Error(`편집 그림 ${m.width}×${m.height} 이 패널 ${w}×${h} 와 다릅니다.`);
   const top = Math.round(o.crop.top), bottom = Math.round(o.crop.bottom);
   if (top < 0 || bottom < 0 || h - top - bottom < EDIT_LIMITS.minHeight) throw new Error(`잘라낸 뒤 높이가 ${EDIT_LIMITS.minHeight}px 보다 작습니다.`);
-  if (o.overlay) {
-    const m = await sharp(o.overlay).metadata();
-    if (m.width !== w || m.height !== h) throw new Error(`덧그림 크기 ${m.width}×${m.height} 이 패널 ${w}×${h} 와 다릅니다.`);
+  const png = new Uint8Array(await sharp(o.png).extract({ left: 0, top, width: w, height: h - top - bottom }).png().toBuffer());
+  const layer: PanelLayer = { ...o.base, ...(o.bubbles ? { bubbles: o.bubbles.map(toPlaced) } : {}), ...(o.formulas ? { formulas: o.formulas } : {}) };
+  return { png, layer: cropLayer(layer, { top, bottom }, h, "drop"), height: h - top - bottom };
+}
+
+// 패널 편집기에 올릴 수식 상자: 서버 합성(raster)과 같은 모양(흰 바탕·테두리, 40px)을 PNG 로, 같은 규칙(말풍선·앞 수식과 겹치지 않게)으로 놓는다.
+// x·y 는 상자 왼쪽 위. 그리지 못한 수식은 뺀다.
+export async function formulaImages(layer: PanelLayer): Promise<{ latex: string; x: number; y: number; w: number; h: number; png: Uint8Array }[]> {
+  const taken: Rect[] = layer.bubbles.map((b) => b.rect);
+  const out: { latex: string; x: number; y: number; w: number; h: number; png: Uint8Array }[] = [];
+  const pad = 10;
+  for (const f of layer.formulas) {
+    const m = await mathToSvg(f.latex, 40, "#111111", true);
+    if (!m) continue;
+    const w = Math.ceil(m.width + pad * 2), h = Math.ceil(m.height + pad * 2);
+    const want: Rect = { x: Math.max(0, Math.min(layer.width - w, f.x - w / 2)), y: Math.max(0, Math.min(layer.height - h, f.y - h / 2)), w, h };
+    const { rect } = placeFormulaBox(want, taken, layer.width, layer.height);
+    taken.push(rect);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="10" fill="#ffffff" fill-opacity="0.92" stroke="#222222" stroke-width="2"/>${m.svg.replace("<svg ", `<svg x="${pad}" y="${pad}" `)}</svg>`;
+    out.push({ latex: f.latex, x: Math.round(rect.x), y: Math.round(rect.y), w, h, png: new Uint8Array(await sharp(Buffer.from(svg)).png().toBuffer()) });
   }
-  let layer: PanelLayer;
-  let baked: Uint8Array;
-  if (o.raw) {
-    // 잘라낼 영역에 걸친 말풍선은 남는 영역 안으로 옮겨 굽는다(완전히 밖이면 빼고) — 그림과 cropLayer 결과가 같은 자리
-    const lo = top, hi = h - bottom;
-    const bubbles = o.bubbles
-      .map(placeEditBubble)
-      .filter((b) => b.rect.y + b.rect.h > lo && b.rect.y < hi)
-      .map((b) => ({ ...b, rect: { ...b.rect, y: Math.min(Math.max(b.rect.y, lo), Math.max(hi - b.rect.h, lo)) } }));
-    layer = { ...o.base, bubbles };
-    baked = (await sharpRasterizer().composePanel(o.raw, layer)).png;
-  } else {
-    if (!o.composed) throw new Error("원본 그림도 합성 그림도 없습니다.");
-    layer = o.base;
-    baked = new Uint8Array(await sharp(o.composed).resize(w, h, { fit: "cover" }).png().toBuffer());
+  return out;
+}
+
+// 편집기에서 온 말풍선: 이미 놓인 것(lines·fontSize 있음)은 그대로, 아니면 글을 상자에 맞춰 놓는다
+export function toPlaced(b: EditBubble): PlacedBubble {
+  return b.lines?.length && b.fontSize ? { speaker: b.speaker, kind: b.kind, text: b.text, latex: b.latex ?? [], rect: b.rect, lines: b.lines, fontSize: b.fontSize, ...(b.align ? { align: b.align } : {}) } : placeEditBubble(b);
+}
+
+export type EditObjectImage = { x: number; y: number; w: number; h: number; png: Uint8Array }; // x·y = 그림 왼쪽 위(패널 좌표)
+
+// 패널 편집기 객체: 말풍선·내레이션(서버 합성과 같은 bubbleSvg 를 투명 PNG 로, 모양에 맞춰 잘라냄)과 수식 상자.
+// 편집기는 이 그림을 객체로 올려 옮기고, 글·종류·크기를 바꾸면 다시 받는다 — '확인' 스냅숏의 말풍선이 게시 패널과 같은 모양이 된다.
+export async function renderEditObjects(o: { width: number; height: number; bubbles: EditBubble[]; formulas: PanelLayer["formulas"] }): Promise<{ bubbles: (EditObjectImage & { placed: PlacedBubble })[]; formulas: (EditObjectImage & { latex: string })[] }> {
+  const bubbles: (EditObjectImage & { placed: PlacedBubble })[] = [];
+  for (const b of o.bubbles) {
+    const placed = toPlaced(b);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${o.width}" height="${o.height}" viewBox="0 0 ${o.width} ${o.height}">${await bubbleSvg(placed, o.height)}</svg>`;
+    const { data, info } = await sharp(Buffer.from(svg)).png().trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 0 }).toBuffer({ resolveWithObject: true });
+    bubbles.push({ placed, x: -(info.trimOffsetLeft ?? 0), y: -(info.trimOffsetTop ?? 0), w: info.width, h: info.height, png: new Uint8Array(data) });
   }
-  let img = sharp(baked);
-  if (o.overlay) img = sharp(await img.composite([{ input: Buffer.from(o.overlay), top: 0, left: 0 }]).png().toBuffer());
-  const png = new Uint8Array(await img.extract({ left: 0, top, width: w, height: h - top - bottom }).png().toBuffer());
-  return { png, layer: cropLayer(layer, { top, bottom }, h, o.raw ? "move" : "drop"), height: h - top - bottom };
+  const layer: PanelLayer = { panelId: "", episodeNo: 1, width: o.width, height: o.height, top: 0, bubbles: bubbles.map((b) => b.placed), formulas: o.formulas, altText: "" };
+  return { bubbles, formulas: await formulaImages(layer) };
 }
 
 // 편집기 JSON 이 상한을 넘으면 사람이 읽을 오류, 아니면 null
