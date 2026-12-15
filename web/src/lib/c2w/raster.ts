@@ -31,18 +31,32 @@ export function bubbleShape(b: PlacedBubble, panelH: number): string {
     }
     return `<polygon points="${pts.join(" ")}" ${attrs}/>`;
   }
-  const r = b.kind === "thought" ? h / 2 : Math.min(28, h / 2);
   const down = y + h + 34 <= panelH; // 꼬리는 아래로, 공간이 없으면 위로
   const cx = x + w * 0.3;
-  const base = down ? y + h : y;
-  const tip = down ? base + 30 : base - 30;
-  const tail =
-    b.kind === "thought"
-      ? `<circle cx="${n(cx - 6)}" cy="${n(down ? base + 14 : base - 14)}" r="8" ${attrs}/><circle cx="${n(cx - 18)}" cy="${n(down ? base + 30 : base - 30)}" r="5" ${attrs}/>`
-      : `<polygon points="${n(cx - 14)},${n(base)} ${n(cx + 14)},${n(base)} ${n(cx - 24)},${n(tip)}" ${attrs}/>`;
-  // 꼬리 → 몸통 → 이음매 덮개 순서로 그려 테두리가 몸통 안에 보이지 않게 한다
-  const seam = b.kind === "thought" ? "" : `<rect x="${n(cx - 12)}" y="${n(down ? base - 4 : base + 1)}" width="24" height="4" fill="#ffffff"/>`;
-  return `${tail}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${n(r)}" ry="${n(r)}" ${attrs}/>${seam}`;
+  if (b.kind === "thought") {
+    const r = h / 2;
+    const base = down ? y + h : y;
+    const tail = `<circle cx="${n(cx - 6)}" cy="${n(down ? base + 14 : base - 14)}" r="8" ${attrs}/><circle cx="${n(cx - 18)}" cy="${n(down ? base + 30 : base - 30)}" r="5" ${attrs}/>`;
+    return `${tail}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${n(r)}" ry="${n(r)}" ${attrs}/>`;
+  }
+  return `<path d="${speechPath(b.rect, cx, down)}" ${attrs}/>`;
+}
+
+// speech 말풍선: 둥근 몸통과 꼬리를 한 윤곽선으로(꼬리가 붙는 자리에 테두리선이 생기지 않게).
+// 꼬리 밑변은 cx±14, 끝은 (cx-24, 밑변±30). 모서리 반지름은 꼬리 밑변이 곧은 변 위에 오도록 줄인다.
+function speechPath({ x, y, w, h }: Rect, cx: number, down: boolean): string {
+  const r = Math.max(0, Math.min(28, h / 2, cx - 14 - x, x + w - (cx + 14)));
+  const tl = cx - 14, tr = cx + 14, tx = cx - 24;
+  const p = (a: number, c: number) => `${n(a)} ${n(c)}`;
+  const arc = (a: number, c: number) => `A ${n(r)} ${n(r)} 0 0 1 ${p(a, c)}`;
+  const topEdge = down ? `L ${p(x + w - r, y)}` : `L ${p(tl, y)} L ${p(tx, y - 30)} L ${p(tr, y)} L ${p(x + w - r, y)}`;
+  const bottomEdge = down ? `L ${p(tr, y + h)} L ${p(tx, y + h + 30)} L ${p(tl, y + h)} L ${p(x + r, y + h)}` : `L ${p(x + r, y + h)}`;
+  return [
+    `M ${p(x + r, y)}`, topEdge, arc(x + w, y + r),
+    `L ${p(x + w, y + h - r)}`, arc(x + w - r, y + h),
+    bottomEdge, arc(x, y + h - r),
+    `L ${p(x, y + r)}`, arc(x + r, y), "Z",
+  ].join(" ");
 }
 
 const textEl = (x: number, y: number, font: number, text: string, anchor = "start", color = INK) =>

@@ -15,7 +15,7 @@ export const LAYOUT = {
 } as const;
 export const BOARD_WIDTH = 1600; // 판서(칠판) 패널 원본 폭
 export const COMPOSE_VERSION = "c2w-compose-v1";
-export const RASTER_VERSION = "c2w-raster-v2"; // v2: 수식 상자가 말풍선·내레이션과 겹치지 않게 배치
+export const RASTER_VERSION = "c2w-raster-v3"; // v2: 수식 상자가 말풍선·내레이션과 겹치지 않게 배치, v3: speech 말풍선 몸통·꼬리를 한 윤곽선으로
 export const SEGMENT_MAX_BYTES = 1.5 * 1024 * 1024; // §11 세그먼트당 1.5MB
 
 export type Rect = { x: number; y: number; w: number; h: number };
