@@ -8,7 +8,7 @@ import MathView from "@/components/MathView";
 
 const SIZES = [36, 48, 60, 72];
 
-export default function MathInput({ color, fontFamily, onInsert }: { color: string; fontFamily?: string; onInsert: (dataUrl: string, width: number, height: number) => void }) {
+export default function MathInput({ color, previewBg = "#ffffff", fontFamily, onInsert }: { color: string; previewBg?: string; fontFamily?: string; onInsert: (dataUrl: string, width: number, height: number) => void }) {
   const [text, setText] = useState("");
   const [size, setSize] = useState(48);
   const [busy, setBusy] = useState(false);
@@ -56,7 +56,7 @@ export default function MathInput({ color, fontFamily, onInsert }: { color: stri
           </button>
         </div>
       </div>
-      <div className="overflow-x-auto rounded bg-white/60 p-1" aria-label="미리보기">
+      <div className="overflow-x-auto rounded p-1" style={{ background: previewBg }} aria-label="미리보기">
         <div ref={boxRef} id={`math-preview-${id}`} style={{ display: "inline-block", padding: 6, color, fontSize: size, fontFamily, lineHeight: 1.35, whiteSpace: "pre-wrap" }}>
           <MathView text={text} inline />
         </div>

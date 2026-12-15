@@ -68,6 +68,9 @@
 - **Index2ConceptsClient**: `web/src/components/i2c/Index2ConceptsClient.tsx`
 - **Concept2WebtoonClient**: `web/src/components/c2w/Concept2WebtoonClient.tsx`
 - **FabricCanvasView**: `web/src/components/c2w/editor/FabricCanvas.tsx` (별칭: 편집기 캔버스, fabric 캔버스, PortraitModeCanvas 이식)
+- **BoardNoteModal**: `web/src/components/c2w/editor/BoardNoteModal.tsx` (별칭: 판서 추가 모달, 노트 추가 모달)
+- **PanelEditModal**: `web/src/components/c2w/editor/PanelEditModal.tsx` (별칭: 패널 편집 모달, 말풍선 편집)
+- **EditorModal**: `web/src/components/c2w/editor/EditorParts.tsx` (별칭: EditorToolbar, 편집 도구 막대)
 - **c2wFabricTypes**: `web/src/components/c2w/editor/fabricTypes.ts` (별칭: loadFabric)
 - **MathInput**: `web/src/components/c2w/editor/MathInput.tsx` (별칭: 수식 입력, MathInputBox 이식)
 - **EditorLab**: `web/src/app/concept2webtoon/editor-lab/page.tsx` (별칭: 편집기 임시 확인 페이지)
