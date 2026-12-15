@@ -1,7 +1,6 @@
 import { withReadOnly } from "@/lib/graphDb";
 import { conceptStatementView, stripHtml } from "@/lib/server/legacyDb";
 
-const IMG_BASE = "https://qoolla1storage1account.blob.core.windows.net/qoollastoragecontainer/math-files/images";
 
 export type GraphNodeType =
   | "level"
