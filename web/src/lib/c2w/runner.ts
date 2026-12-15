@@ -85,6 +85,7 @@ export type ReviewRow = { conceptId: number; scriptId: number | null; gate: "scr
 export type PublishRow = {
   conceptId: number; scriptId: number; bibleVersion: number; manifestKey: string; thumbnailKey: string | null; episodeCount: number; panelCount: number;
   altTexts: Record<string, string>; textLayer: unknown; publishedBy: string;
+  title: string | null; // 웹툰 제목(개념 제목과 따로). 없으면 화면은 개념 제목
 };
 export type WebtoonRow = PublishRow & { id: number; version: number; isActive: boolean; supersededBy: number | null };
 
@@ -609,11 +610,17 @@ export async function runPublish(ctx: RunCtx, conceptId: number, actor: string):
   const webtoon = await ctx.store.publish({
     conceptId, scriptId: script.id, bibleVersion: mVersion || ctx.bible?.version || ctx.bibleVersion || 0, manifestKey: manifest.storageKey, thumbnailKey: `${storageBase(ctx.env, conceptId, script.version)}thumbnail.webp`,
     episodeCount: script.storyboard.episodes.length, panelCount: panels.length, altTexts: Object.fromEntries(panels.map((p) => [p.id, p.altText])), textLayer: layout.panels, publishedBy: actor,
+    title: await inheritTitle(ctx.store, conceptId),
   });
   job.status = "published";
   job.lastJobRunId = ctx.jobRunId;
   await ctx.store.saveJob(job);
   return { conceptId, status: "published", reasons: job.reviewReasons, apiCalls: 0, costUsd: 0, scriptId: script.id, webtoon };
+}
+
+// 웹툰 제목은 버전마다 저장되고 새 게시는 지금 활성 버전의 제목을 이어받는다
+export async function inheritTitle(store: C2wStore, conceptId: number): Promise<string | null> {
+  return (await store.listWebtoons(conceptId)).find((w) => w.isActive)?.title ?? null;
 }
 
 // 되돌리기: 이전 게시 버전의 내용(스크립트·매니페스트·대체 텍스트·텍스트 레이어)을 새 버전으로 다시 게시한다.
@@ -626,7 +633,7 @@ export async function rollbackPublish(store: C2wStore, conceptId: number, versio
   const t = target;
   return store.publish({
     conceptId, scriptId: t.scriptId, bibleVersion: t.bibleVersion, manifestKey: t.manifestKey, thumbnailKey: t.thumbnailKey,
-    episodeCount: t.episodeCount, panelCount: t.panelCount, altTexts: t.altTexts, textLayer: t.textLayer, publishedBy: actor,
+    episodeCount: t.episodeCount, panelCount: t.panelCount, altTexts: t.altTexts, textLayer: t.textLayer, publishedBy: actor, title: t.title,
   });
 }
 

@@ -1,6 +1,7 @@
 import { kgPool } from "@/lib/p2c/server/db";
 import { GateError, rollbackPublish, type Manifest } from "@/lib/c2w/runner";
 import { createJobRun, finishJobRun, pgStore } from "@/lib/c2w/server/store";
+import { ensureC2wColumns } from "@/lib/c2w/server/ensureColumns";
 import { isRunning, markRunning } from "@/lib/server/c2wService";
 import { C2W, KG, KG_C2W } from "@/lib/c2w/schema-names";
 import { viewerEpisodes, type ViewerEpisode } from "@/lib/c2w/viewer";
@@ -12,7 +13,8 @@ import { s3Storage } from "@/lib/c2w/server/s3";
 // 이미지는 /api/c2w/assets/[id] 가 비공개 버킷에서 대신 읽어 준다.
 export type WebtoonView = {
   conceptId: number;
-  title: string;
+  title: string; // 화면 제목: 웹툰 제목, 없으면 개념 제목
+  webtoonTitle: string | null; // 저장된 웹툰 제목
   version: number;
   publishedAt: string;
   active: boolean; // 지금 게시 중인 버전인가
@@ -40,8 +42,9 @@ export async function webtoonVersions(conceptId: number): Promise<WebtoonVersion
 
 // version 이 없으면 활성 게시본, 있으면 그 버전(내려간 이전 버전 포함)
 export async function publishedWebtoonView(conceptId: number, version: number | null = null): Promise<WebtoonView | null> {
+  await ensureC2wColumns(db());
   const r = await db().query(
-    `SELECT w.version, w.is_active, w.superseded_at, w.manifest_key, w.panel_count, w.bible_version, w.published_at, c.title
+    `SELECT w.version, w.is_active, w.superseded_at, w.manifest_key, w.panel_count, w.bible_version, w.published_at, w.title AS webtoon_title, c.title
        FROM ${KG_C2W.webtoons} w JOIN ${KG.concepts} c ON c.id = w.concept_id
       WHERE w.concept_id = $1 AND ${version === null ? "w.is_active" : "w.version = $2"}`,
     version === null ? [conceptId] : [conceptId, version]
@@ -57,7 +60,8 @@ export async function publishedWebtoonView(conceptId: number, version: number | 
   const ids = new Map<string, number>(a.rows.map((x) => [x.storage_key as string, Number(x.id)]));
   return {
     conceptId,
-    title: String(row.title ?? "").replace(/<[^>]*>/g, "").trim(),
+    title: row.webtoon_title?.trim() || String(row.title ?? "").replace(/<[^>]*>/g, "").trim(),
+    webtoonTitle: row.webtoon_title ?? null,
     version: Number(row.version),
     publishedAt: new Date(row.published_at).toISOString(),
     active: !!row.is_active,

@@ -1,3 +1,4 @@
+import { ensureC2wColumns } from "./ensureColumns.ts";
 import type pg from "pg";
 import { DEFAULT_CONFIG, geminiPricing, type Pricing } from "../../e2c/config.ts";
 import { maskJson } from "../mask.ts";
@@ -25,7 +26,7 @@ const toAsset = (r: Row): AssetRow => ({
 const toWebtoon = (r: Row): WebtoonRow => ({
   id: Number(r.id), conceptId: Number(r.concept_id), version: r.version, scriptId: Number(r.script_id), bibleVersion: r.bible_version, manifestKey: r.manifest_key,
   thumbnailKey: r.thumbnail_key, episodeCount: r.episode_count, panelCount: r.panel_count, altTexts: r.alt_texts, textLayer: r.text_layer, publishedBy: r.published_by,
-  isActive: r.is_active, supersededBy: r.superseded_by == null ? null : Number(r.superseded_by),
+  isActive: r.is_active, supersededBy: r.superseded_by == null ? null : Number(r.superseded_by), title: r.title ?? null,
 });
 
 export function pgStore(db: pg.Pool): C2wStore {
@@ -102,10 +103,12 @@ export function pgStore(db: pg.Pool): C2wStore {
       ]);
     },
     async listWebtoons(conceptId) {
+      await ensureC2wColumns(db);
       const r = await db.query(`SELECT * FROM ${KG_C2W.webtoons} WHERE concept_id = $1 ORDER BY version DESC`, [conceptId]);
       return r.rows.map(toWebtoon);
     },
     async publish(p) {
+      await ensureC2wColumns(db); // title 열
       const client = await db.connect();
       try {
         await client.query("BEGIN");
@@ -113,9 +116,9 @@ export function pgStore(db: pg.Pool): C2wStore {
         // 새 행을 넣기 전에 기존 활성 행을 내린다(부분 유니크 인덱스)
         if (prev.rows[0]) await client.query(`UPDATE ${KG_C2W.webtoons} SET is_active = false, superseded_at = now() WHERE id = $1`, [prev.rows[0].id]);
         const ins = await client.query(
-          `INSERT INTO ${KG_C2W.webtoons} (concept_id, version, script_id, bible_version, manifest_key, thumbnail_key, episode_count, panel_count, alt_texts, text_layer, published_by)
-           SELECT $1, coalesce(max(version), 0) + 1, $2, $3, $4, $5, $6, $7, $8, $9, $10 FROM ${KG_C2W.webtoons} WHERE concept_id = $1 RETURNING *`,
-          [p.conceptId, p.scriptId, p.bibleVersion, p.manifestKey, p.thumbnailKey, p.episodeCount, p.panelCount, j(p.altTexts), j(p.textLayer), p.publishedBy]
+          `INSERT INTO ${KG_C2W.webtoons} (concept_id, version, script_id, bible_version, manifest_key, thumbnail_key, episode_count, panel_count, alt_texts, text_layer, published_by, title)
+           SELECT $1, coalesce(max(version), 0) + 1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11 FROM ${KG_C2W.webtoons} WHERE concept_id = $1 RETURNING *`,
+          [p.conceptId, p.scriptId, p.bibleVersion, p.manifestKey, p.thumbnailKey, p.episodeCount, p.panelCount, j(p.altTexts), j(p.textLayer), p.publishedBy, p.title]
         );
         if (prev.rows[0]) await client.query(`UPDATE ${KG_C2W.webtoons} SET superseded_by = $2 WHERE id = $1`, [prev.rows[0].id, ins.rows[0].id]);
         await client.query("COMMIT");

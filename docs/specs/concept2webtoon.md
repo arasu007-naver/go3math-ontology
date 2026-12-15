@@ -425,11 +425,13 @@ create table if not exists kg.concept_webtoons (
   is_active     boolean not null default true,
   published_by  text, published_at timestamptz default now(),
   superseded_at timestamptz, superseded_by bigint references kg.concept_webtoons(id),
+  title         text,                   -- 웹툰 제목(개념 제목과 따로, 버전마다; 없으면 화면은 개념 제목)
   unique (concept_id, version)
 );
 create unique index if not exists concept_webtoons_active on kg.concept_webtoons (concept_id) where is_active;
 ```
 - 새 버전 게시 시 기존 활성 행을 비활성화하고 새 행을 넣는다(삭제하지 않음).
+- `title`: 작업 화면 게시는 직전 활성 버전의 제목을 이어받고, 되돌리기는 대상 버전의 제목을 복사하고, 뷰어 편집 게시는 초안 제목을 쓴다. 웹 서버가 멱등 DDL로 열을 보장한다(`ensureC2wColumns`).
 - 게시 후 `kg.work_log`에 기록한다. `category` CHECK에 `webtoon`을 추가해야 한다(마이그레이션, D11).
 
 ### 14.3 객체 저장소
