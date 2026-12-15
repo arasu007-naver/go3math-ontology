@@ -12,7 +12,7 @@ const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 export async function checkUploadPng(bytes: Uint8Array, width: number): Promise<{ height: number } | { error: string }> {
   if (bytes.length > EDIT_LIMITS.maxBytes) return { error: `그림이 ${EDIT_LIMITS.maxBytes / 1024 / 1024}MB 를 넘습니다.` };
   if (bytes.length < 8 || PNG_SIG.some((b, i) => bytes[i] !== b)) return { error: "PNG 그림이 아닙니다." };
-  let m: sharp.Metadata;
+  let m: Awaited<ReturnType<ReturnType<typeof sharp>["metadata"]>>;
   try {
     m = await sharp(bytes).metadata();
   } catch {
