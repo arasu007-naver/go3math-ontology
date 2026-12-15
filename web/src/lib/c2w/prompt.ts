@@ -1,10 +1,11 @@
 import { bundleText } from "./bundle.ts";
 import { ASPECTS, MAX_BUBBLES, PANEL_RANGE } from "./validate.ts";
-import { BEAT_GUIDE, beatSpec, modelManuscript, unitBeat, type BeatSpec } from "./beats.ts";
+import { BEAT_GUIDE, beatSpec, boardLines, modelManuscript, unitBeat, type BeatSpec } from "./beats.ts";
+import { unitListText, type MsUnit, type UnitStoryboard } from "./msUnits.ts";
 import { BEATS, BUBBLE_KINDS, ISSUE_TYPES, SHOTS, type BeatKind, type ConceptBundle, type Issue, type Outline, type Storyboard, type TextRequest } from "./types.ts";
 
 // §5~§7 프롬프트. 버전을 바꾸면 멱등 키가 바뀌어 다시 만든다.
-export const PROMPT_VERSIONS = { outline: "c2w-outline-v2", script: "c2w-script-v2", verify: "c2w-verify-v1", revise: "c2w-revise-v2" } as const; // v2: 판서 패널·순서 situation
+export const PROMPT_VERSIONS = { outline: "c2w-outline-v3", script: "c2w-script-v3", verify: "c2w-verify-v1", revise: "c2w-revise-v3" } as const; // v2: 판서 패널·순서 situation, v3: 원고 내용을 바꾸지 않는다·원고 대사 그대로(단위 번호)
 
 const AUDIENCE = `독자: 한국 고등학생(수능 준비). 휴대폰 세로 스크롤 웹툰. 말투는 친근하지만 정확하게.
 캐릭터(고정, D4): seoyeon(질문하는 학생), minjun(설명하는 학생), teacher(선생님).
@@ -172,7 +173,7 @@ export const VERIFY_SCHEMA = {
 };
 
 const MS_RULE = "원고 스크립트가 주어지면 그 장소·인물·진행 순서를 따른다. 칠판 내용은 판서 패널(board)로 옮기고 imagePrompt 에 글자로 넣지 않는다.";
-const msBlock = (m?: string) => (m ? `[원고 스크립트 — 사람이 쓴 원고. 장면·등장인물·칠판 내용·대사 순서를 이 원고에 맞춘다. 수학 내용은 개념 묶음과 어긋나지 않게 다듬는다]\n${modelManuscript(m)}\n\n` : "");
+const msBlock = (m?: string) => (m ? `[원고 스크립트 — 사람이 쓴 원고. 장면·등장인물·칠판 내용·대사 순서를 이 원고에 맞춘다. 원고의 내용을 바꾸거나 원고에 없는 내용(예시·문제·항목·설명)을 더하지 않는다. 개념 묶음과 다르면 원고를 따른다]\n${modelManuscript(m)}\n\n` : "");
 const msSystem = (sys: string, m?: string) => (m ? `${sys}\n${MS_RULE}` : sys);
 const msVer = (v: string, m?: string) => {
   const t = beatSpec(m).template;
@@ -218,3 +219,81 @@ export const reviseRequest = (b: ConceptBundle, o: Outline, sb: Storyboard, issu
 });
 
 export const repairNote = (error: string) => `\n\n[이전 응답 오류] ${error}. 스키마와 규칙을 지켜 JSON 만 다시 출력하세요.`;
+
+// ── 원고 대사 그대로 쓰기(원고 [진행]이 있을 때): 모델은 단위 번호와 연출만 고르고 글은 코드가 원고에서 채운다 ──
+const unitPanelSchema = (kinds: readonly BeatKind[], numbered: boolean) => ({
+  type: "object",
+  additionalProperties: false,
+  required: ["id", "beat", "shot", "scene", "characters", "background", "imagePrompt", "reservedAreas", "bubbles", "narration", "altText", "aspect"],
+  properties: {
+    id: str, beat: { type: "string", enum: [...kinds] }, ...(numbered ? { index: { type: "integer" } } : {}), shot: { type: "string", enum: [...SHOTS] }, scene: str,
+    characters: { type: "array", items: { type: "object", additionalProperties: false, required: ["id", "expression"], properties: { id: str, expression: str, pose: str, position: str } } },
+    background: str, imagePrompt: str,
+    reservedAreas: { type: "array", items: { type: "object", additionalProperties: false, required: ["for", "x", "y", "w", "h"], properties: { for: { type: "string", enum: ["bubble", "formula", "narration"] }, x: num, y: num, w: num, h: num } } },
+    bubbles: { type: "array", items: { type: "object", additionalProperties: false, required: ["units", "kind"], properties: { units: { type: "array", items: { type: "integer" } }, kind: { type: "string", enum: BUBBLE_KINDS.filter((k) => k !== "narration") } } } },
+    narration: { type: "array", items: { type: "integer" } },
+    altText: str, aspect: { type: "string", enum: ASPECTS },
+    board: { type: "object", additionalProperties: false, required: ["kind"], properties: { kind: { type: "string", enum: ["text", "image"] }, unit: { type: "integer" } } },
+  },
+});
+export const unitStoryboardSchema = (spec: BeatSpec) => ({
+  type: "object",
+  additionalProperties: false,
+  required: ["title", "episodes"],
+  properties: {
+    title: str,
+    episodes: { type: "array", items: { type: "object", additionalProperties: false, required: ["no", "panels"], properties: { no: { type: "integer" }, panels: { type: "array", items: unitPanelSchema(spec.beats, spec.template !== "default") } } } },
+  },
+});
+
+export function unitScriptSystem(spec: BeatSpec, manuscript: string): string {
+  const unit = unitBeat(spec);
+  const w = unitWord(spec);
+  const beats = spec.template === "default"
+    ? `- beat 는 ${spec.beats.join(" → ")} 순서. 원고 흐름에 맞는 beat 만 써도 된다.`
+    : `- beat 는 ${spec.beats.filter((b) => !spec.optional?.includes(b)).join(" → ")}${spec.optional?.length ? ` (${spec.optional.join("·")} 는 원고에 그런 대사가 있을 때만)` : ""}. ${unit} 패널에는 index(${w} 번호)를 적는다. 한 ${w}가 여러 컷이어도 된다(같은 index 를 이어서).${spec.count > 0 ? ` ${w} ${spec.count}개를 모두 다룬다.` : ""}\n${TEMPLATE_INTRO[spec.template]}`;
+  const board = boardLines(manuscript)
+    ? "- overview 에 글 판서 패널(board {kind:\"text\"}) 1개를 둔다. 줄은 코드가 원고 [칠판 내용]으로 채운다. 다른 글 판서 패널은 만들지 않는다."
+    : "- 글 판서 패널(board kind text)은 만들지 않는다.";
+  return `당신은 수학 교육 웹툰 연출가입니다. 사람이 쓴 원고를 세로 스크롤 웹툰 스토리보드 JSON 으로 옮깁니다.
+${AUDIENCE}
+화면에 나오는 글(대사·내레이션·판서)은 [원고 단위]의 번호로만 고릅니다. 새 글·예시·설명을 만들지 않습니다. 당신이 정하는 것은 연출뿐입니다: 컷 나누기, beat, 샷, 장면, 인물 표정·자세, 배경, imagePrompt, altText, 말풍선 종류.
+규칙:
+- 1화 ${PANEL_RANGE.min}~${PANEL_RANGE.max}컷. 패널 id 는 e{화}p{두 자리}(예: e1p01).
+- 대사·내레이션·이미지 단위를 원고 순서대로 빠짐없이 정확히 한 번씩 쓴다. 뒤 컷이 앞 컷보다 앞 번호를 쓰면 안 된다.
+- bubbles[].units: 한 말풍선에 같은 화자의 이어진 번호 문장(예: [3,4]). 패널마다 말풍선 최대 ${MAX_BUBBLES}개. 문장이 길면 컷을 나눈다.
+- narration: [내레이션] 단위 번호 배열(없으면 []).
+- 지문 단위는 글로 쓰지 않고 장면 연출(scene·characters·imagePrompt)에만 반영한다.
+- 글 없는 컷(반응·장면 컷)은 bubbles []·narration [] 로 둔다.
+${board}
+- 이미지 단위마다 board {kind:"image", unit:번호} 판서 패널을 정확히 1개, 원고의 그 자리에 둔다.
+- 판서 패널은 characters·bubbles·narration 을 비우고 imagePrompt 는 빈 문자열.
+- imagePrompt 에는 글자·숫자·수식·기호를 절대 넣지 않는다. 칠판·종이처럼 글자가 생길 곳은 "빈 면"으로 지시한다.
+- characters[].id 는 원고 [등장인물]의 id. 말하는 인물은 그 컷에 그린다.
+- reservedAreas 는 말풍선·내레이션이 올라갈 빈 영역(0~1 비율). aspect 는 ${ASPECTS.join(", ")} 중 하나.
+- altText 는 장면 + 대사 요약(한국어).
+${beats}`;
+}
+
+const unitUser = (b: ConceptBundle, o: Outline, manuscript: string, units: MsUnit[]) =>
+  `[원고 스크립트]\n${modelManuscript(manuscript)}\n\n[원고 단위]\n${unitListText(units)}\n\n[개념] ${b.title} (concept_id ${b.conceptId})\n[교육 개요의 beat 구성]\n${JSON.stringify(o.beats.map((x) => ({ kind: x.kind, index: x.index, title: x.title })))}`;
+
+export const unitScriptRequest = (b: ConceptBundle, o: Outline, manuscript: string, units: MsUnit[]): TextRequest => ({
+  stage: "script",
+  system: unitScriptSystem(beatSpec(manuscript), manuscript),
+  user: unitUser(b, o, manuscript, units),
+  schema: unitStoryboardSchema(beatSpec(manuscript)),
+  promptVersion: `${msVer(PROMPT_VERSIONS.script, manuscript)}+units`,
+  beatSpec: beatSpec(manuscript),
+  units,
+});
+
+export const unitReviseRequest = (b: ConceptBundle, o: Outline, manuscript: string, units: MsUnit[], sb: UnitStoryboard, issues: Issue[]): TextRequest => ({
+  stage: "revise",
+  system: unitScriptSystem(beatSpec(manuscript), manuscript) + "\n지적 사항(issues)을 모두 반영해 스토리보드 전체를 다시 출력한다. 지적이 없는 패널은 바꾸지 않는다.",
+  user: `${unitUser(b, o, manuscript, units)}\n\n[현재 스토리보드]\n${JSON.stringify(sb)}\n\n[지적 사항]\n${JSON.stringify(issues)}`,
+  schema: unitStoryboardSchema(beatSpec(manuscript)),
+  promptVersion: `${msVer(PROMPT_VERSIONS.revise, manuscript)}+units`,
+  beatSpec: beatSpec(manuscript),
+  units,
+});

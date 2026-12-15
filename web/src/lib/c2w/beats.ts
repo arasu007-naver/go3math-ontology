@@ -7,6 +7,7 @@ export interface BeatSpec {
   beats: readonly BeatKind[];
   count: number; // 원고에서 센 단계·항목 수. 0 이면 개수 검사를 하지 않는다
   images: BoardImage[]; // 원고의 이미지(나온 순서, 같은 src 는 한 번). 이미지 k(1부터)마다 이미지 판서 패널 1개
+  optional?: readonly BeatKind[]; // 없어도 되는 beat(원고 대사 그대로 쓰기: 원고에 정리 대사가 없을 수 있어 recap)
 }
 export interface BoardImage {
   src: string;
@@ -175,5 +176,6 @@ export function beatSpec(manuscript?: string | null): BeatSpec {
   const template = detectTemplate(manuscript);
   const images = extractImages(manuscript);
   if (template === "default") return images.length ? { ...DEFAULT_SPEC, images } : DEFAULT_SPEC;
-  return { template, beats: template === "steps" ? STEP_BEATS : LIST_BEATS, count: countUnits(manuscript ?? "", template), images };
+  const progress = plainLines(manuscript ?? "").some((l) => l.trim() === "[진행]"); // [진행]이 있으면 대사를 그대로 쓰므로 recap 대사가 없을 수 있다
+  return { template, beats: template === "steps" ? STEP_BEATS : LIST_BEATS, count: countUnits(manuscript ?? "", template), images, ...(progress ? { optional: ["recap"] as const } : {}) };
 }

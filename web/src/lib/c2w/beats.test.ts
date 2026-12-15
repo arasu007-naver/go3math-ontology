@@ -32,8 +32,9 @@ test("단계·항목 수 세기", () => {
 });
 
 test("beatSpec: 템플릿별 beat 목록", () => {
-  assert.deepEqual(beatSpec(STEPS_MS), { template: "steps", beats: ["situation", "overview", "step", "recap"], count: 3, images: [] });
-  assert.deepEqual(beatSpec(LIST_MS), { template: "list", beats: ["overview", "item", "recap"], count: 2, images: [] });
+  assert.deepEqual(beatSpec(STEPS_MS), { template: "steps", beats: ["situation", "overview", "step", "recap"], count: 3, images: [], optional: ["recap"] }); // [진행]이 있으면 recap 은 없어도 된다
+  assert.deepEqual(beatSpec(LIST_MS), { template: "list", beats: ["overview", "item", "recap"], count: 2, images: [], optional: ["recap"] });
+  assert.equal(beatSpec(USER_STEPS).optional, undefined);
   assert.deepEqual(beatSpec(undefined).beats, BEATS);
   assert.equal(beatSpec("원고X").template, "default");
 });
@@ -52,7 +53,8 @@ const stepsSpec = beatSpec(STEPS_MS);
 
 test("순서 개요 검증: 구조·번호·개수", () => {
   assert.equal(validateOutline(outlineOf([["situation"], ["overview"], ["step", 1], ["step", 2], ["step", 3], ["recap"]]), stepsSpec), null);
-  assert.match(validateOutline(outlineOf([["situation"], ["overview"], ["step", 1], ["step", 2], ["step", 3]]), stepsSpec) ?? "", /beat_missing:recap/);
+  assert.match(validateOutline(outlineOf([["situation"], ["overview"], ["step", 1], ["step", 2], ["step", 3]]), { ...stepsSpec, optional: undefined }) ?? "", /beat_missing:recap/);
+  assert.equal(validateOutline(outlineOf([["situation"], ["overview"], ["step", 1], ["step", 2], ["step", 3]]), stepsSpec), null); // 원고 [진행]이 있으면 recap 생략 가능
   assert.match(validateOutline(outlineOf([["situation"], ["step", 1], ["overview"], ["step", 2], ["step", 3], ["recap"]]), stepsSpec) ?? "", /beat_order/);
   assert.match(validateOutline(outlineOf([["situation"], ["overview"], ["step", 1], ["step", 3], ["step", 2], ["recap"]]), stepsSpec) ?? "", /beat_index/);
   assert.match(validateOutline(outlineOf([["situation"], ["overview"], ["step"], ["step", 2], ["step", 3], ["recap"]]), stepsSpec) ?? "", /beat_index/);
@@ -71,17 +73,17 @@ test("열거 개요 검증: 항목 순서 무관, 빠지면 오류", () => {
 test("프롬프트: 템플릿별 지시문·스키마·버전", () => {
   const b = buildBundle(rawConcept()).bundle;
   const r = outlineRequest(b, STEPS_MS);
-  assert.equal(r.promptVersion, "c2w-outline-v2+ms+steps");
+  assert.equal(r.promptVersion, "c2w-outline-v3+ms+steps");
   assert.deepEqual((r.schema as { properties: { beats: { items: { properties: { kind: { enum: string[] } } } } } }).properties.beats.items.properties.kind.enum, ["situation", "overview", "step", "recap"]);
   assert.ok(!r.system.includes("hook") && r.system.includes("overview"));
   assert.match(r.system, /3/);
   assert.equal(r.beatSpec?.template, "steps");
-  assert.equal(outlineRequest(b).promptVersion, "c2w-outline-v2");
-  assert.equal(outlineRequest(b, "원고X").promptVersion, "c2w-outline-v2+ms");
+  assert.equal(outlineRequest(b).promptVersion, "c2w-outline-v3");
+  assert.equal(outlineRequest(b, "원고X").promptVersion, "c2w-outline-v3+ms");
   assert.match(outlineRequest(b).system, /hook → intuition/);
   const o = outlineOf([["overview"], ["item", 1], ["item", 2], ["recap"]]) as unknown as Outline;
   const s = scriptRequest(b, o, LIST_MS);
-  assert.equal(s.promptVersion, "c2w-script-v2+ms+list");
+  assert.equal(s.promptVersion, "c2w-script-v3+ms+list");
   assert.ok(!s.system.includes("summary_quiz"));
 });
 

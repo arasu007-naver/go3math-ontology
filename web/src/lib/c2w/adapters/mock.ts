@@ -1,5 +1,6 @@
 import { DEFAULT_SPEC, unitBeat, type BeatSpec } from "../beats.ts";
-import { type BeatKind, type ImageModel, type Outline, type Panel, type Storyboard, type TextModel, type TextOutput } from "../types.ts";
+import { type BeatKind, type ImageModel, type Outline, type Panel, type Storyboard, type TextModel, type TextOutput, type TextRequest } from "../types.ts";
+import type { MsUnit, UnitPanel, UnitStoryboard } from "../msUnits.ts";
 
 // 모킹 어댑터: 유료 호출 없이 파이프라인을 끝까지 돌려 보는 용도(테스트, dev 서버의 C2W_MOCK_MODELS=1).
 // 결과는 입력만으로 정해진다(같은 입력 → 같은 출력). 실제 수학 내용은 만들지 않는다.
@@ -89,13 +90,50 @@ export function mockStoryboard(title: string, conceptId = 0, spec: BeatSpec = DE
   return { conceptId, title, episodes: [{ no: 1, panels }] };
 }
 
+// 원고 대사 그대로 쓰기: 대사·내레이션·이미지 단위를 차례대로 한 컷씩, 모자라면 글 없는 컷으로 채운다.
+// beat·index 는 기본 계획을 컷 수에 맞춰 늘린 것, 템플릿 판서는 첫 overview 컷
+export function mockUnitStoryboard(title: string, spec: BeatSpec = DEFAULT_SPEC, units: MsUnit[] = []): UnitStoryboard {
+  const plan = mockStoryboard(title, 0, { ...spec, images: [] }).episodes[0].panels;
+  const strip = (p: Panel): UnitPanel => {
+    const q: Partial<Panel> = { ...p };
+    delete q.formulas;
+    delete q.board;
+    return { ...(q as Omit<Panel, "bubbles" | "narration" | "formulas" | "board">), bubbles: [], narration: [] };
+  };
+  const content = units.filter((u) => u.kind !== "direction").map((u): Partial<UnitPanel> =>
+    u.kind === "line" ? { bubbles: [{ units: [u.n], kind: "speech" }], characters: [{ id: u.speaker!, expression: "neutral" }] }
+    : u.kind === "note" ? { narration: [u.n] }
+    : { board: { kind: "image", unit: u.n }, characters: [], imagePrompt: "", shot: "diagram" });
+  const boardAt = plan.findIndex((p) => p.board?.kind === "text");
+  const total = Math.max(plan.length, content.length + (boardAt >= 0 ? 1 : 0));
+  const panels: UnitPanel[] = [];
+  let c = 0;
+  for (let j = 0; j < total; j++) {
+    const src = plan[Math.floor((j * plan.length) / total)];
+    const p = strip(src);
+    if (src.board?.kind === "text" && !panels.some((x) => x.board?.kind === "text")) panels.push({ ...p, board: { kind: "text" }, characters: [], imagePrompt: "", shot: "diagram" });
+    else if (c < content.length) panels.push({ ...p, ...content[c++] });
+    else panels.push(p);
+  }
+  while (c < content.length) panels.push({ ...strip(plan.at(-1)!), ...content[c++] });
+  panels.forEach((p, i) => (p.id = `e1p${String(i + 1).padStart(2, "0")}`));
+  return { title, episodes: [{ no: 1, panels }] };
+}
+
+// 단계별 모킹 응답(테스트의 fakeText 와 dev 모킹 어댑터가 같이 쓴다)
+export const mockJson = (title: string, r: TextRequest): unknown =>
+  r.stage === "outline" ? mockOutline(title, r.beatSpec)
+  : r.stage === "verify" ? { verdict: "pass", issues: [] }
+  : r.units ? mockUnitStoryboard(title, r.beatSpec, r.units)
+  : mockStoryboard(title, 0, r.beatSpec);
+
 export function createMockText(provider: "mock" = "mock", model = "mock-text"): TextModel {
   return {
     provider,
     model,
     async generate(r, validate): Promise<TextOutput> {
       const title = titleOf(r.user);
-      const json = r.stage === "outline" ? mockOutline(title, r.beatSpec) : r.stage === "verify" ? { verdict: "pass", issues: [] } : mockStoryboard(title, 0, r.beatSpec);
+      const json = mockJson(title, r);
       const bad = validate(json);
       return { json, raw: { mock: true, stage: r.stage }, model, latencyMs: 0, usage: { inputTokens: 0, outputTokens: 0 }, ...(bad ? { error: bad } : {}) };
     },
