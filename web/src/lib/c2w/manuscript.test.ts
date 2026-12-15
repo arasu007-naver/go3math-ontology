@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildManuscript } from "./manuscript.ts";
+import { buildManuscript, statementParts } from "./manuscript.ts";
 
 const cs = [{ title: "A", statement: "a내용\n둘째줄" }, { title: "B", statement: "b" }, { title: "C", statement: "" }];
 
@@ -40,4 +40,24 @@ test("'*' 이후 문장은 (narration: …)으로(순서·열거 모두, '*' 는
     assert.ok(t.includes("선생님: (narration: 처음부터 보충)"), kind);
     assert.ok(!t.some((l) => l.includes("*")), kind);
   }
+});
+
+test("statementHtml 의 이미지는 원래 위치에 단독 <img> 줄로", () => {
+  const html = '<p>앞 문장</p><img src="https://ex.com/a.png?x=1&y=2" alt="그림 A"><p>뒤 문장</p>';
+  const t = buildManuscript("steps", [{ title: "A", statement: "앞 문장\n뒤 문장", statementHtml: html }]).split("\n");
+  const i = t.indexOf("선생님: 앞 문장");
+  assert.ok(i > 0);
+  assert.equal(t[i + 1], '<img src="https://ex.com/a.png?x=1&amp;y=2" alt="그림 A">');
+  assert.equal(t[i + 2], "선생님: 뒤 문장");
+});
+
+test("statementHtml 에 이미지가 없으면 statementHtml 없이 만든 것과 같다", () => {
+  const base = [{ title: "A", statement: "a내용" }];
+  assert.equal(buildManuscript("list", [{ ...base[0], statementHtml: "<p>a내용</p>" }]), buildManuscript("list", base));
+  assert.equal(buildManuscript("list", [{ ...base[0], statementHtml: '<img src="hwp:1">' }]), buildManuscript("list", base)); // 절대 주소가 아닌 이미지
+});
+
+test("statementParts: 글 없이 이미지만이면 (개념 내용 없음) 줄이 앞에", () => {
+  assert.deepEqual(statementParts('<img src="https://x/a.png" alt="A">'), [{ kind: "image", src: "https://x/a.png", alt: "A" }]);
+  assert.ok(buildManuscript("steps", [{ title: "A", statement: "", statementHtml: '<img src="https://x/a.png">' }]).includes('선생님: (개념 내용 없음)\n<img src="https://x/a.png" alt="">'));
 });

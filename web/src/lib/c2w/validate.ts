@@ -162,7 +162,7 @@ export function boardCheck(panels: Panel[], spec: BeatSpec): Issue[] {
     if (!p.board) continue;
     if (p.bubbles.length) err(p.id, "판서 패널에는 말풍선을 두지 않습니다(대사는 앞뒤 패널에)");
     if (p.formulas.length) err(p.id, "판서 패널에는 수식 상자를 두지 않습니다(수식은 판서 줄에 $…$)");
-    if (p.narration) err(p.id, "판서 패널에는 내레이션을 두지 않습니다");
+    if (p.narration && p.board.kind === "text") err(p.id, "판서 패널에는 내레이션을 두지 않습니다");
     if (p.characters.length) err(p.id, "판서 패널에는 인물을 두지 않습니다(패널 전체가 칠판)");
     if (p.board.kind === "text" && !(p.board.lines ?? []).some((l) => l.trim())) err(p.id, "글 판서 패널에 판서할 줄이 없습니다");
     if (p.board.kind === "image") {

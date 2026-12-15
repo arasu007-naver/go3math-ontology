@@ -104,6 +104,20 @@ export function pinOverviewBoard(sb: Storyboard, manuscript?: string | null): St
   return out;
 }
 
+// 모델 작성 경로: 이미지 판서 패널의 내레이션을 원고 이미지의 alt 로 두고 caption 을 지운다. 바꿀 게 없으면 입력을 그대로 돌려준다
+export function pinImageNarration(sb: Storyboard, manuscript?: string | null): Storyboard {
+  const images = extractImages(manuscript);
+  const target = (p: Storyboard["episodes"][number]["panels"][number]) => p.board?.kind === "image" && Number.isInteger(p.board.image) && p.board.image! >= 1 && p.board.image! <= images.length;
+  if (!sb.episodes.some((e) => e.panels.some(target))) return sb;
+  const out = structuredClone(sb);
+  for (const p of out.episodes.flatMap((e) => e.panels)) {
+    if (!target(p)) continue;
+    p.narration = images[p.board!.image! - 1].alt.trim() || null;
+    delete p.board!.caption;
+  }
+  return out;
+}
+
 export function countUnits(manuscript: string, t: Template): number {
   const lines = plainLines(manuscript);
   if (t === "steps") {
@@ -138,7 +152,7 @@ const IMG_RE = /<img\b(?:[^>"']|"[^"]*"|'[^']*')*>|!\[([^\]]*)\]\(\s*((?:[^()\s]
 const attr = (tag: string, name: string) => new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag);
 const decode = (v: string) => v.replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_, e: string) => ENTITIES[e]);
 
-function imageMatches(manuscript: string): { start: number; end: number; img: BoardImage }[] {
+export function imageMatches(manuscript: string): { start: number; end: number; img: BoardImage }[] {
   const out: { start: number; end: number; img: BoardImage }[] = [];
   for (const m of manuscript.matchAll(IMG_RE)) {
     let img: BoardImage | null = null;

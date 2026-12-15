@@ -75,17 +75,8 @@ export function parseUnits(manuscript?: string | null): MsUnit[] | null {
   const who = speakers(lines);
   const out: MsUnit[] = [];
   const add = (u: Omit<MsUnit, "n">) => out.push({ n: out.length + 1, ...u });
-  for (const raw of lines.slice(start + 1)) {
-    const l = raw.trim();
-    if (!l) continue;
-    if (ONLY_IMAGES.test(l)) {
-      for (const img of l.matchAll(IMAGE)) add({ kind: "image", text: (img[2] ?? "").trim(), image: Number(img[1]) });
-      continue;
-    }
-    if (HEADER.test(l)) break;
-    const sp = SPEAKER_LINE.exec(l);
-    const id = sp ? (who.size ? who.get(sp[1].trim()) : /^[가-힣A-Za-z]{1,10}$/.test(sp[1].trim()) ? sp[1].trim() : undefined) : undefined;
-    for (const seg of segments(sp && id ? sp[2] : l)) {
+  const addText = (body: string, id: string | undefined) => {
+    for (const seg of segments(body)) {
       if (seg.narr || !id) {
         add({ kind: "note", text: seg.s.trim() });
         continue;
@@ -97,6 +88,26 @@ export function parseUnits(manuscript?: string | null): MsUnit[] | null {
       }
       for (const s of splitSentences(rest)) add({ kind: "line", speaker: id, text: s });
     }
+  };
+  for (const raw of lines.slice(start + 1)) {
+    const l = raw.trim();
+    if (!l) continue;
+    if (ONLY_IMAGES.test(l)) {
+      for (const img of l.matchAll(IMAGE)) add({ kind: "image", text: (img[2] ?? "").trim(), image: Number(img[1]) });
+      continue;
+    }
+    if (HEADER.test(l)) break;
+    const sp = SPEAKER_LINE.exec(l);
+    const id = sp ? (who.size ? who.get(sp[1].trim()) : /^[가-힣A-Za-z]{1,10}$/.test(sp[1].trim()) ? sp[1].trim() : undefined) : undefined;
+    const body = sp && id ? sp[2] : l;
+    // 줄 안에 이미지 표기가 섞였으면 그 자리에서 나눈다(화자는 줄 전체로 한 번만 정한다)
+    let at = 0;
+    for (const img of body.matchAll(IMAGE)) {
+      addText(body.slice(at, img.index), id);
+      add({ kind: "image", text: (img[2] ?? "").trim(), image: Number(img[1]) });
+      at = img.index! + img[0].length;
+    }
+    addText(body.slice(at), id);
   }
   return out.some((u) => u.kind === "line") ? out : null;
 }
@@ -177,18 +188,22 @@ export function fillUnits(sb: UnitStoryboard, units: MsUnit[], manuscript: strin
         if (b.units.some((n, i) => i > 0 && n !== b.units[i - 1] + 1)) err(p.id, `한 말풍선의 문장은 이어진 번호여야 합니다(${b.units.map((n) => `U${n}`).join(", ")})`);
         return [{ speaker: us[0].speaker!, text: us.map((u) => u.text).join(" "), kind: b.kind }];
       });
-      const notes = p.narration.map((n) => use(p.id, n, ["note"])).filter((u): u is MsUnit => !!u);
+      const notes = (p.board?.kind === "image" ? [] : p.narration).map((n) => use(p.id, n, ["note"])).filter((u): u is MsUnit => !!u);
       let boardOut: Panel["board"];
+      let imageNarr: string | null = null;
+      if (p.board?.kind === "image" && p.narration.length) {
+        err(p.id, "이미지 판서 패널의 내레이션은 이미지 설명으로 채웁니다(원고 내레이션은 앞뒤 패널에)");
+      }
       if (p.board?.kind === "text") {
         if (p.beat !== "overview") err(p.id, "글 판서는 overview 밖에 둘 수 없습니다(원고 칠판 내용만 판서합니다)");
         boardOut = { kind: "text", lines: p.beat === "overview" && board ? board : [] };
       } else if (p.board?.kind === "image") {
         const u = use(p.id, p.board.unit, ["image"]);
         const k = u?.image ?? 0;
-        const alt = images[k - 1]?.alt;
-        boardOut = { kind: "image", image: k, ...(alt ? { caption: alt } : {}) };
+        boardOut = { kind: "image", image: k };
+        imageNarr = images[k - 1]?.alt.trim() || null;
       }
-      const out: Panel = { ...(p as unknown as Panel), bubbles, narration: notes.length ? notes.map((u) => u.text).join("\n") : null, formulas: [] };
+      const out: Panel = { ...(p as unknown as Panel), bubbles, narration: p.board?.kind === "image" ? imageNarr : notes.length ? notes.map((u) => u.text).join("\n") : null, formulas: [] };
       if (boardOut) out.board = boardOut;
       else delete out.board;
       return out;

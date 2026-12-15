@@ -25,6 +25,7 @@ type Detail = {
   reviews: { id: number; gate: string; decision: string; reason: string | null; actor: string; created_at: string }[];
   assets: { id: number; script_id: number | null; kind: string; panel_id: string | null; stale: boolean }[];
   legacySync?: { updated: boolean; error?: string };
+  statementView?: { statementHtml: string; images: string[] } | null;
 };
 type StepPlan = { step: "render" | "compose"; allowed: boolean; reason: string | null; mode: string; panels: number; toRender: number; boards?: number; estimateUsd: number; budgetUsd: number; imageProvider: string | null; bibleVersion: number | null };
 
@@ -116,7 +117,7 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
             const res = await api(`/api/c2w/jobs/${id}/detail`);
             if (!res.ok) throw new Error();
             const d = (await res.json()) as Detail;
-            return { title: plain(d.bundle?.title ?? d.view.title) || titleOf(id), statement: d.bundle?.statement ?? "" };
+            return { title: plain(d.bundle?.title ?? d.view.title) || titleOf(id), statement: d.bundle?.statement ?? "", statementHtml: d.statementView?.statementHtml };
           } catch {
             return { title: titleOf(id), statement: "" };
           }
@@ -347,6 +348,7 @@ function StatusChip({ status }: { status: string }) {
 }
 
 function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<string, unknown>) => Promise<string | null>; onRefresh: () => Promise<void> }) {
+  const htmlMode = /<(img|table)\b/i.test(d.statementView?.statementHtml ?? "");
   const [reason, setReason] = useState("");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -405,7 +407,25 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
         {d.bundle && (
           <>
             <Block title="본문">
-              <MathView text={d.bundle.statement} className="whitespace-pre-line text-gray-300" />
+              <div data-testid="c2w-statement" data-mode={htmlMode ? "html" : "text"}>
+                {htmlMode ? (
+                  <MathView text={d.statementView!.statementHtml} html className="whitespace-normal text-gray-300 leading-relaxed break-words [&_img]:max-w-full [&_img]:bg-white [&_img]:rounded [&_table]:border-collapse [&_td]:border [&_td]:border-white/20 [&_td]:px-1 [&_th]:border [&_th]:border-white/20 [&_th]:px-1" />
+                ) : (
+                  <>
+                    <MathView text={d.bundle.statement} className="whitespace-pre-line text-gray-300" />
+                    {!!d.statementView?.images.length && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {d.statementView.images.map((src) => (
+                          <a key={src} href={src} target="_blank" rel="noreferrer">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={src} alt="" data-testid="c2w-statement-image" className="h-16 rounded border border-white/10 bg-white" />
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
               <p className="text-gray-500 mt-1">{d.bundle.unit.subject} &gt; {d.bundle.unit.unitName}</p>
             </Block>
             <Block title={`선수 개념 ${d.bundle.prerequisites.length}`}>

@@ -1,5 +1,6 @@
 import { sha256 } from "../e2c/hash.ts";
 import { callInputHash, candidateSetHash } from "../p2c/input.ts";
+import { clean } from "./clean.ts";
 import { EXTERNAL_CATEGORIES } from "./schema-names.ts";
 import type { Domain, IndexInput } from "./types.ts";
 
@@ -21,17 +22,7 @@ export type RawIndexBundle = {
 };
 export type Prepared = { input: IndexInput; skip: "skipped_no_term" | null };
 
-// NFC 정규화 + HTML 제거. backtick 수식(AsciiMath)은 그대로 둔다.
-export function clean(v: unknown): string {
-  if (v == null) return "";
-  return String(v)
-    .normalize("NFC")
-    .replace(/<br\s*\/?>|<\/(div|p|li|tr)>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&")
-    .split("\n").map((l) => l.trim()).filter(Boolean).join("\n")
-    .trim();
-}
+export { clean };
 const opt = (v: unknown) => clean(v) || undefined;
 const clip = (s: string, n: number) => (s.length <= n ? s : n <= 0 ? ELISION : s.slice(0, n) + ELISION);
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => (typeof x === "string" ? clean(x) : clean(JSON.stringify(x)))).filter(Boolean) : []);

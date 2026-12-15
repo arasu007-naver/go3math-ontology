@@ -77,8 +77,10 @@ test("채우기: 번호를 원고 글로, 판서는 원고 칠판 내용, 제목
   ]);
   assert.equal(p[1].narration, "*선에는 직선과 곡선이 있다.");
   assert.deepEqual(p[1].formulas, []);
-  assert.deepEqual(p[3].board, { kind: "image", image: 1, caption: "그림" });
-  assert.deepEqual(p[4].board, { kind: "image", image: 2, caption: "B" });
+  assert.deepEqual(p[3].board, { kind: "image", image: 1 });
+  assert.equal(p[3].narration, "그림");
+  assert.deepEqual(p[4].board, { kind: "image", image: 2 });
+  assert.equal(p[4].narration, "B");
   assert.equal(p[5].narration, "평면도형");
   assert.equal(p[2].narration, null);
 });
@@ -144,4 +146,29 @@ test("원고 단위: (narration: …) 은 줄 어디에 있어도 내레이션 �
     ["note", null, "처음부터"],
     ["note", null, "따로 줄"],
   ]);
+});
+
+test("대사 줄 안에 섞인 이미지는 그 자리에서 나눈다", () => {
+  const ms = "[등장인물] 선생님(teacher)\n[진행]\n선생님: 앞이다. <img src=\"https://x/a.png\" alt=\"A\"> 뒤이다.";
+  const u = parseUnits(ms)!;
+  assert.deepEqual(u.map((x) => [x.kind, x.speaker ?? null, x.text, x.image ?? null]), [
+    ["line", "teacher", "앞이다.", null],
+    ["image", null, "A", 1],
+    ["line", "teacher", "뒤이다.", null],
+  ]);
+});
+
+test("이미지 판서 패널의 내레이션에 원고 내레이션 단위를 넣으면 error, alt 가 비면 null", () => {
+  const ms = "[등장인물] 선생님(teacher)\n[진행]\n선생님: 앞이다. <img src=\"https://x/a.png\"> (narration: 설명) 뒤이다.";
+  const u = parseUnits(ms)!;
+  const noteN = u.find((x) => x.kind === "note")!.n;
+  const imgN = u.find((x) => x.kind === "image")!.n;
+  const sb: UnitStoryboard = { title: "t", episodes: [{ no: 1, panels: [
+    base("e1p01", "item", { bubbles: [{ units: [1], kind: "speech" }] }),
+    base("e1p02", "item", { board: { kind: "image", unit: imgN }, narration: [noteN] }),
+    base("e1p03", "item", { bubbles: [{ units: [u.length], kind: "speech" }] }),
+  ] }] };
+  const { storyboard, issues } = fillUnits(sb, u, ms, 1);
+  assert.ok(issues.some((i) => i.detail.includes("이미지 판서 패널의 내레이션은 이미지 설명으로 채웁니다")));
+  assert.equal(storyboard.episodes[0].panels[1].narration, null);
 });

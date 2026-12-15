@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { beatSpec, bigTitle, boardLines, countUnits, detectTemplate, extractImages, modelManuscript, pinOverviewBoard, plainLines } from "./beats.ts";
+import { beatSpec, bigTitle, boardLines, countUnits, detectTemplate, extractImages, modelManuscript, pinImageNarration, pinOverviewBoard, plainLines } from "./beats.ts";
 import { buildManuscript } from "./manuscript.ts";
 import { BEATS, type Outline, type Panel, type Storyboard } from "./types.ts";
 
@@ -204,4 +204,24 @@ test("overview 판서 고정: 모델이 바꾼 항목을 원고 칠판 내용으
   assert.deepEqual(out.episodes[0].panels[2].board?.lines, ["직선과 곡선"]); // overview 밖의 판서는 그대로
   assert.deepEqual(sb.episodes[0].panels[1].board?.lines?.[2], "2. 직선과 곡선"); // 입력은 바꾸지 않는다
   assert.equal(pinOverviewBoard(sb, "그냥 원고"), sb); // default 원고는 손대지 않는다
+});
+
+test("pinImageNarration: 이미지 판서 패널의 narration 을 alt 로, caption 은 지운다", () => {
+  const ms = '<img src="https://x/a.png" alt=" 그림 A "> <img src="https://x/b.png">';
+  const sb = { conceptId: 1, title: "t", episodes: [{ no: 1, panels: [
+    panel("e1p01", "overview", { kind: "text", lines: ["a"], caption: "c" }),
+    panel("e1p02", "item", { kind: "image", image: 1, caption: "x" }),
+    panel("e1p03", "item", { kind: "image", image: 2 }),
+    panel("e1p04", "item", { kind: "image", image: 3 }),
+  ] }] } as unknown as Storyboard;
+  sb.episodes[0].panels[2].narration = "모델";
+  const out = pinImageNarration(sb, ms);
+  const p = out.episodes[0].panels;
+  assert.equal(p[1].narration, "그림 A");
+  assert.equal(p[1].board?.caption, undefined);
+  assert.equal(p[2].narration, null);
+  assert.equal(p[3].narration, null); // 범위 밖은 그대로
+  assert.equal(p[0].board?.caption, "c");
+  assert.equal(sb.episodes[0].panels[1].board?.caption, "x");
+  assert.equal(pinImageNarration(sb, "그냥"), sb);
 });

@@ -100,3 +100,13 @@ test("리뷰: 판서 패널에 인물·수식 상자·내레이션이 있으면 
   assert.match(d, /내레이션/);
   assert.match(d, /인물/);
 });
+
+test("이미지 판서 패널의 내레이션은 허용하고 글 판서는 error, mock 은 narration=alt", () => {
+  const spec = beatSpec(STEPS_IMG);
+  const sb = mockStoryboard("t", 1, spec);
+  const img = boards(sb).filter((p) => p.board!.kind === "image");
+  assert.deepEqual(img.map((p) => [p.board!.caption, p.narration]), [[undefined, "그림A"], [undefined, "그림B"]]);
+  assert.doesNotMatch(details(sb), /내레이션/);
+  boards(sb).find((p) => p.board!.kind === "text")!.narration = "설명";
+  assert.match(details(sb), /내레이션/);
+});
