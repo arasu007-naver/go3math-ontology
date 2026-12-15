@@ -154,7 +154,7 @@ export const BOARD = { width: BOARD_WIDTH, chalk: "#f4f1e8", face: "#1f3a2c", wo
 export type BoardDraw = { panelId: string; width: number; height: number; kind: "text" | "image"; lines?: string[]; image?: Uint8Array | null; caption?: string };
 export type BoardResult = { png: Uint8Array; overflow: boolean; issues: QaIssue[] };
 
-function boardFrameSvg(w: number, h: number, inner: string): string {
+export function boardFrameSvg(w: number, h: number, inner: string): string {
   const f = Math.round(Math.min(w, h) * 0.035);
   // 분필 자국: 위치가 크기로만 정해지는 옅은 얼룩(같은 입력 → 같은 그림)
   const smudges = [0.18, 0.42, 0.7, 0.86].map((k, i) => `<ellipse cx="${n(w * k)}" cy="${n(h * (0.25 + 0.17 * i))}" rx="${n(w * 0.16)}" ry="${n(h * 0.05)}" fill="#ffffff" fill-opacity="0.035"/>`).join("");

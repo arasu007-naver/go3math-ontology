@@ -16,6 +16,7 @@ export type DraftPanel = {
   height: number;
   altText: string;
   textLayer: PanelLayer | null; // published·edited: 말풍선·수식 층(이 패널 그림 기준 좌표), board·note: null
+  editLayer?: PanelLayer; // edited: 잘라내기 전 원본 좌표의 층(다시 편집할 때 말풍선을 원래 자리에 놓는다)
   overlay?: unknown; // edited: 덧그림 층 fabric JSON
   crop?: { top: number; bottom: number }; // edited: 원본에서 잘라낸 위·아래 px
   canvas?: unknown; // board·note: 캔버스 전체 fabric JSON
