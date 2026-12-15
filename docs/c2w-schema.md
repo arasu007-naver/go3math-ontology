@@ -46,11 +46,13 @@ pending → bundled → outlined → scripted → (검증·수정 1회) → scri
 
 ## 4. 웹 진입점: 개념 목록의 카툰 FAB
 
-- `/legacy2ontology` 각 개념 항목의 수정 요청(렌치) 버튼 왼쪽. legacy id 를 `kg.math_concepts`(source_id / merged_source_ids)로 바꿔
-  `POST /api/c2w/jobs { legacyId }` 를 부른다. KG 로 이전되지 않은 개념은 404.
-- 웹에서 시작한 작업은 묶음 → 개요 → 스크립트 → 검증까지만 백그라운드로 돌고 `script_review` 에서 멈춘다. 이미지 어댑터를 넘기지 않는다.
+- `/legacy2ontology` 각 개념 항목의 수정 요청(렌치) 버튼 왼쪽, 그리고 `/graph` 인스펙터 '수학 개념' 카드의 `as Webtoon Source` 버튼.
+  `POST /api/c2w/queue { legacyId } | { conceptId }` 를 부르면 `c2w.concept_job` 에 `pending` 행만 넣는다(`c2wService.addConceptToList`).
+  신규 201 `added=true`, 이미 있으면 200 `added=false`(아무것도 바꾸지 않음). KG 로 이전되지 않은 개념은 404. job_run·모델 호출·묶음 생성은 없고 폴링도 하지 않는다.
+- 실제 작업은 `/concept2webtoon` 의 `작성` 버튼(`POST /api/c2w/jobs { conceptId, manuscript }`)이 시작한다. 웹에서 시작한 작업은 묶음 → 개요 → 스크립트 → 검증까지만
+  백그라운드로 돌고 `script_review` 에서 멈춘다. 이미지 어댑터를 넘기지 않는다.
 - 실행 모드(`c2wService.runMode`): `C2W_MOCK_MODELS=1` → 모킹(유료 호출 0) / `C2W_WEB_CALL_MODELS=1` → 실제 모델 / 그 외 dry-run(묶음만, 모델 호출 0).
-  **기본은 dry-run** 이다. 버튼은 `GET /api/c2w/jobs/[conceptId]` 를 폴링해 상태를 보여 주고 검토 화면으로 잇는다.
+  **기본은 dry-run** 이다.
 
 ### 4.1 검토 화면의 렌더·합성 버튼(dev 전용)
 

@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { LayoutPanelLeft } from "lucide-react";
 import { api } from "@/lib/api";
 
-// 개념 목록의 카툰 FAB(수정 요청 버튼 왼쪽). 누르면 이 개념으로 c2w 를 시작하고(묶음 → 개요 → 스크립트 → 검증),
-// script_review(사람 승인 대기)까지 진행 상태를 폴링해 보여 준 뒤 검토 화면 /concept2webtoon 으로 잇는다.
+// 개념 목록의 카툰 FAB(수정 요청 버튼 왼쪽). 누르면 이 개념을 concept2webtoon 목록(c2w.concept_job pending)에 추가만 하고
+// 작업은 시작하지 않는다. 결과와 검토 화면 /concept2webtoon 링크를 보여 준다.
 
 export const C2W_STATUS_LABEL: Record<string, string> = {
   none: "시작 전",
@@ -28,62 +28,46 @@ export const C2W_STATUS_LABEL: Record<string, string> = {
   paused: "일시정지(예산)",
 };
 
-type JobView = { conceptId: number; status: string; running: boolean; mode: string | null; error: string | null; reasons: string[] };
-export type C2wJobState = { busy: boolean; job: JobView | null; msg: string | null; err: boolean };
+type QueueItem = { conceptId: number; legacyId: number | null; title: string | null; status: string };
+export type C2wAddState = { busy: boolean; item: QueueItem | null; added: boolean; msg: string | null; err: boolean };
 
-export function useC2wJob(target: number | { conceptId: number }) {
+export function useC2wAdd(target: number | { conceptId: number }) {
   const body = JSON.stringify(typeof target === "number" ? { legacyId: target } : { conceptId: target.conceptId });
-  const failLabel = typeof target === "number" ? "웹툰 시작 실패" : "웹툰 소스 추가 실패";
-  const [s, setS] = useState<C2wJobState>({ busy: false, job: null, msg: null, err: false });
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current);
-  }, []);
-
-  const poll = useCallback((conceptId: number) => {
-    timer.current = setTimeout(async () => {
-      try {
-        const r = await api(`/api/c2w/jobs/${conceptId}`);
-        const job = (await r.json()) as JobView;
-        if (!r.ok) throw new Error((job as unknown as { error?: string }).error);
-        setS((p) => ({ ...p, job, busy: job.running }));
-        if (job.running) poll(conceptId);
-      } catch (e) {
-        setS((p) => ({ ...p, busy: false, err: true, msg: e instanceof Error && e.message ? e.message : "상태 조회 실패" }));
-      }
-    }, 1500);
-  }, []);
+  const [s, setS] = useState<C2wAddState>({ busy: false, item: null, added: false, msg: null, err: false });
+  const busyRef = useRef(false);
 
   const start = useCallback(
     async (e: React.MouseEvent) => {
       e.stopPropagation();
-      if (s.busy) return;
-      setS({ busy: true, job: null, msg: null, err: false });
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setS({ busy: true, item: null, added: false, msg: null, err: false });
       try {
-        const r = await api("/api/c2w/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body });
-        const d = (await r.json().catch(() => ({}))) as { job?: JobView; message?: string; error?: string };
-        if (!r.ok || !d.job) {
-          setS({ busy: false, job: null, msg: d.error || `${failLabel} (HTTP ${r.status})`, err: true });
+        const r = await api("/api/c2w/queue", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+        const d = (await r.json().catch(() => ({}))) as { item?: QueueItem; added?: boolean; message?: string; error?: string };
+        if (!r.ok || !d.item) {
+          setS({ busy: false, item: null, added: false, msg: d.error || `목록 추가 실패 (HTTP ${r.status})`, err: true });
           return;
         }
-        setS({ busy: d.job.running, job: d.job, msg: d.message ?? null, err: false });
-        if (d.job.running) poll(d.job.conceptId);
+        setS({ busy: false, item: d.item, added: !!d.added, msg: d.message ?? null, err: false });
       } catch {
-        setS({ busy: false, job: null, msg: `${failLabel} (네트워크 오류)`, err: true });
+        setS({ busy: false, item: null, added: false, msg: "목록 추가 실패 (네트워크 오류)", err: true });
+      } finally {
+        busyRef.current = false;
       }
     },
-    [body, failLabel, poll, s.busy]
+    [body]
   );
   return { state: s, start };
 }
 
-export function CartoonFabButton({ state, onClick, className = "" }: { state: C2wJobState; onClick: (e: React.MouseEvent) => void; className?: string }) {
-  const done = !!state.job && !state.job.running && !state.err;
+export function CartoonFabButton({ state, onClick, className = "" }: { state: C2wAddState; onClick: (e: React.MouseEvent) => void; className?: string }) {
+  const done = !!state.item && !state.err;
   return (
     <button
       type="button"
-      aria-label="개념 웹툰 만들기"
-      title="개념 웹툰 만들기"
+      aria-label="웹툰 목록에 추가"
+      title="웹툰 목록에 추가"
       data-testid="c2w-start"
       onClick={onClick}
       disabled={state.busy}
@@ -94,26 +78,21 @@ export function CartoonFabButton({ state, onClick, className = "" }: { state: C2
   );
 }
 
-export function C2wStatusLine({ state }: { state: C2wJobState }) {
-  if (!state.job && !state.msg) return null;
-  const j = state.job;
-  const label = j ? C2W_STATUS_LABEL[j.status] ?? j.status : null;
+export function C2wStatusLine({ state }: { state: C2wAddState }) {
+  if (!state.item && !(state.err && state.msg)) return null;
+  const it = state.item;
   return (
     <p data-testid="c2w-status" className={`text-[10px] mt-1 ${state.err ? "text-red-400" : "text-sky-300"}`}>
-      {j && (
+      {it ? (
         <>
-          웹툰: {label}
-          {j.running && " · 진행 중…"}
-          {j.mode === "dry_run" && " (dry-run)"}
-          {j.mode === "mock" && " (모킹)"}
-          {j.error && ` · ${j.error}`}{" "}
-          <Link href={`/concept2webtoon?concept=${j.conceptId}`} className="underline text-orange-300" onClick={(e) => e.stopPropagation()}>
+          웹툰 목록: {state.added ? "추가됨" : `이미 있음 (${C2W_STATUS_LABEL[it.status] ?? it.status})`}{" "}
+          <Link href={`/concept2webtoon?concept=${it.conceptId}`} className="underline text-orange-300" onClick={(e) => e.stopPropagation()}>
             검토 화면 →
           </Link>
         </>
+      ) : (
+        state.msg
       )}
-      {!j && state.msg}
-      {j && state.msg && !j.running && <span className="text-gray-500"> {state.msg}</span>}
     </p>
   );
 }

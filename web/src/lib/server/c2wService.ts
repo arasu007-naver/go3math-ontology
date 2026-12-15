@@ -78,6 +78,20 @@ export async function conceptIdOf(input: { conceptId?: number; legacyId?: number
   return input.legacyId ? resolveLegacyId(db(), input.legacyId) : null;
 }
 
+// 카툰 FAB·as Webtoon Source: concept2webtoon 목록에 pending 행만 넣는다(작업·모델 호출 없음). 이미 있으면 아무것도 바꾸지 않는다.
+export async function addConceptToList(conceptId: number): Promise<{ item: { conceptId: number; legacyId: number | null; title: string | null; status: string }; added: boolean; message: string }> {
+  const pool = await readyDb();
+  const r = await pool.query(`INSERT INTO ${C2W.conceptJob} (concept_id, status, updated_at) VALUES ($1, 'pending', now()) ON CONFLICT (concept_id) DO NOTHING`, [conceptId]);
+  const added = (r.rowCount ?? 0) > 0;
+  const v = await getJobView(conceptId);
+  if (!v) throw new GateError("KG 개념이 없습니다.", 404);
+  return {
+    item: { conceptId: v.conceptId, legacyId: v.legacyId, title: v.title, status: v.status },
+    added,
+    message: added ? "concept2webtoon 목록에 추가했습니다." : "이미 concept2webtoon 목록에 있습니다.",
+  };
+}
+
 // 카툰 버튼: 이 개념으로 c2w 를 시작한다(백그라운드). 사람 게이트를 지난 개념은 다시 돌리지 않는다.
 export async function startConceptJob(conceptId: number, actor: string, env: Record<string, string | undefined> = process.env, opts: { manuscript?: string } = {}): Promise<{ job: JobView; started: boolean; message: string }> {
   const manuscript = opts.manuscript;

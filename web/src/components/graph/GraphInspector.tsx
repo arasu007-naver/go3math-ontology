@@ -6,7 +6,7 @@ import { BookOpen, Check, Copy, ExternalLink, GitBranch, GraduationCap, Plus, Sp
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import type { GraphEdgeDTO, GraphNodeDTO } from "@/lib/server/kgGraphQueries";
-import { C2wStatusLine, useC2wJob } from "@/components/c2w/CartoonFab";
+import { C2wStatusLine, useC2wAdd } from "@/components/c2w/CartoonFab";
 import { AREA_COLOR, AREA_NAMES, LEVEL_NAME } from "./layouts";
 
 const CATEGORY_RANK: Record<string, number> = { 소단원: 1, 대단원: 2, 과목: 3 };
@@ -86,7 +86,7 @@ type FlashcardRow = {
 };
 
 function GraphConceptCard({ c, onSelectNode }: { c: ConceptSummary; onSelectNode: (id: string) => void }) {
-  const { state, start } = useC2wJob({ conceptId: c.conceptId });
+  const { state, start } = useC2wAdd({ conceptId: c.conceptId });
   return (
     <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5 space-y-1 hover:border-sky-500/40 transition-colors">
       <div className="flex items-center justify-between gap-1.5">
