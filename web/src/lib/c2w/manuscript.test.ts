@@ -30,3 +30,14 @@ test("list 형식", () => {
   assert.ok(t.includes("서연: 'A'은(는) 무엇인가요?"));
   assert.equal(t[t.indexOf("[진행]") + 1], "선생님: (칠판에 항목을 모두 판서한다)");
 });
+
+test("'*' 이후 문장은 (narration: …)으로(순서·열거 모두, '*' 는 뺀다)", () => {
+  const ns = [{ title: "A", statement: "본문이다.\n*보충 설명이다." }, { title: "B", statement: "앞. *뒤 문장" }, { title: "C", statement: "*처음부터 보충" }];
+  for (const kind of ["steps", "list"] as const) {
+    const t = buildManuscript(kind, ns).split("\n");
+    assert.ok(t.includes("(narration: 보충 설명이다.)"), kind);
+    assert.ok(t.includes("선생님: 앞. (narration: 뒤 문장)"), kind);
+    assert.ok(t.includes("선생님: (narration: 처음부터 보충)"), kind);
+    assert.ok(!t.some((l) => l.includes("*")), kind);
+  }
+});

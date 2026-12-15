@@ -51,7 +51,20 @@ function speakers(lines: string[]): Map<string, string> {
 const HEADER = /^\s*\[(?!이미지 \d)[^\]]+\]/;
 const IMAGE = /\[이미지 (\d+)(?::\s*([^\]]*))?\]/g;
 const ONLY_IMAGES = /^(?:\s*\[이미지 \d+(?::[^\]]*)?\])+\s*$/; // 이미지만 있는 줄(한 줄에 여러 개도)
-const SPEAKER_LINE = /^\s*([^:：\s][^:：]{0,15}?)\s*[:：]\s*(.*)$/;
+const SPEAKER_LINE = /^\s*([^:：\s(][^:：]{0,15}?)\s*[:：]\s*(.*)$/; // "(narration: …)" 의 narration 은 화자가 아니다
+const NARRATION = /\(\s*narration\s*:\s*([^()]*)\)/gi; // 원고 템플릿이 '*' 보충 문장을 바꾼 표기. 줄 어디에 있어도 내레이션
+
+// 줄을 글 조각과 (narration: …) 조각으로 차례대로 나눈다
+function segments(body: string): { narr: boolean; s: string }[] {
+  const out: { narr: boolean; s: string }[] = [];
+  let at = 0;
+  for (const m of body.matchAll(NARRATION)) {
+    out.push({ narr: false, s: body.slice(at, m.index) }, { narr: true, s: m[1].trim() });
+    at = m.index! + m[0].length;
+  }
+  out.push({ narr: false, s: body.slice(at) });
+  return out.filter((x) => x.s.trim());
+}
 
 // 원고 [진행]의 단위. [진행]이 없거나 대사 줄이 하나도 없으면 null(원고 대사 그대로 쓰기를 하지 않는다)
 export function parseUnits(manuscript?: string | null): MsUnit[] | null {
@@ -72,16 +85,18 @@ export function parseUnits(manuscript?: string | null): MsUnit[] | null {
     if (HEADER.test(l)) break;
     const sp = SPEAKER_LINE.exec(l);
     const id = sp ? (who.size ? who.get(sp[1].trim()) : /^[가-힣A-Za-z]{1,10}$/.test(sp[1].trim()) ? sp[1].trim() : undefined) : undefined;
-    if (!sp || !id) {
-      add({ kind: "note", text: l });
-      continue;
+    for (const seg of segments(sp && id ? sp[2] : l)) {
+      if (seg.narr || !id) {
+        add({ kind: "note", text: seg.s.trim() });
+        continue;
+      }
+      let rest = seg.s;
+      for (let d = /^\s*\(([^()]*)\)\s*/.exec(rest); d; d = /^\s*\(([^()]*)\)\s*/.exec(rest)) {
+        if (d[1].trim()) add({ kind: "direction", speaker: id, text: d[1].trim() });
+        rest = rest.slice(d[0].length);
+      }
+      for (const s of splitSentences(rest)) add({ kind: "line", speaker: id, text: s });
     }
-    let rest = sp[2];
-    for (let d = /^\s*\(([^()]*)\)\s*/.exec(rest); d; d = /^\s*\(([^()]*)\)\s*/.exec(rest)) {
-      if (d[1].trim()) add({ kind: "direction", speaker: id, text: d[1].trim() });
-      rest = rest.slice(d[0].length);
-    }
-    for (const s of splitSentences(rest)) add({ kind: "line", speaker: id, text: s });
   }
   return out.some((u) => u.kind === "line") ? out : null;
 }
