@@ -8,7 +8,7 @@ import { fetchBoardImage, type FetchedImage } from "./boardImage.ts";
 import { checkText, describeText } from "./textCheck.ts";
 import { castText, pickReferences, type Bible, type SheetImage } from "./bible.ts";
 import { maskJson, maskSecrets } from "./mask.ts";
-import { beatSpec, type BeatSpec } from "./beats.ts";
+import { beatSpec, pinOverviewBoard, type BeatSpec } from "./beats.ts";
 import { outlineRequest, PROMPT_VERSIONS, reviseRequest, scriptRequest, verifyRequest } from "./prompt.ts";
 import {
   codeCheck, hasErrors, mergeVerification, normalizeOutline, normalizeStoryboard, validateOutline, validateStoryboard, validateVerification,
@@ -241,6 +241,7 @@ export async function runScriptStage(ctx: RunCtx, raw: RawConceptData, opts: { b
   const s = await callText<Storyboard>(ctx, ctx.writer, scriptRequest(bundle, outline, manuscript), validateStoryboard, conceptId, outlineHash, acc, forced);
   if (!s.json) return fail(s.error?.startsWith("schema") ? "script_invalid" : "model_failed", s.error);
   let { storyboard, unconverted } = normalizeStoryboard(s.json, conceptId);
+  storyboard = pinOverviewBoard(storyboard, manuscript); // overview 판서는 원고의 대제목·칠판 내용 그대로
   await setStatus(ctx, job, "scripted");
 
   // 단계 4 검증(검증 모델 + 코드 검사) → error 면 작성 모델이 1회 수정 → 재검증
@@ -255,6 +256,7 @@ export async function runScriptStage(ctx: RunCtx, raw: RawConceptData, opts: { b
     const r = await callText<Storyboard>(ctx, ctx.writer, reviseRequest(bundle, outline, storyboard, errs, manuscript), validateStoryboard, conceptId, sha256(outlineHash + JSON.stringify(storyboard) + JSON.stringify(errs)), acc, forced);
     if (r.json) {
       ({ storyboard, unconverted } = normalizeStoryboard(r.json, conceptId));
+      storyboard = pinOverviewBoard(storyboard, manuscript);
       const v2 = await verify(storyboard);
       if (!v2) return fail("model_failed");
       verification = v2;

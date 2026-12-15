@@ -1,5 +1,5 @@
 // 원고 템플릿별 beat 구성(default·순서·열거). 외부 의존 없는 순수 함수.
-import { BEATS, LIST_BEATS, STEP_BEATS, type BeatKind } from "./types.ts";
+import { BEATS, LIST_BEATS, STEP_BEATS, type BeatKind, type Storyboard } from "./types.ts";
 
 export type Template = "default" | "steps" | "list";
 export interface BeatSpec {
@@ -58,11 +58,49 @@ export function detectTemplate(manuscript?: string | null): Template {
   return m ? (m[1] === "순서" ? "steps" : "list") : "default";
 }
 
-// [대제목] 줄의 값(없거나 비면 null)
+// [대제목](또는 [대주제]·[대주체]) 줄의 값(없거나 비면 null)
+const TITLE = /^\s*\[(?:대제목|대주제|대주체)\]\s*/; // 대주체: 원고에 실제로 쓰인 오타
 export function bigTitle(manuscript?: string | null): string | null {
-  const l = manuscript ? plainLines(manuscript).find((x) => /^\s*\[대제목\]/.test(x)) : undefined;
-  const v = l?.replace(/^\s*\[대제목\]\s*/, "").trim();
+  const l = manuscript ? plainLines(manuscript).find((x) => TITLE.test(x)) : undefined;
+  const v = l?.replace(TITLE, "").trim();
   return v ? v : null;
+}
+
+// [칠판 내용] 다음 줄부터 다음 [머리줄] 전까지의 줄(앞뒤 공백 제거). 맨 앞 빈 줄은 건너뛰고, 줄이 나온 뒤 빈 줄에서 멈춘다
+function boardBlock(lines: string[]): string[] | null {
+  const start = lines.findIndex((l) => l.trim() === "[칠판 내용]");
+  if (start < 0) return null;
+  const out: string[] = [];
+  for (const l of lines.slice(start + 1)) {
+    const t = l.trim();
+    if (t.startsWith("[")) break;
+    if (!t) {
+      if (out.length) break;
+      continue;
+    }
+    out.push(t);
+  }
+  return out;
+}
+
+// 순서·열거 원고의 overview 판서 줄: 대제목(있으면) + [칠판 내용] 줄 그대로. default 원고나 칠판 내용이 없으면 null
+export function boardLines(manuscript?: string | null): string[] | null {
+  if (!manuscript || detectTemplate(manuscript) === "default") return null;
+  const block = boardBlock(plainLines(manuscript));
+  if (!block?.length) return null;
+  const title = bigTitle(manuscript);
+  return title ? [title, ...block] : block;
+}
+
+// 모델이 쓴 overview 글 판서(첫 번째)를 원고의 대제목·칠판 내용으로 바꾼다. 모델이 항목을 고쳐 쓰는 일을 막는다. 바꿀 게 없으면 입력을 그대로 돌려준다
+export function pinOverviewBoard(sb: Storyboard, manuscript?: string | null): Storyboard {
+  const lines = boardLines(manuscript);
+  if (!lines) return sb;
+  const out = structuredClone(sb);
+  const p = out.episodes.flatMap((e) => e.panels).find((x) => x.beat === "overview" && x.board?.kind === "text");
+  if (!p) return sb;
+  p.board = { ...p.board!, lines };
+  return out;
 }
 
 export function countUnits(manuscript: string, t: Template): number {
