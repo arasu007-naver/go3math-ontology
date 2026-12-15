@@ -31,9 +31,12 @@ export function statementParts(html: string): StatementPart[] {
 
 const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
+// 묶음 본문(statement)이 비면(묶음이 아직 없는 개념) 개념 원본 HTML 의 글을 쓴다
+const bodyText = (c: { statement: string; statementHtml?: string }): string => c.statement || clean(c.statementHtml ?? "");
+
 function statementLines(c: { statement: string; statementHtml?: string }): string[] {
   const parts = c.statementHtml ? statementParts(c.statementHtml) : [];
-  if (!parts.some((p) => p.kind === "image")) return [`선생님: ${starToNarration(c.statement) || "(개념 내용 없음)"}`];
+  if (!parts.some((p) => p.kind === "image")) return [`선생님: ${starToNarration(bodyText(c)) || "(개념 내용 없음)"}`];
   const lines = parts.map((p) => (p.kind === "text" ? `선생님: ${starToNarration(p.text)}` : `<img src="${esc(p.src)}" alt="${esc(p.alt)}">`));
   return parts.some((p) => p.kind === "text") ? lines : ["선생님: (개념 내용 없음)", ...lines];
 }
@@ -64,6 +67,6 @@ export function buildDraft(c: { title: string; statement: string; statementHtml?
   const parts = c.statementHtml ? statementParts(c.statementHtml) : [];
   const body: string[] = parts.some((p) => p.kind === "image")
     ? parts.map((p) => (p.kind === "text" ? p.text : `<img src="${esc(p.src)}" alt="${esc(p.alt)}">`))
-    : c.statement ? [c.statement] : [];
+    : bodyText(c) ? [bodyText(c)] : [];
   return [`제목: ${c.title}`, `내용: ${body[0] ?? ""}`.trimEnd(), ...body.slice(1)].join("\n");
 }

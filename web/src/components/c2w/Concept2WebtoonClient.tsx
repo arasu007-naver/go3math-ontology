@@ -281,8 +281,9 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
               원고 작성
             </button>
           )}
-          {tplBtn("steps", "순서")}
-          {tplBtn("list", "열거")}
+          {/* 순서·열거는 여러 개념을 묶는 템플릿: 묶음 모드에서만 */}
+          {mode === "bundle" && tplBtn("steps", "순서")}
+          {mode === "bundle" && tplBtn("list", "열거")}
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto">
         {listMsg && <p className="px-4 py-2 text-xs text-amber-300 border-b border-white/10">{listMsg}</p>}
