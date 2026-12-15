@@ -52,7 +52,13 @@ export async function rebakePanel(o: { raw: Uint8Array | null; composed?: Uint8A
   let layer: PanelLayer;
   let baked: Uint8Array;
   if (o.raw) {
-    layer = { ...o.base, bubbles: o.bubbles.map(placeEditBubble) };
+    // 잘라낼 영역에 걸친 말풍선은 남는 영역 안으로 옮겨 굽는다(완전히 밖이면 빼고) — 그림과 cropLayer 결과가 같은 자리
+    const lo = top, hi = h - bottom;
+    const bubbles = o.bubbles
+      .map(placeEditBubble)
+      .filter((b) => b.rect.y + b.rect.h > lo && b.rect.y < hi)
+      .map((b) => ({ ...b, rect: { ...b.rect, y: Math.min(Math.max(b.rect.y, lo), Math.max(hi - b.rect.h, lo)) } }));
+    layer = { ...o.base, bubbles };
     baked = (await sharpRasterizer().composePanel(o.raw, layer)).png;
   } else {
     if (!o.composed) throw new Error("원본 그림도 합성 그림도 없습니다.");

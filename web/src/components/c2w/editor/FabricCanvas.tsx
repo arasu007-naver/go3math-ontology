@@ -19,7 +19,7 @@ export type FabricCanvasHandle = {
   addCircle(): void;
   addLine(): void;
   addArrow(): void;
-  addImage(dataUrl: string, w: number, h: number): void;
+  addImage(dataUrl: string, w: number, h: number, text?: string): void; // text: 대체 글용 원래 글(수식)
   deleteSelected(): void;
   copy(): void;
   cut(): void;
@@ -256,14 +256,14 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
         const head = new f.Triangle({ left: x + 150, top: y, width: 10 + w * 4, height: 10 + w * 4, angle: 90, fill: colorRef.current, originX: "center", originY: "center" });
         add(new f.Group([line, head], {}));
       },
-      addImage(dataUrl, w, h) {
+      addImage(dataUrl, w, h, text) {
         const f = st.current?.f;
         const cv = c();
         if (!f || !cv) return;
         f.Image.fromURL(dataUrl, (img) => {
           const maxW = cv.getWidth() * 0.8;
           const k = w > maxW ? maxW / w : 1;
-          img.set({ left: (cv.getWidth() - w * k) / 2, top: (cv.getHeight() - h * k) / 2, scaleX: k, scaleY: k });
+          img.set({ left: (cv.getWidth() - w * k) / 2, top: (cv.getHeight() - h * k) / 2, scaleX: k, scaleY: k, data: text ? { text } : undefined });
           add(img);
         });
       },

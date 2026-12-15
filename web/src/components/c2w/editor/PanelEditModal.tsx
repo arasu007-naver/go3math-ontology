@@ -178,7 +178,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, onCancel
           {(crop.top > 0 || crop.bottom > 0) && <button type="button" className="self-start text-xs text-blue-700 underline" onClick={() => setCrop({ top: 0, bottom: 0 })}>되돌리기</button>}
         </fieldset>
       </div>
-      <MathInput color="#222222" onInsert={(u, w, h) => ref.current?.addImage(u, w, h)} />
+      <MathInput color="#222222" onInsert={(u, w, h, t) => ref.current?.addImage(u, w, h, t)} />
     </EditorModal>
   );
 }

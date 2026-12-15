@@ -15,6 +15,7 @@ export type WebtoonView = {
   conceptId: number;
   title: string; // 화면 제목: 웹툰 제목, 없으면 개념 제목
   webtoonTitle: string | null; // 저장된 웹툰 제목
+  conceptTitle: string; // 개념 제목(웹툰 제목이 없을 때 쓰는 값)
   version: number;
   publishedAt: string;
   active: boolean; // 지금 게시 중인 버전인가
@@ -62,6 +63,7 @@ export async function publishedWebtoonView(conceptId: number, version: number | 
     conceptId,
     title: row.webtoon_title?.trim() || String(row.title ?? "").replace(/<[^>]*>/g, "").trim(),
     webtoonTitle: row.webtoon_title ?? null,
+    conceptTitle: String(row.title ?? "").replace(/<[^>]*>/g, "").trim(),
     version: Number(row.version),
     publishedAt: new Date(row.published_at).toISOString(),
     active: !!row.is_active,

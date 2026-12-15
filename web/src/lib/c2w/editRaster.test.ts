@@ -73,3 +73,12 @@ test("boardBackgroundPng: 웹툰 폭·요청 높이의 칠판(가운데는 칠�
   assert.deepEqual((await pixel(png, 400, 300)).slice(0, 3), [0x1f, 0x3a, 0x2c]);
   assert.deepEqual((await pixel(png, 2, 300)).slice(0, 3), [0x6b, 0x44, 0x23]);
 });
+
+test("rebakePanel: 잘라낼 영역에 걸친 말풍선은 남는 영역 안으로 옮겨 굽는다(그림과 텍스트 층이 같은 자리)", async () => {
+  const base: PanelLayer = { panelId: "p", episodeNo: 1, width: 800, height: 600, top: 0, bubbles: [], formulas: [], altText: "" };
+  const r = await rebakePanel({ raw: await solid(800, 600), base, bubbles: [{ speaker: "t", kind: "speech", text: "아래에 걸친 말", rect: { x: 40, y: 450, w: 300, h: 90 } }], overlay: null, crop: { top: 0, bottom: 100 } });
+  assert.equal(r.height, 500);
+  assert.equal(r.layer.bubbles[0].rect.y, 410);
+  const inside = await pixel(r.png, 60, 425); // 옮긴 말풍선(410~500) 안쪽은 흰색(원래 자리 450~ 에는 없는 곳)
+  assert.ok(inside.slice(0, 3).every((v) => v > 230), `inside ${inside}`);
+});

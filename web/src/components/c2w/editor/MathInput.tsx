@@ -8,7 +8,7 @@ import MathView from "@/components/MathView";
 
 const SIZES = [36, 48, 60, 72];
 
-export default function MathInput({ color, previewBg = "#ffffff", fontFamily, onInsert }: { color: string; previewBg?: string; fontFamily?: string; onInsert: (dataUrl: string, width: number, height: number) => void }) {
+export default function MathInput({ color, previewBg = "#ffffff", fontFamily, onInsert }: { color: string; previewBg?: string; fontFamily?: string; onInsert: (dataUrl: string, width: number, height: number, text: string) => void }) {
   const [text, setText] = useState("");
   const [size, setSize] = useState(48);
   const [busy, setBusy] = useState(false);
@@ -26,7 +26,7 @@ export default function MathInput({ color, previewBg = "#ffffff", fontFamily, on
       await new Promise((r) => setTimeout(r, 150)); // MathJax 조판이 끝나기를 잠깐 기다린다
       const rect = el.getBoundingClientRect();
       const url = await toPng(el, { pixelRatio: 1, width: Math.ceil(rect.width), height: Math.ceil(rect.height), style: { margin: "0", transform: "none", background: "transparent" } });
-      onInsert(url, Math.ceil(rect.width), Math.ceil(rect.height));
+      onInsert(url, Math.ceil(rect.width), Math.ceil(rect.height), text);
       setText("");
     } catch (e) {
       setErr(e instanceof Error ? e.message : "수식을 그림으로 바꾸지 못했습니다.");

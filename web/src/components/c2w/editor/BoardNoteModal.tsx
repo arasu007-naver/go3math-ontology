@@ -6,6 +6,7 @@ import { handwriting } from "@/app/fonts";
 import FabricCanvasView, { type CanvasBackground, type FabricCanvasHandle } from "./FabricCanvas";
 import { EditorModal, EditorToolbar, PRIMARY, SECONDARY, pngSize } from "./EditorParts";
 import MathInput from "./MathInput";
+import { altFromCanvas } from "@/lib/c2w/editorAlt";
 
 export type BoardNoteResult = { png: string; canvas: unknown; altText: string };
 type Mode = "board" | "note";
@@ -42,13 +43,6 @@ export const panelHeights = (w: number) => [
   { label: "세로 3:4", h: Math.round((w * 4) / 3) },
 ];
 
-// 대체 글: 글상자 글을 위에서 아래로 이어 붙인다
-function altFrom(json: unknown, mode: Mode): string {
-  const objs = ((json as { objects?: { type?: string; text?: string; top?: number }[] })?.objects ?? []).filter((o) => o.type === "textbox" && o.text?.trim());
-  const text = objs.sort((a, b) => (a.top ?? 0) - (b.top ?? 0)).map((o) => o.text!.trim().replace(/\s+/g, " ")).join(" / ");
-  return `${LOOK[mode].title}: ${text || "그림"}`;
-}
-
 export default function BoardNoteModal({ mode, width, initial, onCancel, onSave }: {
   mode: Mode;
   width: number;
@@ -75,7 +69,7 @@ export default function BoardNoteModal({ mode, width, initial, onCancel, onSave 
       const s = await pngSize(png);
       if (s.width !== width) throw new Error(`그림 폭 ${s.width}px 이 웹툰 폭 ${width}px 과 다릅니다.`);
       const canvas = c.toJSON();
-      await onSave({ png, canvas, altText: altFrom(canvas, mode) });
+      await onSave({ png, canvas, altText: altFromCanvas(canvas, look.title) });
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
       setBusy(false);
@@ -109,7 +103,7 @@ export default function BoardNoteModal({ mode, width, initial, onCancel, onSave 
       <div className="max-h-[70vh] overflow-auto border border-gray-200" style={{ width: width + 2 }}>
         <FabricCanvasView ref={ref} width={width} height={height} background={background} initialJson={initial?.canvas} color={look.color} fontFamily={look.font} onReady={onReady} />
       </div>
-      <MathInput color={look.color} previewBg={mode === "board" ? "#1f3a2c" : "#ffffff"} fontFamily={look.font} onInsert={(u, w, h) => ref.current?.addImage(u, w, h)} />
+      <MathInput color={look.color} previewBg={mode === "board" ? "#1f3a2c" : "#ffffff"} fontFamily={look.font} onInsert={(u, w, h, t) => ref.current?.addImage(u, w, h, t)} />
     </EditorModal>
   );
 }

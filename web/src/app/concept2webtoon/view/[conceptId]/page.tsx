@@ -2,19 +2,23 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import AppHeader from "@/components/AppHeader";
 import RollbackWebtoonButton from "@/components/c2w/RollbackWebtoonButton";
+import ViewerEditClient from "@/components/c2w/ViewerEditClient";
 import { versionParam } from "@/lib/c2w/viewer";
 import { publishedWebtoonView, webtoonVersions } from "@/lib/server/c2wViewerService";
 
 // 게시된 웹툰 뷰어: 활성 게시 버전(?v=N 이면 그 이전 버전)의 세로 스크롤 세그먼트를 순서대로 보여 준다(로그인은 proxy 가 확인).
 // 이미지는 /api/c2w/assets/[id] 가 비공개 버킷에서 읽어 준다. 대사는 화면 낭독기용 숨김 텍스트로 붙인다.
+// ?edit=1 이면 편집 모드(ViewerEditClient): 편집은 초안에 모이고 게시해야 새 버전이 된다.
 export default async function WebtoonViewPage({
   params,
   searchParams,
 }: PageProps<"/concept2webtoon/view/[conceptId]">) {
   const conceptId = Number.parseInt((await params).conceptId, 10);
   if (!Number.isFinite(conceptId) || conceptId <= 0) notFound();
-  const version = versionParam((await searchParams).v);
+  const sp = await searchParams;
+  const version = versionParam(sp.v);
   if (version === undefined) notFound();
+  const editing = sp.edit === "1" && version === null; // 편집 모드는 지금 게시본에서만
   const [view, versions] = await Promise.all([publishedWebtoonView(conceptId, version), webtoonVersions(conceptId)]);
   if (!view) notFound();
   const current = versions.find((x) => x.active);
@@ -27,6 +31,11 @@ export default async function WebtoonViewPage({
         className="min-h-0 flex-1 overflow-y-auto"
         data-testid="c2w-viewer-scroll"
       >
+        {editing ? (
+          <main className="mx-auto max-w-[800px] pb-16" data-testid="c2w-viewer-edit">
+            <ViewerEditClient conceptId={conceptId} conceptTitle={view.conceptTitle} />
+          </main>
+        ) : (
         <main className="mx-auto max-w-[800px] pb-16" data-testid="c2w-viewer">
           <div className="flex items-baseline justify-between gap-3 px-4 py-3">
             <h1 className="text-lg font-semibold">{view.title}</h1>
@@ -39,6 +48,14 @@ export default async function WebtoonViewPage({
               >
                 작업 화면
               </Link>
+              {view.active && version === null && (
+                <>
+                  {" "}
+                  <Link href={`/concept2webtoon/view/${conceptId}?edit=1`} className="ml-1 rounded border border-white/20 px-2 py-0.5 text-gray-200 hover:bg-white/10" data-testid="c2w-viewer-edit-btn">
+                    수정
+                  </Link>
+                </>
+              )}
             </span>
           </div>
           {versions.length > 1 && (
@@ -105,6 +122,7 @@ export default async function WebtoonViewPage({
             </section>
           ))}
         </main>
+        )}
       </div>
     </>
   );

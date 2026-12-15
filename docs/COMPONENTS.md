@@ -73,8 +73,8 @@
 - **EditorModal**: `web/src/components/c2w/editor/EditorParts.tsx` (별칭: EditorToolbar, 편집 도구 막대)
 - **c2wFabricTypes**: `web/src/components/c2w/editor/fabricTypes.ts` (별칭: loadFabric)
 - **MathInput**: `web/src/components/c2w/editor/MathInput.tsx` (별칭: 수식 입력, MathInputBox 이식)
-- **EditorLab**: `web/src/app/concept2webtoon/editor-lab/page.tsx` (별칭: 편집기 임시 확인 페이지)
 - **handwriting**: `web/src/app/fonts.ts` (별칭: 손글씨 폰트, 나눔손글씨 펜)
+- **ViewerEditClient**: `web/src/components/c2w/ViewerEditClient.tsx` (별칭: 뷰어 편집 모드, 웹툰 편집, 수정 버튼)
 - **RollbackWebtoonButton**: `web/src/components/c2w/RollbackWebtoonButton.tsx` (별칭: 이 버전으로 되돌리기)
 - **CartoonFabButton**: `web/src/components/c2w/CartoonFab.tsx` (별칭: 카툰 FAB, useC2wJob, C2wStatusLine)
 - **BibleReviewClient**: `web/src/components/c2w/BibleReviewClient.tsx` (별칭: 캐릭터 바이블 검토 화면)
@@ -243,6 +243,7 @@
 - **c2wLayout**: `web/src/lib/c2w/layout.ts`
 - **c2wEditDraft**: `web/src/lib/c2w/editDraft.ts` (별칭: 초안 모델, draftLayout, cropLayer)
 - **c2wEditRaster**: `web/src/lib/c2w/editRaster.ts` (별칭: rebakePanel, checkUploadPng, 말풍선 다시 굽기)
+- **altFromCanvas**: `web/src/lib/c2w/editorAlt.ts` (별칭: 판서·노트 대체 글)
 - **c2wEditPublish**: `web/src/lib/c2w/editPublish.ts` (별칭: publishDraft, 초안 게시)
 - **c2wBible**: `web/src/lib/c2w/bible.ts` (별칭: DEFAULT_BIBLE, 캐릭터 바이블, sheetSpecs, pickReferences)
 - **c2wBibleRunner**: `web/src/lib/c2w/bibleRunner.ts` (별칭: runBible, approveBible, loadBibleForRender, memoryBibleStore)
