@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Check, Images, Layers, Pencil, X } from "lucide-react";
+import { Check, ExternalLink, Images, Layers, Pencil, X } from "lucide-react";
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import { layoutStoryboard } from "@/lib/c2w/layout";
@@ -354,7 +354,7 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
           {v.mode && <span className="text-[10px] text-gray-400">모드 {v.mode}</span>}
           <span className="text-[10px] text-gray-400">비용 ${v.costUsd.toFixed(4)}</span>
           {v.status === "published" && (
-            <a href={`/concept2webtoon/view/${v.conceptId}`} target="_blank" rel="noopener" data-testid="c2w-view-link" className="text-[10px] text-sky-300 underline">웹툰 보기 →</a>
+            <OpenWebtoonBtn conceptId={v.conceptId} small testId="c2w-view-link" />
           )}
           {v.reasons.map((r) => (
             <span key={r} className="text-[10px] px-1 rounded bg-white/5 text-gray-300">{r}</span>
@@ -402,6 +402,12 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
       <section className="p-4 space-y-4 text-xs">
         {past && d.script && (
           <p className="text-amber-300" data-testid="c2w-past-script">이전 스크립트 v{d.script.version}을 보고 있습니다(현재 v{v.version}). 승인·렌더는 현재 버전에서만 합니다.</p>
+        )}
+        {!past && v.status === "published" && (
+          <div className="flex items-center gap-3 rounded border border-emerald-500/40 bg-emerald-500/5 p-3" data-testid="c2w-published">
+            <p className="font-semibold text-emerald-200">게시 승인된 웹툰입니다.</p>
+            <OpenWebtoonBtn conceptId={v.conceptId} testId="c2w-open-webtoon" />
+          </div>
         )}
         {!past && (scriptGate || publishGate) && (
           <div className="rounded border border-amber-400/40 bg-amber-400/5 p-3 space-y-2" data-testid="c2w-gate">
@@ -564,6 +570,17 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
 function GateBtn({ tone, onClick, children, testId }: { tone: "ok" | "no" | "edit"; onClick: () => void; children: React.ReactNode; testId?: string }) {
   const cls = { ok: "bg-emerald-600 hover:bg-emerald-500", no: "bg-red-600 hover:bg-red-500", edit: "bg-orange-500 hover:bg-orange-400" }[tone];
   return <button type="button" data-testid={testId} onClick={onClick} className={`flex items-center gap-1 rounded-full px-3 py-1 font-semibold text-white ${cls}`}>{children}</button>;
+}
+
+// 게시된 웹툰(뷰어 페이지)을 새 창으로 연다
+function OpenWebtoonBtn({ conceptId, small, testId }: { conceptId: number; small?: boolean; testId?: string }) {
+  const open = () => window.open(`/concept2webtoon/view/${conceptId}`, `c2w-webtoon-${conceptId}`, "noopener");
+  const size = small ? "px-2 py-0.5 text-[10px]" : "px-3 py-1";
+  return (
+    <button type="button" data-testid={testId} onClick={open} className={`flex items-center gap-1 rounded-full bg-sky-600 font-semibold text-white hover:bg-sky-500 ${size}`}>
+      <ExternalLink size={small ? 11 : 14} strokeWidth={3} /> 웹툰 보기
+    </button>
+  );
 }
 
 const IssueLine = ({ i }: { i: Issue }) => <p className={i.severity === "error" ? "text-red-400" : "text-amber-300"}>{i.severity} · {i.type} · {i.detail}{i.suggestion ? ` → ${i.suggestion}` : ""}</p>;
