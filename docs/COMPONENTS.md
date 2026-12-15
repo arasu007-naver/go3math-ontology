@@ -211,10 +211,11 @@
 - **c2wBibleService**: `web/src/lib/server/c2wBibleService.ts`
 - **c2wViewer**: `web/src/lib/c2w/viewer.ts` (별칭: viewerEpisodes)
 - **c2wViewerService**: `web/src/lib/server/c2wViewerService.ts` (별칭: publishedWebtoonView)
-- **c2wImageService**: `web/src/lib/server/c2wImageService.ts` (별칭: 웹 렌더·합성 버튼, planStep, startStep)
+- **c2wImageService**: `web/src/lib/server/c2wImageService.ts` (별칭: 웹 렌더·합성 버튼, planStep, startStep, publishNow, 웹 게시)
 - **c2wApiRoutes**: `web/src/app/api/c2w`
 - **c2wBibleGenerateRoute**: `web/src/app/api/c2w/bible/generate/route.ts` (별칭: 웹 바이블 시트 생성)
 - **c2wManuscriptsRoute**: `web/src/app/api/c2w/manuscripts/route.ts`
+- **c2wPublishRoute**: `web/src/app/api/c2w/jobs/[conceptId]/publish/route.ts` (별칭: 게시하고 보기)
 - **webtoonsApiRoute**: `web/src/app/api/webtoons/[conceptId]/route.ts`
 - **c2wTypes**: `web/src/lib/c2w/types.ts`
 - **c2wBundle**: `web/src/lib/c2w/bundle.ts`

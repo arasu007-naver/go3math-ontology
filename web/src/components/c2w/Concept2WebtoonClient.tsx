@@ -288,8 +288,8 @@ function ConceptPane({ conceptId, scriptId, onListChanged, msgTestId }: { concep
       setMsg(e);
       return e;
     }
-    const d = (await res.json()) as { status: string; issues: Issue[] };
-    setMsg(`저장했습니다: ${C2W_STATUS_LABEL[d.status] ?? d.status}${d.issues.length ? ` (코드 검사 ${d.issues.length}건)` : ""}`);
+    const d = (await res.json()) as { status: string; issues: Issue[]; publishError?: string };
+    setMsg(`저장했습니다: ${C2W_STATUS_LABEL[d.status] ?? d.status}${d.issues.length ? ` (코드 검사 ${d.issues.length}건)` : ""}${d.publishError ? ` — 게시는 하지 못했습니다: ${d.publishError}` : ""}`);
     await Promise.all([loadDetail(), onListChanged()]);
     return null;
   };
@@ -405,8 +405,14 @@ function DetailView({ d, onAct, onRefresh }: { d: Detail; onAct: (b: Record<stri
         )}
         {!past && v.status === "published" && (
           <div className="flex items-center gap-3 rounded border border-emerald-500/40 bg-emerald-500/5 p-3" data-testid="c2w-published">
-            <p className="font-semibold text-emerald-200">게시 승인된 웹툰입니다.</p>
+            <p className="font-semibold text-emerald-200">게시된 웹툰입니다.</p>
             <OpenWebtoonBtn conceptId={v.conceptId} testId="c2w-open-webtoon" />
+          </div>
+        )}
+        {!past && v.status === "approved" && (
+          <div className="flex flex-wrap items-center gap-3 rounded border border-emerald-500/40 bg-emerald-500/5 p-3" data-testid="c2w-approved">
+            <p className="font-semibold text-emerald-200">게시 승인됨 — 아직 게시하지 않았습니다.</p>
+            <PublishOpenBtn conceptId={v.conceptId} disabled={v.running} onDone={onRefresh} />
           </div>
         )}
         {!past && (scriptGate || publishGate) && (
@@ -572,9 +578,44 @@ function GateBtn({ tone, onClick, children, testId }: { tone: "ok" | "no" | "edi
   return <button type="button" data-testid={testId} onClick={onClick} className={`flex items-center gap-1 rounded-full px-3 py-1 font-semibold text-white ${cls}`}>{children}</button>;
 }
 
+const viewerUrl = (conceptId: number) => `/concept2webtoon/view/${conceptId}`;
+
+// 게시 승인됨: 게시한 뒤 새 창으로 연다. 창은 클릭 순간 먼저 열어 둔다(응답 뒤 window.open 은 팝업 차단에 걸린다)
+function PublishOpenBtn({ conceptId, disabled, onDone }: { conceptId: number; disabled?: boolean; onDone: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const run = async () => {
+    setErr(null);
+    setBusy(true);
+    const w = window.open("", `c2w-webtoon-${conceptId}`);
+    if (w) w.opener = null;
+    try {
+      const res = await api(`/api/c2w/jobs/${conceptId}/publish`, { method: "POST" });
+      if (!res.ok) {
+        w?.close();
+        setErr(await errOf(res));
+        return;
+      }
+      if (w) w.location.href = viewerUrl(conceptId);
+      else setErr("새 창이 막혔습니다. 게시는 됐으니 '웹툰 보기'를 눌러 주세요.");
+      await onDone();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button type="button" data-testid="c2w-publish-open" disabled={disabled || busy} onClick={() => void run()} className="flex items-center gap-1 rounded-full bg-sky-600 px-3 py-1 font-semibold text-white hover:bg-sky-500 disabled:opacity-50">
+        <ExternalLink size={14} strokeWidth={3} /> {busy ? "게시 중…" : "게시하고 보기"}
+      </button>
+      {err && <p className="w-full text-red-400" data-testid="c2w-publish-error">{err}</p>}
+    </>
+  );
+}
+
 // 게시된 웹툰(뷰어 페이지)을 새 창으로 연다
 function OpenWebtoonBtn({ conceptId, small, testId }: { conceptId: number; small?: boolean; testId?: string }) {
-  const open = () => window.open(`/concept2webtoon/view/${conceptId}`, `c2w-webtoon-${conceptId}`, "noopener");
+  const open = () => window.open(viewerUrl(conceptId), `c2w-webtoon-${conceptId}`, "noopener");
   const size = small ? "px-2 py-0.5 text-[10px]" : "px-3 py-1";
   return (
     <button type="button" data-testid={testId} onClick={open} className={`flex items-center gap-1 rounded-full bg-sky-600 font-semibold text-white hover:bg-sky-500 ${size}`}>
