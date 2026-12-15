@@ -117,3 +117,14 @@ create table if not exists kg.concept_webtoons (
   unique (concept_id, version)
 );
 create unique index if not exists concept_webtoons_active on kg.concept_webtoons (concept_id) where is_active;
+alter table kg.concept_webtoons add column if not exists title text;   -- 웹툰 제목(개념 제목과 따로, 버전마다)
+
+create table if not exists c2w.webtoon_draft (               -- 뷰어 편집 초안(개념당 1행, 게시하면 지운다)
+  concept_id   bigint primary key,
+  base_version int not null,                                -- 편집을 시작한 게시 버전(게시 때 활성 버전과 다르면 거절)
+  title        text,
+  width        int not null,
+  panels       jsonb not null,                              -- DraftPanel[] (web/src/lib/c2w/editDraft.ts)
+  updated_by   text,
+  updated_at   timestamptz not null default now()
+);

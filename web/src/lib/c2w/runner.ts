@@ -85,6 +85,7 @@ export type ReviewRow = { conceptId: number; scriptId: number | null; gate: "scr
 export type PublishRow = {
   conceptId: number; scriptId: number; bibleVersion: number; manifestKey: string; thumbnailKey: string | null; episodeCount: number; panelCount: number;
   altTexts: Record<string, string>; textLayer: unknown; publishedBy: string;
+  title: string | null; // 웹툰 제목(개념 제목과 따로). 없으면 화면은 개념 제목
 };
 export type WebtoonRow = PublishRow & { id: number; version: number; isActive: boolean; supersededBy: number | null };
 
@@ -102,7 +103,7 @@ export interface C2wStore {
   findPanelAsset(panelHash: string): Promise<AssetRow | null>;
   saveAsset(a: AssetRow): Promise<AssetRow>;
   addReview(r: ReviewRow): Promise<void>;
-  publish(r: PublishRow): Promise<WebtoonRow>; // 기존 활성 행 비활성화 + 새 행
+  publish(r: PublishRow, opts?: { expectActiveVersion?: number }): Promise<WebtoonRow>; // 기존 활성 행 비활성화 + 새 행. expectActiveVersion: 잠금 안에서 활성 버전이 다르면 409
   listWebtoons(conceptId: number): Promise<WebtoonRow[]>; // 그 개념의 게시 행 전부(최신 버전 먼저)
 }
 export interface ObjectStorage {
@@ -487,9 +488,16 @@ const layoutWidth = () => Number(process.env.C2W_WIDTH) || LAYOUT.width; // D7: 
 export type Manifest = {
   conceptId: number; version: number; scriptId: number; bibleVersion: number; composeVersion: string; rasterVersion: string | null; width: number;
   episodes: { no: number; height: number; stripKey: string | null; segments: { no: number; top: number; height: number; panelIds: string[]; key: string; bytes: number | null; format: string }[] }[];
-  panels: { id: string; episodeNo: number; top: number; width: number; height: number; rawKey: string | null; composedKey: string | null; altText: string }[];
+  panels: { id: string; episodeNo: number; top: number; width: number; height: number; rawKey: string | null; composedKey: string | null; altText: string; edit?: PanelEditState }[];
   textLayer: Layout["panels"];
   thumbnailKey: string | null;
+};
+
+// 뷰어 편집 게시가 남기는 패널 편집 상태(앱은 읽지 않는다): 다음 편집에서 원본·말풍선·덧그림·잘라내기·캔버스를 되살린다
+export type PanelEditState = {
+  source: "board" | "note" | "edited";
+  rawKey?: string | null; baseKey?: string; editLayer?: Layout["panels"][number]; overlay?: unknown; crop?: { top: number; bottom: number }; // edited
+  canvas?: unknown; // board·note
 };
 
 const MIME = { webp: "image/webp", png: "image/png" } as const;
@@ -609,11 +617,17 @@ export async function runPublish(ctx: RunCtx, conceptId: number, actor: string):
   const webtoon = await ctx.store.publish({
     conceptId, scriptId: script.id, bibleVersion: mVersion || ctx.bible?.version || ctx.bibleVersion || 0, manifestKey: manifest.storageKey, thumbnailKey: `${storageBase(ctx.env, conceptId, script.version)}thumbnail.webp`,
     episodeCount: script.storyboard.episodes.length, panelCount: panels.length, altTexts: Object.fromEntries(panels.map((p) => [p.id, p.altText])), textLayer: layout.panels, publishedBy: actor,
+    title: await inheritTitle(ctx.store, conceptId),
   });
   job.status = "published";
   job.lastJobRunId = ctx.jobRunId;
   await ctx.store.saveJob(job);
   return { conceptId, status: "published", reasons: job.reviewReasons, apiCalls: 0, costUsd: 0, scriptId: script.id, webtoon };
+}
+
+// 웹툰 제목은 버전마다 저장되고 새 게시는 지금 활성 버전의 제목을 이어받는다
+export async function inheritTitle(store: C2wStore, conceptId: number): Promise<string | null> {
+  return (await store.listWebtoons(conceptId)).find((w) => w.isActive)?.title ?? null;
 }
 
 // 되돌리기: 이전 게시 버전의 내용(스크립트·매니페스트·대체 텍스트·텍스트 레이어)을 새 버전으로 다시 게시한다.
@@ -626,7 +640,7 @@ export async function rollbackPublish(store: C2wStore, conceptId: number, versio
   const t = target;
   return store.publish({
     conceptId, scriptId: t.scriptId, bibleVersion: t.bibleVersion, manifestKey: t.manifestKey, thumbnailKey: t.thumbnailKey,
-    episodeCount: t.episodeCount, panelCount: t.panelCount, altTexts: t.altTexts, textLayer: t.textLayer, publishedBy: actor,
+    episodeCount: t.episodeCount, panelCount: t.panelCount, altTexts: t.altTexts, textLayer: t.textLayer, publishedBy: actor, title: t.title,
   });
 }
 

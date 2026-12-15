@@ -10,14 +10,25 @@ const fake = (failTimes = 0) => {
   return { calls, pool: { query: async (sql: string) => { calls.push(sql); if (left > 0) { left--; throw new Error("boom"); } return {}; } } };
 };
 
-test("프로세스당 한 번만 DDL 두 문장을 실행한다", async () => {
+test("프로세스당 한 번만 DDL 네 문장을 실행한다", async () => {
   resetEnsureC2wColumns();
   const { calls, pool } = fake();
   await ensureC2wColumns(pool);
   await ensureC2wColumns(pool);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
   assert.match(calls[0], /add column if not exists manuscript text/);
   assert.match(calls[1], /create index if not exists c2w_script_manuscript/);
+  assert.match(calls[2], /concept_webtoons add column if not exists title text/);
+  assert.match(calls[3], /create table if not exists c2w.webtoon_draft/);
+});
+
+test("예전 DDL 목록으로 기억된 결과가 있으면(dev 코드 다시 불러오기) 새 목록으로 다시 실행한다", async () => {
+  const g = globalThis as unknown as { __c2wColumnsReady?: Promise<void> | null; __c2wColumnsDdl?: string };
+  g.__c2wColumnsReady = Promise.resolve();
+  g.__c2wColumnsDdl = "예전 목록";
+  const { calls, pool } = fake();
+  await ensureC2wColumns(pool);
+  assert.equal(calls.length, 4);
 });
 
 test("실패하면 다음 호출 때 다시 실행한다", async () => {
@@ -25,7 +36,7 @@ test("실패하면 다음 호출 때 다시 실행한다", async () => {
   const { calls, pool } = fake(1);
   await assert.rejects(ensureC2wColumns(pool));
   await ensureC2wColumns(pool);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 5); // 첫 문장 실패 1 + 다시 네 문장
 });
 
 test("열 누락 오류를 알아본다", () => {

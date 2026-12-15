@@ -67,6 +67,14 @@
 - **ConceptSearchDock**: `web/src/components/p2c/ConceptSearchDock.tsx`
 - **Index2ConceptsClient**: `web/src/components/i2c/Index2ConceptsClient.tsx`
 - **Concept2WebtoonClient**: `web/src/components/c2w/Concept2WebtoonClient.tsx`
+- **FabricCanvasView**: `web/src/components/c2w/editor/FabricCanvas.tsx` (별칭: 편집기 캔버스, fabric 캔버스, PortraitModeCanvas 이식)
+- **BoardNoteModal**: `web/src/components/c2w/editor/BoardNoteModal.tsx` (별칭: 판서 추가 모달, 노트 추가 모달)
+- **PanelEditModal**: `web/src/components/c2w/editor/PanelEditModal.tsx` (별칭: 패널 편집 모달, 말풍선 편집)
+- **EditorModal**: `web/src/components/c2w/editor/EditorParts.tsx` (별칭: EditorToolbar, 편집 도구 막대)
+- **c2wFabricTypes**: `web/src/components/c2w/editor/fabricTypes.ts` (별칭: loadFabric)
+- **MathInput**: `web/src/components/c2w/editor/MathInput.tsx` (별칭: 수식 입력, MathInputBox 이식)
+- **handwriting**: `web/src/app/fonts.ts` (별칭: 손글씨 폰트, 나눔손글씨 펜)
+- **ViewerEditClient**: `web/src/components/c2w/ViewerEditClient.tsx` (별칭: 뷰어 편집 모드, 웹툰 편집, 수정 버튼)
 - **RollbackWebtoonButton**: `web/src/components/c2w/RollbackWebtoonButton.tsx` (별칭: 이 버전으로 되돌리기)
 - **CartoonFabButton**: `web/src/components/c2w/CartoonFab.tsx` (별칭: 카툰 FAB, useC2wJob, C2wStatusLine)
 - **BibleReviewClient**: `web/src/components/c2w/BibleReviewClient.tsx` (별칭: 캐릭터 바이블 검토 화면)
@@ -220,6 +228,12 @@
 - **c2wManuscriptsRoute**: `web/src/app/api/c2w/manuscripts/route.ts`
 - **c2wPublishRoute**: `web/src/app/api/c2w/jobs/[conceptId]/publish/route.ts` (별칭: 게시하고 보기)
 - **c2wRollbackRoute**: `web/src/app/api/c2w/jobs/[conceptId]/rollback/route.ts` (별칭: 게시 되돌리기)
+- **c2wEditService**: `web/src/lib/server/c2wEditService.ts` (별칭: 뷰어 편집 서비스, openDraft, publishDraftNow, 편집 초안)
+- **c2wDraftRoute**: `web/src/app/api/c2w/webtoons/[conceptId]/draft/route.ts` (별칭: 편집 초안 열기·제목·버리기)
+- **c2wDraftPanelsRoute**: `web/src/app/api/c2w/webtoons/[conceptId]/draft/panels/route.ts` (별칭: 판서·노트 추가, 패널 편집 API)
+- **c2wDraftPublishRoute**: `web/src/app/api/c2w/webtoons/[conceptId]/draft/publish/route.ts` (별칭: 편집 초안 게시)
+- **c2wBoardBgRoute**: `web/src/app/api/c2w/webtoons/board-bg/route.ts` (별칭: 칠판 바탕)
+- **c2wEditBody**: `web/src/app/api/c2w/webtoons/edit-body.ts` (별칭: PngDataUrl, 편집 요청 본문)
 - **webtoonsApiRoute**: `web/src/app/api/webtoons/[conceptId]/route.ts`
 - **c2wTypes**: `web/src/lib/c2w/types.ts`
 - **c2wBundle**: `web/src/lib/c2w/bundle.ts`
@@ -227,6 +241,10 @@
 - **c2wValidate**: `web/src/lib/c2w/validate.ts`
 - **c2wPrompt**: `web/src/lib/c2w/prompt.ts`
 - **c2wLayout**: `web/src/lib/c2w/layout.ts`
+- **c2wEditDraft**: `web/src/lib/c2w/editDraft.ts` (별칭: 초안 모델, draftLayout, cropLayer)
+- **c2wEditRaster**: `web/src/lib/c2w/editRaster.ts` (별칭: rebakePanel, checkUploadPng, 말풍선 다시 굽기)
+- **altFromCanvas**: `web/src/lib/c2w/editorAlt.ts` (별칭: 판서·노트 대체 글)
+- **c2wEditPublish**: `web/src/lib/c2w/editPublish.ts` (별칭: publishDraft, 초안 게시)
 - **c2wBible**: `web/src/lib/c2w/bible.ts` (별칭: DEFAULT_BIBLE, 캐릭터 바이블, sheetSpecs, pickReferences)
 - **c2wBibleRunner**: `web/src/lib/c2w/bibleRunner.ts` (별칭: runBible, approveBible, loadBibleForRender, memoryBibleStore)
 - **c2wBibleImages**: `web/src/lib/c2w/server/bibleImages.ts` (별칭: loadProvidedImages, 바이블 참조 그림 읽기)
