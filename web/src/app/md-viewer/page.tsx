@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useMemo, useEffect, useCallback } from "react";
+import { useState, useRef, useMemo, useEffect, useCallback, createContext, useContext } from "react";
 import AppHeader from "@/components/AppHeader";
 import {
   FolderOpen,
@@ -17,12 +17,95 @@ import {
   Minimize2,
   HelpCircle,
   ExternalLink,
+  RefreshCw,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkMath from "remark-math";
 import remarkGfm from "remark-gfm";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
+import { lineStartOffset, sliceLines } from "@/lib/mdViewer";
+
+type HastNode = {
+  type: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+  position?: { start: { line: number }; end: { line: number } };
+};
+
+// root 의 최상위 element 를 원문 라인 범위가 담긴 div 로 감싼다 (position 없는 노드는 직전 블록에 붙인다)
+function rehypeLineBlocks() {
+  return (tree: HastNode) => {
+    const out: HastNode[] = [];
+    let last: HastNode | null = null;
+    for (const child of tree.children ?? []) {
+      if (child.type !== "element") {
+        out.push(child);
+        continue;
+      }
+      if (!child.position) {
+        if (last) {
+          last.children!.push(child);
+        } else {
+          out.push(child);
+        }
+        continue;
+      }
+      last = {
+        type: "element",
+        tagName: "div",
+        properties: {
+          className: ["md-line-block"],
+          dataLineStart: child.position.start.line,
+          dataLineEnd: child.position.end.line,
+        },
+        children: [child],
+      };
+      out.push(last);
+    }
+    tree.children = out;
+  };
+}
+
+type LineCtxValue = {
+  anchor: { start: number; end: number } | null;
+  onLineClick: (start: number, end: number) => void;
+};
+const LineCtx = createContext<LineCtxValue>({ anchor: null, onLineClick: () => {} });
+
+function LineDiv(props: React.HTMLAttributes<HTMLDivElement>) {
+  const { children, ...restProps } = props;
+  const rest = restProps as Record<string, unknown>;
+  delete rest.node;
+  const ctx = useContext(LineCtx);
+  const startAttr = rest["data-line-start"];
+  if (startAttr === undefined) return <div {...restProps}>{children}</div>;
+  const start = Number(startAttr);
+  const end = Number(rest["data-line-end"]);
+  const selected = ctx.anchor?.start === start && ctx.anchor?.end === end;
+  return (
+    <div className="md-line-block flex gap-3 items-start" data-line-start={start} data-line-end={end}>
+      <button
+        type="button"
+        data-testid="md-line-number"
+        data-line-start={start}
+        data-line-end={end}
+        title={`${start}–${end}행`}
+        onClick={() => ctx.onLineClick(start, end)}
+        className={`shrink-0 w-10 text-right font-mono text-[10px] pt-1 select-none cursor-pointer transition-colors ${
+          selected ? "text-emerald-300 bg-emerald-500/20 rounded" : "text-gray-500 hover:text-orange-400"
+        }`}
+      >
+        {start}
+      </button>
+      <div className="flex-1 min-w-0">{children}</div>
+    </div>
+  );
+}
+
+type StorageItem = { key: string; name: string };
+type StoragePage = { page: number; totalPages: number; total: number; items: StorageItem[] };
 
 const SAMPLE_MD_MATH = `# 고등수학 & LaTeX 수식 뷰어 샘플
 
@@ -90,6 +173,14 @@ export default function MdViewerPage() {
   const [copied, setCopied] = useState<boolean>(false);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" | "info" } | null>(null);
   const [layoutMode, setLayoutMode] = useState<"stacked" | "split">("stacked");
+  const [storage, setStorage] = useState<StoragePage>({ page: 1, totalPages: 1, total: 0, items: [] });
+  const [storageLoading, setStorageLoading] = useState<boolean>(true);
+  const [storageLoaded, setStorageLoaded] = useState<boolean>(false);
+  const [chipLoadingKey, setChipLoadingKey] = useState<string | null>(null);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [rangeMode, setRangeMode] = useState<boolean>(false);
+  const [anchorState, setAnchorState] = useState<{ start: number; end: number; content: string } | null>(null);
+  const anchor = anchorState && anchorState.content === mdContent ? anchorState : null;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -100,6 +191,90 @@ export default function MdViewerPage() {
       setToast((prev) => (prev?.message === message ? null : prev));
     }, 3500);
   }, []);
+
+  // 저장소 MD 목록 페이지 조회
+  const loadStoragePage = useCallback(
+    async (page: number) => {
+      try {
+        const res = await fetch(`/api/md-viewer/files?page=${page}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as StoragePage;
+        setStorage({ page: data.page, totalPages: data.totalPages, total: data.total, items: data.items });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "MD 목록 조회 실패";
+        showToast(`저장소 목록 오류: ${msg}`, "error");
+      } finally {
+        setStorageLoading(false);
+        setStorageLoaded(true);
+      }
+    },
+    [showToast],
+  );
+
+  const fetchStoragePage = (page: number) => {
+    setStorageLoading(true);
+    return loadStoragePage(page);
+  };
+
+  useEffect(() => {
+    // 마운트 직후 첫 페이지: 동기 setState 를 피하려고 한 틱 미룬다
+    const t = setTimeout(() => void loadStoragePage(1), 0);
+    return () => clearTimeout(t);
+  }, [loadStoragePage]);
+
+  const handleChipClick = async (key: string) => {
+    setChipLoadingKey(key);
+    try {
+      const res = await fetch(`/api/md-viewer/file?key=${encodeURIComponent(key)}`);
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || `HTTP ${res.status}`);
+      }
+      const content = await res.text();
+      const fileName = key.split("/").pop() || key;
+      setMdContent(content);
+      setLoadedFileName(fileName);
+      setActiveKey(key);
+      showToast(`'${fileName}' 저장소에서 로드 완료! (${content.length.toLocaleString()} 자)`, "success");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "파일 조회 실패";
+      showToast(`저장소 로드 오류: ${msg}`, "error");
+    } finally {
+      setChipLoadingKey(null);
+    }
+  };
+
+  // 뷰어 라인넘버 클릭: 범위 선택 모드면 복사, 아니면 편집기 커서 이동
+  const handleLineClick = useCallback(
+    (start: number, end: number) => {
+      if (rangeMode) {
+        if (!anchor) {
+          setAnchorState({ start, end, content: mdContent });
+          showToast(`시작 ${start}행 선택 — 끝 라인을 클릭하세요`, "info");
+          return;
+        }
+        const l1 = Math.min(anchor.start, start);
+        const l2 = Math.max(anchor.end, end);
+        setAnchorState(null);
+        navigator.clipboard
+          .writeText(sliceLines(mdContent, l1, l2))
+          .then(() => showToast(`${l1}–${l2}행을 클립보드에 복사했습니다.`, "success"))
+          .catch(() => showToast("클립보드 복사 실패", "error"));
+        return;
+      }
+      const ta = textareaRef.current;
+      if (!ta) return;
+      const o = lineStartOffset(mdContent, start);
+      ta.focus();
+      ta.setSelectionRange(o, o);
+      const lh = parseFloat(getComputedStyle(ta).lineHeight) || 20;
+      ta.scrollTop = Math.max(0, (start - 1) * lh - ta.clientHeight / 3);
+    },
+    [rangeMode, anchor, mdContent, showToast],
+  );
+
+  const lineCtx = useMemo(() => ({ anchor, onLineClick: handleLineClick }), [anchor, handleLineClick]);
+  const mdComponents = useMemo(() => ({ div: LineDiv }), []);
 
   // 1. 파일 선택 핸들러
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -114,6 +289,7 @@ export default function MdViewerPage() {
       if (typeof content === "string") {
         setMdContent(content);
         setLoadedFileName(fileName);
+        setActiveKey(null);
         showToast(`'${fileName}' 파일을 불러왔습니다. (${content.length.toLocaleString()} 자)`, "success");
       }
     };
@@ -178,6 +354,7 @@ export default function MdViewerPage() {
 
       setMdContent(content);
       setLoadedFileName(sourceName);
+      setActiveKey(null);
       showToast(`'${sourceName}' URL로부터 로드 완료! (${content.length.toLocaleString()} 자)`, "success");
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : "파일 다운로드 실패";
@@ -218,6 +395,7 @@ export default function MdViewerPage() {
     if (window.confirm("편집기 내용을 모두 비우시겠습니까?")) {
       setMdContent("");
       setLoadedFileName("");
+      setActiveKey(null);
       showToast("내용이 초기화되었습니다.", "info");
     }
   };
@@ -226,6 +404,7 @@ export default function MdViewerPage() {
   const handleLoadSample = () => {
     setMdContent(SAMPLE_MD_MATH);
     setLoadedFileName("sample-math.md");
+    setActiveKey(null);
     showToast("샘플 수식 Markdown을 불러왔습니다.", "success");
   };
 
@@ -286,6 +465,70 @@ export default function MdViewerPage() {
       )}
 
       <main className="flex-1 flex flex-col p-4 md:p-6 gap-4 overflow-hidden">
+        {/* 저장소 MD 목록 (페이지네이션 + 칩) */}
+        <section className="glass p-3 rounded-2xl border border-white/10 flex flex-wrap items-start gap-2.5 shrink-0 shadow-lg">
+          <div className="flex items-center gap-2 text-xs font-mono text-gray-300 shrink-0 py-1">
+            <span>storage: mathpix/</span>
+            <span className="text-gray-500">총 {storage.total}개</span>
+            {(storageLoading || chipLoadingKey) && <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-400" />}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => fetchStoragePage(storage.page - 1)}
+              disabled={storage.page <= 1 || storageLoading}
+              className="px-2.5 py-1 rounded-lg border border-white/10 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed text-gray-300 text-xs"
+            >
+              이전
+            </button>
+            <span className="text-xs font-mono text-gray-400">
+              {storage.page} / {storage.totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => fetchStoragePage(storage.page + 1)}
+              disabled={storage.page >= storage.totalPages || storageLoading}
+              className="px-2.5 py-1 rounded-lg border border-white/10 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed text-gray-300 text-xs"
+            >
+              다음
+            </button>
+            <button
+              type="button"
+              onClick={() => fetchStoragePage(storage.page)}
+              aria-label="새로고침"
+              title="새로고침"
+              className="p-1.5 rounded-lg border border-white/10 hover:bg-white/10 text-gray-300"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex-1 min-w-[240px] flex flex-wrap gap-1.5 max-h-[4.5rem] overflow-y-auto">
+            {storage.items.map((item) => {
+              const active = activeKey === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  aria-pressed={active}
+                  title={item.key}
+                  onClick={() => handleChipClick(item.key)}
+                  className={`flex items-center gap-1 px-3 py-1 rounded-full border text-xs font-mono max-w-[240px] transition-all ${
+                    active
+                      ? "bg-orange-500/30 border-orange-500/60 text-orange-100"
+                      : "bg-white/5 border-white/10 text-gray-300 hover:bg-white/10"
+                  }`}
+                >
+                  {chipLoadingKey === item.key && <Loader2 className="w-3 h-3 animate-spin shrink-0" />}
+                  <span className="truncate">{item.name}</span>
+                </button>
+              );
+            })}
+            {storageLoaded && !storageLoading && storage.items.length === 0 && (
+              <span className="text-xs text-gray-500 py-1">mathpix/ 아래 md 파일이 없습니다</span>
+            )}
+          </div>
+        </section>
+
         {/* ======================================================== */}
         {/* 1. 상위 한 줄: [파일 선택] (md file url text input) [Load] */}
         {/* ======================================================== */}
@@ -501,6 +744,22 @@ export default function MdViewerPage() {
             {/* 뷰어 헤더 바 */}
             <div className="px-4 py-2 bg-white/5 border-b border-white/5 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-pressed={rangeMode}
+                  onClick={() => {
+                    setRangeMode((v) => !v);
+                    setAnchorState(null);
+                  }}
+                  title="라인넘버를 두 번 클릭해 범위를 복사합니다."
+                  className={`px-2.5 py-1 rounded-lg border text-xs font-medium transition-all ${
+                    rangeMode
+                      ? "bg-emerald-500/30 border-emerald-500/60 text-emerald-100"
+                      : "border-white/10 hover:bg-white/10 text-gray-300"
+                  }`}
+                >
+                  범위 선택
+                </button>
                 <Sparkles className="w-4 h-4 text-emerald-400" />
                 <span className="text-xs font-bold text-gray-200">Markdown & LaTeX 수식 렌더링 뷰어</span>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-semibold text-emerald-400">
@@ -514,10 +773,12 @@ export default function MdViewerPage() {
             <div className="flex-1 overflow-y-auto p-6 md:p-8 bg-[#090d16]/80 selection:bg-blue-500/30">
               {mdContent.trim() ? (
                 <div className="max-w-4xl mx-auto prose prose-invert prose-orange text-gray-200 text-sm leading-relaxed space-y-4">
+                  <LineCtx.Provider value={lineCtx}>
                   <ReactMarkdown
                     remarkPlugins={[remarkMath, remarkGfm]}
-                    rehypePlugins={[rehypeKatex]}
+                    rehypePlugins={[rehypeKatex, rehypeLineBlocks]}
                     components={{
+                      ...mdComponents,
                       // 헤딩 스타일 커스텀
                       h1: ({ children }) => (
                         <h1 className="text-xl md:text-2xl font-extrabold text-white border-b border-white/10 pb-2 mb-4 mt-2 tracking-tight">
@@ -600,6 +861,7 @@ export default function MdViewerPage() {
                   >
                     {mdContent}
                   </ReactMarkdown>
+                  </LineCtx.Provider>
                 </div>
               ) : (
                 <div className="h-full flex flex-col items-center justify-center text-center p-8 text-gray-500">

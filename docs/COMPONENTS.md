@@ -150,6 +150,7 @@
 - **officeManager**: `web/src/lib/server/officeManager.ts`
 - **mathpix**: `web/src/lib/server/mathpix.ts`
 - **s3**: `web/src/lib/server/s3.ts`
+- **mdViewer**: `web/src/lib/mdViewer.ts`
 - **workLog**: `web/src/lib/server/workLog.ts`
 - **embedding**: `web/src/lib/server/embedding.ts`
 - **localLlm**: `web/src/lib/server/localLlm.ts`
@@ -228,6 +229,8 @@
 - **c2wBibleGenerateRoute**: `web/src/app/api/c2w/bible/generate/route.ts` (별칭: 웹 바이블 시트 생성)
 - **c2wManuscriptsRoute**: `web/src/app/api/c2w/manuscripts/route.ts`
 - **c2wPublishRoute**: `web/src/app/api/c2w/jobs/[conceptId]/publish/route.ts` (별칭: 게시하고 보기)
+- **mdViewerFilesRoute**: `web/src/app/api/md-viewer/files/route.ts`
+- **mdViewerFileRoute**: `web/src/app/api/md-viewer/file/route.ts`
 - **c2wRollbackRoute**: `web/src/app/api/c2w/jobs/[conceptId]/rollback/route.ts` (별칭: 게시 되돌리기)
 - **c2wEditService**: `web/src/lib/server/c2wEditService.ts` (별칭: 뷰어 편집 서비스, openDraft, publishDraftNow, 편집 초안)
 - **c2wDraftRoute**: `web/src/app/api/c2w/webtoons/[conceptId]/draft/route.ts` (별칭: 편집 초안 열기·제목·버리기)
