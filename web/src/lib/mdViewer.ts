@@ -90,3 +90,8 @@ export function splitMdChunks(text: string, targetLines = MD_CHUNK_TARGET_LINES)
   push(chunkStart, lines.length);
   return chunks;
 }
+
+/** md key 의 라인 TOC 파일 key (admin-web miner 규칙: .md → .toc.json) */
+export function tocKeyOf(mdKey: string): string {
+  return mdKey.replace(/\.md$/i, ".toc.json");
+}

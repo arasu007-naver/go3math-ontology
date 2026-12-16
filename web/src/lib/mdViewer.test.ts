@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MD_VIEWER_PAGE_SIZE, paginateMdKeys, isAllowedMdKey, sliceLines, lineStartOffset, splitMdChunks, MD_CHUNK_TARGET_LINES } from "./mdViewer.ts";
+import { MD_VIEWER_PAGE_SIZE, paginateMdKeys, isAllowedMdKey, sliceLines, lineStartOffset, splitMdChunks, MD_CHUNK_TARGET_LINES, tocKeyOf } from "./mdViewer.ts";
 
 const fifty = Array.from({ length: 50 }, (_, i) => `mathpix/f${String(i).padStart(2, "0")}.md`);
 
@@ -82,4 +82,8 @@ test("splitMdChunks keeps fence, math, indented continuation", () => {
   cs = splitMdChunks("- item\n\n  continued\n\nnext", 1);
   assert.equal(chunkOf(cs, "  continued"), chunkOf(cs, "- item"));
   assert.notEqual(chunkOf(cs, "next"), chunkOf(cs, "- item"));
+});
+test("tocKeyOf maps .md to .toc.json", () => {
+  assert.equal(tocKeyOf("mathpix/X.md"), "mathpix/X.toc.json");
+  assert.equal(tocKeyOf("mathpix/X.MD"), "mathpix/X.toc.json");
 });

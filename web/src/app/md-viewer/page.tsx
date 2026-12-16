@@ -13,11 +13,10 @@ import {
   Check,
   AlertCircle,
   Loader2,
-  Maximize2,
-  Minimize2,
+  ChevronLeft,
+  ChevronRight,
   HelpCircle,
   ExternalLink,
-  RefreshCw,
 } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import type { PluggableList } from "unified";
@@ -25,6 +24,7 @@ import remarkMath from "remark-math";
 import remarkGfm from "remark-gfm";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
+import TocBuilder, { type PickTarget, type TocData } from "@/components/md-viewer/TocBuilder";
 import { lineStartOffset, sliceLines, splitMdChunks, type MdChunk } from "@/lib/mdViewer";
 
 type HastNode = {
@@ -235,8 +235,52 @@ const MdRenderedView = memo(function MdRenderedView({
   );
 });
 
-type StorageItem = { key: string; name: string };
-type StoragePage = { page: number; totalPages: number; total: number; items: StorageItem[] };
+type DocEntry = { id: string; name: string; main_stem: string; status: string };
+
+const DOC_PAGE_SIZE = 10;
+const EMPTY_TOC: TocData = { bookTitle: "", chapters: [] };
+
+// /api/docs?id= 의 페이지 TOC (라인 TOC 의 초기 단원 구조로만 쓴다)
+type PageToc = {
+  chapters?: {
+    chapterId?: string;
+    chapterTitle?: string;
+    sections?: { sectionId?: string; sectionTitle?: string; items?: { name?: string }[] }[];
+  }[];
+};
+
+// 라인 TOC 가 아직 없으면 페이지 TOC 의 단원 구조를 가져와 라인만 비운 채 시작한다
+function seedLineToc(pageToc: PageToc | null, bookTitle: string, mdKey: string): TocData {
+  return {
+    bookTitle,
+    mdKey,
+    chapters: (pageToc?.chapters ?? []).map((ch) => ({
+      chapterId: ch.chapterId ?? "",
+      chapterTitle: ch.chapterTitle ?? "",
+      startLine: 0,
+      endLine: 0,
+      sections: (ch.sections ?? []).map((sec) => ({
+        sectionId: sec.sectionId ?? "",
+        sectionTitle: sec.sectionTitle ?? "",
+        startLine: 0,
+        endLine: 0,
+        items: (sec.items ?? []).map((it) => ({ name: it.name ?? "", startLine: 0, endLine: 0 })),
+      })),
+    })),
+  };
+}
+
+// 로컬 파일/URL/샘플: 파일 stem 제목의 대단원 하나(1 ~ 총 줄 수)로 시작
+function localLineToc(fileName: string, content: string): TocData {
+  const stem = fileName.replace(/\.[^.]+$/, "") || fileName;
+  return {
+    bookTitle: stem,
+    mdKey: undefined,
+    chapters: [
+      { chapterId: "1", chapterTitle: stem, startLine: 1, endLine: content ? content.split("\n").length : 0, sections: [] },
+    ],
+  };
+}
 
 const SAMPLE_MD_MATH = `# 고등수학 & LaTeX 수식 뷰어 샘플
 
@@ -303,12 +347,19 @@ export default function MdViewerPage() {
   const [loadedFileName, setLoadedFileName] = useState<string>("sample-math.md");
   const [copied, setCopied] = useState<boolean>(false);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" | "info" } | null>(null);
-  const [layoutMode, setLayoutMode] = useState<"stacked" | "split">("stacked");
-  const [storage, setStorage] = useState<StoragePage>({ page: 1, totalPages: 1, total: 0, items: [] });
-  const [storageLoading, setStorageLoading] = useState<boolean>(true);
-  const [storageLoaded, setStorageLoaded] = useState<boolean>(false);
-  const [chipLoadingKey, setChipLoadingKey] = useState<string | null>(null);
-  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [entries, setEntries] = useState<DocEntry[]>([]);
+  const [docsLoading, setDocsLoading] = useState<boolean>(true);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [totalPages, setTotalPages] = useState<number>(0);
+  const [totalItems, setTotalItems] = useState<number>(0);
+  const [chipLoadingId, setChipLoadingId] = useState<string | null>(null);
+  const [selectedEntry, setSelectedEntry] = useState<DocEntry | null>(null);
+  const [activeMdKey, setActiveMdKey] = useState<string | null>(null);
+  const [lineToc, setLineToc] = useState<TocData>(EMPTY_TOC);
+  const [savingLineToc, setSavingLineToc] = useState<boolean>(false);
+  const [pickTarget, setPickTarget] = useState<PickTarget | null>(null);
+  const [jumpLine, setJumpLine] = useState<{ line: number; content: string } | null>(null);
+  const searchCursorRef = useRef<{ title: string; line: number } | null>(null);
   const [rangeMode, setRangeMode] = useState<boolean>(false);
   const [anchorState, setAnchorState] = useState<{ start: number; end: number; content: string } | null>(null);
   const [docVersion, setDocVersion] = useState<number>(0);
@@ -365,61 +416,205 @@ export default function MdViewerPage() {
     }, 3500);
   }, []);
 
-  // 저장소 MD 목록 페이지 조회
-  const loadStoragePage = useCallback(
+  // 문서 목록(kind='main') 페이지 조회
+  const loadDocPage = useCallback(
     async (page: number) => {
+      setDocsLoading(true);
       try {
-        const res = await fetch(`/api/md-viewer/files?page=${page}`);
+        const res = await fetch(`/api/docs?page=${page}&page_size=${DOC_PAGE_SIZE}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as StoragePage;
-        setStorage({ page: data.page, totalPages: data.totalPages, total: data.total, items: data.items });
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "MD 목록 조회 실패";
-        showToast(`저장소 목록 오류: ${msg}`, "error");
+        const data = (await res.json()) as { entries: DocEntry[]; page: number; total: number; total_pages: number };
+        setEntries(data.entries ?? []);
+        setCurrentPage(data.page ?? page);
+        setTotalItems(data.total ?? 0);
+        setTotalPages(data.total_pages ?? 0);
+      } catch {
+        showToast("문서 목록을 가져오는데 실패했습니다.", "error");
       } finally {
-        setStorageLoading(false);
-        setStorageLoaded(true);
+        setDocsLoading(false);
       }
     },
     [showToast],
   );
 
-  const fetchStoragePage = (page: number) => {
-    setStorageLoading(true);
-    return loadStoragePage(page);
-  };
-
   useEffect(() => {
     // 마운트 직후 첫 페이지: 동기 setState 를 피하려고 한 틱 미룬다
-    const t = setTimeout(() => void loadStoragePage(1), 0);
+    const t = setTimeout(() => void loadDocPage(1), 0);
     return () => clearTimeout(t);
-  }, [loadStoragePage]);
+  }, [loadDocPage]);
 
-  const handleChipClick = async (key: string) => {
-    setChipLoadingKey(key);
+  // 문서 목록이 아닌 경로(파일/URL/샘플/초기화)로 문서를 바꾸면 선택을 푼다
+  const clearSelection = () => {
+    setSelectedEntry(null);
+    setActiveMdKey(null);
+  };
+
+  const loadLocalToc = (fileName: string, content: string) => {
+    setLineToc(localLineToc(fileName, content));
+    setPickTarget(null);
+    setAnchorState(null);
+  };
+
+  const handleSelectEntry = async (entry: DocEntry) => {
+    if (selectedEntry?.id === entry.id) {
+      clearSelection();
+      return;
+    }
+    setChipLoadingId(entry.id);
     try {
-      const res = await fetch(`/api/md-viewer/file?key=${encodeURIComponent(key)}`);
+      const stem = entry.main_stem || entry.name;
+      const logRes = await fetch(`/api/dictionary/mathpix?bookStem=${encodeURIComponent(stem)}`);
+      if (!logRes.ok) throw new Error(`HTTP ${logRes.status}`);
+      const { log } = (await logRes.json()) as { log: { status: string; md_key: string | null } | null };
+      if (!log || log.status !== "saved" || !log.md_key) {
+        showToast(`저장된 MD 가 없습니다. (${stem})`, "error");
+        return;
+      }
+      const mdKey = log.md_key;
+      const res = await fetch(`/api/md-viewer/file?key=${encodeURIComponent(mdKey)}`);
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
         throw new Error(errJson.error || `HTTP ${res.status}`);
       }
       const content = await res.text();
-      const fileName = key.split("/").pop() || key;
+      const fileName = mdKey.split("/").pop() || mdKey;
       replaceDoc(content);
       setLoadedFileName(fileName);
-      setActiveKey(key);
+      setSelectedEntry(entry);
+      setActiveMdKey(mdKey);
+      setPickTarget(null);
+      setAnchorState(null);
       showToast(`'${fileName}' 저장소에서 로드 완료! (${content.length.toLocaleString()} 자)`, "success");
+
+      // 라인 TOC: 저장본 → 없으면 페이지 TOC 구조로 시작
+      let toc: TocData | null = null;
+      try {
+        const tr = await fetch(`/api/md-viewer/toc?key=${encodeURIComponent(mdKey)}`);
+        if (tr.ok) toc = ((await tr.json()) as { toc: TocData | null }).toc;
+      } catch {
+        toc = null;
+      }
+      if (!toc) {
+        let pageToc: PageToc | null = null;
+        try {
+          const pr = await fetch(`/api/docs?id=${encodeURIComponent(entry.id)}`);
+          if (pr.ok) pageToc = (await pr.json()) as PageToc;
+        } catch {
+          pageToc = null;
+        }
+        toc = seedLineToc(pageToc, stem, mdKey);
+      }
+      setLineToc(toc);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "파일 조회 실패";
       showToast(`저장소 로드 오류: ${msg}`, "error");
     } finally {
-      setChipLoadingKey(null);
+      setChipLoadingId(null);
     }
+  };
+
+  const saveLineToc = async () => {
+    if (!activeMdKey) return;
+    setSavingLineToc(true);
+    try {
+      const res = await fetch("/api/md-viewer/toc", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: activeMdKey, toc: lineToc }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      showToast(`라인 TOC 저장 완료: ${data.tocKey}`, "success");
+    } catch (err: unknown) {
+      showToast(`라인 TOC 저장 실패: ${err instanceof Error ? err.message : String(err)}`, "error");
+    } finally {
+      setSavingLineToc(false);
+    }
+  };
+
+  const handlePickTarget = (target: PickTarget | null) => {
+    setPickTarget(target);
+    if (target) {
+      setRangeMode(false);
+      setAnchorState(null);
+    }
+  };
+
+  const patchTargetLines = (target: PickTarget, startLine: number, endLine: number) =>
+    setLineToc((t) => ({
+      ...t,
+      chapters: t.chapters.map((ch, ci) => {
+        if (ci !== target.ci) return ch;
+        if (target.si === undefined) return { ...ch, startLine, endLine };
+        return {
+          ...ch,
+          sections: ch.sections.map((sec, si) => (si === target.si ? { ...sec, startLine, endLine } : sec)),
+        };
+      }),
+    }));
+
+  // 그 라인을 담은 블록(없으면 뒤 첫 블록)을 가운데로 스크롤. 아직 마운트되지 않은 청크는 먼저 마운트
+  const scrollToLine = (line: number) => {
+    if (chunks.length === 0) return;
+    let idx = chunks.findIndex((c) => c.startLine <= line && line <= c.endLine);
+    if (idx < 0) idx = chunks.findIndex((c) => c.startLine >= line);
+    if (idx < 0) idx = chunks.length - 1;
+    if (idx >= mountedCount) setMountState((st) => ({ ...st, count: Math.max(st.count, idx + 1) }));
+    setJumpLine({ line, content: viewerText });
+  };
+
+  useEffect(() => {
+    if (!jumpLine || jumpLine.content !== viewerText) return;
+    const root = viewerRef.current;
+    if (!root) return;
+    const blocks = Array.from(root.querySelectorAll<HTMLElement>(".md-line-block[data-line-start]"));
+    const at = (b: HTMLElement) => [Number(b.dataset.lineStart), Number(b.dataset.lineEnd)];
+    let el = blocks.find((b) => at(b)[0] <= jumpLine.line && jumpLine.line <= at(b)[1]);
+    if (!el) el = blocks.find((b) => at(b)[0] >= jumpLine.line);
+    // 해당 청크가 아직 마운트 전이면 다음 마운트 후 다시 시도
+    if (!el) return;
+    setJumpLine(null);
+    el.scrollIntoView({ block: "center" });
+  }, [jumpLine, viewerText, mountedCount]);
+
+  // 대단원 번호 라벨 클릭: 편집기 내용에서 제목이 든 줄을 찾아 스크롤 (같은 제목이면 다음 일치로)
+  const searchTitle = (title: string) => {
+    const needle = title.normalize("NFC").toLowerCase();
+    if (!needle) return;
+    const lines = mdContent.split("\n").map((l) => l.normalize("NFC").toLowerCase());
+    const prev = searchCursorRef.current;
+    const from = prev && prev.title === title ? prev.line : 0;
+    let found = -1;
+    for (let i = from; i < lines.length; i++) if (lines[i].includes(needle)) { found = i; break; }
+    if (found < 0 && from > 0) {
+      for (let i = 0; i < from; i++) if (lines[i].includes(needle)) { found = i; break; }
+    }
+    if (found < 0) {
+      searchCursorRef.current = null;
+      showToast(`'${title}' 를 찾을 수 없습니다.`, "error");
+      return;
+    }
+    searchCursorRef.current = { title, line: found + 1 };
+    scrollToLine(found + 1);
   };
 
   // 뷰어 라인넘버 클릭: 범위 선택 모드면 복사, 아니면 편집기 커서 이동
   const handleLineClick = useCallback(
     (start: number, end: number) => {
+      if (pickTarget) {
+        if (!anchor) {
+          setAnchorState({ start, end, content: viewerText });
+          patchTargetLines(pickTarget, start, end);
+          return;
+        }
+        const from = Math.min(anchor.start, start);
+        const to = Math.max(anchor.end, end);
+        patchTargetLines(pickTarget, from, to);
+        setAnchorState(null);
+        setPickTarget(null);
+        showToast(`라인 지정: L${from} ~ L${to}`, "success");
+        return;
+      }
       if (rangeMode) {
         if (!anchor) {
           setAnchorState({ start, end, content: viewerText });
@@ -443,7 +638,7 @@ export default function MdViewerPage() {
       const lh = parseFloat(getComputedStyle(ta).lineHeight) || 20;
       ta.scrollTop = Math.max(0, (start - 1) * lh - ta.clientHeight / 3);
     },
-    [rangeMode, anchor, viewerText, showToast],
+    [pickTarget, rangeMode, anchor, viewerText, showToast],
   );
 
   const handleViewerClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -465,7 +660,8 @@ export default function MdViewerPage() {
       if (typeof content === "string") {
         replaceDoc(content);
         setLoadedFileName(fileName);
-        setActiveKey(null);
+        clearSelection();
+        loadLocalToc(fileName, content);
         showToast(`'${fileName}' 파일을 불러왔습니다. (${content.length.toLocaleString()} 자)`, "success");
       }
     };
@@ -530,7 +726,8 @@ export default function MdViewerPage() {
 
       replaceDoc(content);
       setLoadedFileName(sourceName);
-      setActiveKey(null);
+      clearSelection();
+      loadLocalToc(sourceName, content);
       showToast(`'${sourceName}' URL로부터 로드 완료! (${content.length.toLocaleString()} 자)`, "success");
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : "파일 다운로드 실패";
@@ -571,7 +768,8 @@ export default function MdViewerPage() {
     if (window.confirm("편집기 내용을 모두 비우시겠습니까?")) {
       replaceDoc("");
       setLoadedFileName("");
-      setActiveKey(null);
+      clearSelection();
+      loadLocalToc("", "");
       showToast("내용이 초기화되었습니다.", "info");
     }
   };
@@ -580,7 +778,8 @@ export default function MdViewerPage() {
   const handleLoadSample = () => {
     replaceDoc(SAMPLE_MD_MATH);
     setLoadedFileName("sample-math.md");
-    setActiveKey(null);
+    clearSelection();
+    loadLocalToc("sample-math.md", SAMPLE_MD_MATH);
     showToast("샘플 수식 Markdown을 불러왔습니다.", "success");
   };
 
@@ -641,69 +840,66 @@ export default function MdViewerPage() {
       )}
 
       <main className="flex-1 flex flex-col p-4 md:p-6 gap-4 overflow-hidden">
-        {/* 저장소 MD 목록 (페이지네이션 + 칩) */}
-        <section className="glass p-3 rounded-2xl border border-white/10 flex flex-wrap items-start gap-2.5 shrink-0 shadow-lg">
-          <div className="flex items-center gap-2 text-xs font-mono text-gray-300 shrink-0 py-1">
-            <span>storage: mathpix/</span>
-            <span className="text-gray-500">총 {storage.total}개</span>
-            {(storageLoading || chipLoadingKey) && <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-400" />}
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => fetchStoragePage(storage.page - 1)}
-              disabled={storage.page <= 1 || storageLoading}
-              className="px-2.5 py-1 rounded-lg border border-white/10 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed text-gray-300 text-xs"
-            >
-              이전
-            </button>
-            <span className="text-xs font-mono text-gray-400">
-              {storage.page} / {storage.totalPages}
-            </span>
-            <button
-              type="button"
-              onClick={() => fetchStoragePage(storage.page + 1)}
-              disabled={storage.page >= storage.totalPages || storageLoading}
-              className="px-2.5 py-1 rounded-lg border border-white/10 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed text-gray-300 text-xs"
-            >
-              다음
-            </button>
-            <button
-              type="button"
-              onClick={() => fetchStoragePage(storage.page)}
-              aria-label="새로고침"
-              title="새로고침"
-              className="p-1.5 rounded-lg border border-white/10 hover:bg-white/10 text-gray-300"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="flex-1 min-w-[240px] flex flex-wrap gap-1.5 max-h-[4.5rem] overflow-y-auto">
-            {storage.items.map((item) => {
-              const active = activeKey === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  aria-pressed={active}
-                  title={item.key}
-                  onClick={() => handleChipClick(item.key)}
-                  className={`flex items-center gap-1 px-3 py-1 rounded-full border text-xs font-mono max-w-[240px] transition-all ${
-                    active
-                      ? "bg-orange-500/30 border-orange-500/60 text-orange-100"
-                      : "bg-white/5 border-white/10 text-gray-300 hover:bg-white/10"
-                  }`}
-                >
-                  {chipLoadingKey === item.key && <Loader2 className="w-3 h-3 animate-spin shrink-0" />}
-                  <span className="truncate">{item.name}</span>
-                </button>
-              );
-            })}
-            {storageLoaded && !storageLoading && storage.items.length === 0 && (
-              <span className="text-xs text-gray-500 py-1">mathpix/ 아래 md 파일이 없습니다</span>
+        {/* 상단 문서 Pagination 버튼 그룹 */}
+        <header className="glass px-4 py-3 rounded-2xl border border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shrink-0 shadow-lg">
+          <div className="flex flex-wrap items-center gap-2 max-w-[70%]">
+            {docsLoading ? (
+              <div className="flex items-center gap-2 text-gray-400 text-xs py-1">
+                <Loader2 size={14} className="animate-spin" />
+                로딩 중...
+              </div>
+            ) : entries.length === 0 ? (
+              <div className="text-gray-400 text-xs py-1">등록된 문서가 없습니다.</div>
+            ) : (
+              entries.map((entry) => {
+                const active = selectedEntry?.id === entry.id;
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleSelectEntry(entry)}
+                    className={`flex items-center gap-1 text-xs font-semibold border rounded-full px-3 py-1 shadow-sm transition-colors ${
+                      active
+                        ? "border-orange-500 bg-orange-500/20 text-orange-300 font-bold"
+                        : "border-white/10 bg-white/5 text-gray-300 hover:border-white/30 hover:text-orange-400"
+                    }`}
+                    title={entry.name}
+                  >
+                    {chipLoadingId === entry.id && <Loader2 size={12} className="animate-spin shrink-0" />}
+                    {entry.main_stem || entry.name}
+                  </button>
+                );
+              })
             )}
           </div>
-        </section>
+
+          <div className="flex items-center gap-4 self-end sm:self-auto shrink-0">
+            <span className="text-xs text-gray-400 font-medium">
+              전체 {totalItems}개 ({currentPage}/{totalPages || 1} 페이지)
+            </span>
+            <div className="flex items-center border-2 border-white/30 rounded-lg overflow-hidden">
+              <button
+                type="button"
+                onClick={() => currentPage > 1 && loadDocPage(currentPage - 1)}
+                disabled={currentPage <= 1 || docsLoading}
+                className="p-1.5 hover:bg-white/10 transition-colors disabled:opacity-40 border-r border-white/30 text-blue-400"
+                title="이전 페이지"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => currentPage < totalPages && loadDocPage(currentPage + 1)}
+                disabled={currentPage >= totalPages || docsLoading}
+                className="p-1.5 hover:bg-white/10 transition-colors disabled:opacity-40 text-blue-400"
+                title="다음 페이지"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+        </header>
 
         {/* ======================================================== */}
         {/* 1. 상위 한 줄: [파일 선택] (md file url text input) [Load] */}
@@ -811,34 +1007,17 @@ export default function MdViewerPage() {
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => setLayoutMode((m) => (m === "stacked" ? "split" : "stacked"))}
-              className="px-2.5 py-1.5 rounded-lg border border-white/10 hover:bg-white/10 text-gray-300 text-xs font-medium flex items-center gap-1.5 transition-all"
-              title={layoutMode === "stacked" ? "좌우 분할 뷰로 전환" : "상하 기본 뷰로 전환"}
-            >
-              {layoutMode === "stacked" ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
-              <span className="hidden lg:inline">{layoutMode === "stacked" ? "좌우 분할" : "상하 배치"}</span>
-            </button>
           </div>
         </section>
 
         {/* ======================================================== */}
         {/* 2 & 3. 24줄 Textarea 편집기 & MD + LaTeX 수식 뷰어 영역 */}
         {/* ======================================================== */}
-        <div
-          className={`flex-1 flex ${
-            layoutMode === "stacked" ? "flex-col" : "flex-col lg:flex-row"
-          } gap-4 min-h-0 overflow-hidden`}
-        >
+        <div className="flex-1 flex flex-col gap-4 min-h-0 overflow-hidden">
           {/* ---------------------------------------------------- */}
           {/* [2] 24줄 textarea 편집 가능 영역 */}
           {/* ---------------------------------------------------- */}
-          <section
-            className={`glass rounded-2xl border border-white/10 flex flex-col overflow-hidden shadow-xl ${
-              layoutMode === "stacked" ? "shrink-0 max-h-[44vh] md:max-h-[48vh]" : "lg:w-1/2 flex-1"
-            }`}
-          >
+          <section className="glass rounded-2xl border border-white/10 flex flex-col overflow-hidden shadow-xl shrink-0 max-h-[44vh] md:max-h-[48vh]">
             {/* 편집기 헤더 바 */}
             <div className="px-4 py-2 bg-white/5 border-b border-white/5 flex items-center justify-between shrink-0 flex-wrap gap-2">
               <div className="flex items-center gap-2">
@@ -909,14 +1088,27 @@ export default function MdViewerPage() {
             </div>
           </section>
 
+          <div className="flex-1 grid grid-cols-2 gap-4 min-h-0">
+          <div className="min-h-0 overflow-y-auto">
+            <TocBuilder
+              toc={lineToc}
+              onChange={setLineToc}
+              enabled={mdContent.trim() !== ""}
+              saving={savingLineToc}
+              onSave={saveLineToc}
+              pickTarget={pickTarget}
+              onPickTarget={handlePickTarget}
+              onSearchTitle={searchTitle}
+              onJumpToLine={scrollToLine}
+              canSave={!!activeMdKey}
+              localFileName={activeMdKey ? undefined : loadedFileName || undefined}
+            />
+          </div>
+
           {/* ---------------------------------------------------- */}
           {/* [3] Body 나머지 영역: MD Viewer (LaTeX Equation 지원) */}
           {/* ---------------------------------------------------- */}
-          <section
-            className={`glass rounded-2xl border border-white/10 flex flex-col overflow-hidden shadow-xl ${
-              layoutMode === "stacked" ? "flex-1 min-h-0" : "lg:w-1/2 flex-1"
-            }`}
-          >
+          <section className="glass rounded-2xl border border-white/10 flex flex-col overflow-hidden shadow-xl min-h-0">
             {/* 뷰어 헤더 바 */}
             <div className="px-4 py-2 bg-white/5 border-b border-white/5 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
@@ -926,6 +1118,7 @@ export default function MdViewerPage() {
                   onClick={() => {
                     setRangeMode((v) => !v);
                     setAnchorState(null);
+                    setPickTarget(null);
                   }}
                   title="라인넘버를 두 번 클릭해 범위를 복사합니다."
                   className={`px-2.5 py-1 rounded-lg border text-xs font-medium transition-all ${
@@ -976,6 +1169,7 @@ export default function MdViewerPage() {
               )}
             </div>
           </section>
+          </div>
         </div>
       </main>
 

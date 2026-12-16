@@ -48,6 +48,7 @@
 - **NodeCard**: `web/src/components/NodeCard.tsx`
 - **PreviewColumn**: `web/src/components/PreviewColumn.tsx`
 - **SplitMdModal**: `web/src/components/SplitMdModal.tsx`
+- **TocBuilder**: `web/src/components/md-viewer/TocBuilder.tsx` (별칭: TOC 작성기)
 - **TableList**: `web/src/components/TableList.tsx`
 - **TableRowModal**: `web/src/components/table-row-modal.tsx`
 - **TocUnitForm**: `web/src/components/TocUnitForm.tsx`
@@ -231,6 +232,7 @@
 - **c2wPublishRoute**: `web/src/app/api/c2w/jobs/[conceptId]/publish/route.ts` (별칭: 게시하고 보기)
 - **mdViewerFilesRoute**: `web/src/app/api/md-viewer/files/route.ts`
 - **mdViewerFileRoute**: `web/src/app/api/md-viewer/file/route.ts`
+- **mdViewerTocRoute**: `web/src/app/api/md-viewer/toc/route.ts`
 - **c2wRollbackRoute**: `web/src/app/api/c2w/jobs/[conceptId]/rollback/route.ts` (별칭: 게시 되돌리기)
 - **c2wEditService**: `web/src/lib/server/c2wEditService.ts` (별칭: 뷰어 편집 서비스, openDraft, publishDraftNow, 편집 초안)
 - **c2wDraftRoute**: `web/src/app/api/c2w/webtoons/[conceptId]/draft/route.ts` (별칭: 편집 초안 열기·제목·버리기)
