@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MD_VIEWER_PAGE_SIZE, paginateMdKeys, isAllowedMdKey, sliceLines, lineStartOffset } from "./mdViewer.ts";
+import { MD_VIEWER_PAGE_SIZE, paginateMdKeys, isAllowedMdKey, sliceLines, lineStartOffset, splitMdChunks, MD_CHUNK_TARGET_LINES } from "./mdViewer.ts";
 
 const fifty = Array.from({ length: 50 }, (_, i) => `mathpix/f${String(i).padStart(2, "0")}.md`);
 
@@ -43,4 +43,43 @@ test("lineStartOffset", () => {
   assert.equal(lineStartOffset("ab\ncd\nef", 3), 6);
   assert.equal(lineStartOffset("ab\ncd\nef", 9), 6);
   assert.equal(lineStartOffset("ab\ncd\nef", 0), 0);
+});
+
+const chunkOf = (cs: ReturnType<typeof splitMdChunks>, needle: string) =>
+  cs.findIndex((c) => c.text.split("\n").some((l) => l.trimEnd() === needle));
+test("splitMdChunks basics", () => {
+  assert.equal(MD_CHUNK_TARGET_LINES, 80);
+  assert.deepEqual(splitMdChunks(""), []);
+  assert.deepEqual(splitMdChunks("\n  \n"), []);
+  const r = splitMdChunks("a\n\nb\n\nc", 1);
+  assert.deepEqual(r.map((c) => c.text), ["a\n", "b\n", "c"]);
+  assert.deepEqual(r.map((c) => c.startLine), [1, 3, 5]);
+  assert.deepEqual(r.map((c) => c.endLine), [2, 4, 5]);
+  const small = "# t\n\n" + "x\n\n".repeat(20);
+  const s = splitMdChunks(small);
+  assert.equal(s.length, 1);
+  assert.equal(s[0].text, small);
+  assert.equal(s[0].startLine, 1);
+});
+test("splitMdChunks invariants", () => {
+  const text = Array.from({ length: 300 }, (_, i) => `para ${i}`).join("\n\n");
+  const cs = splitMdChunks(text, 10);
+  assert.ok(cs.length > 1);
+  assert.equal(cs.map((c) => c.text).join("\n"), text);
+  assert.equal(cs[0].startLine, 1);
+  for (let i = 0; i < cs.length - 1; i++) assert.equal(cs[i + 1].startLine, cs[i].endLine + 1);
+  assert.equal(cs[cs.length - 1].endLine, text.split("\n").length);
+});
+test("splitMdChunks keeps fence, math, indented continuation", () => {
+  const fence = "intro\n\n```js\na\n\nb\n\nc\n```\n\nafter";
+  let cs = splitMdChunks(fence, 1);
+  assert.equal(chunkOf(cs, "```js"), chunkOf(cs, "```"));
+  assert.equal(chunkOf(cs, "a"), chunkOf(cs, "c"));
+  const math = "intro\n\n$$\na\n\nb\n$$\n\nafter";
+  cs = splitMdChunks(math, 1);
+  assert.equal(chunkOf(cs, "$$"), cs.findIndex((c) => c.text.trimEnd().endsWith("$$")));
+  assert.equal(chunkOf(cs, "a"), chunkOf(cs, "b"));
+  cs = splitMdChunks("- item\n\n  continued\n\nnext", 1);
+  assert.equal(chunkOf(cs, "  continued"), chunkOf(cs, "- item"));
+  assert.notEqual(chunkOf(cs, "next"), chunkOf(cs, "- item"));
 });

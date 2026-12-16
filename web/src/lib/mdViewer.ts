@@ -41,3 +41,52 @@ export function lineStartOffset(text: string, line: number): number {
   for (let i = 0; i < target - 1; i++) offset += lines[i].length + 1;
   return offset;
 }
+
+export const MD_CHUNK_TARGET_LINES = 80;
+export type MdChunk = { startLine: number; endLine: number; text: string };
+
+export function splitMdChunks(text: string, targetLines = MD_CHUNK_TARGET_LINES): MdChunk[] {
+  if (text.trim() === "") return [];
+  const lines = text.split("\n");
+  const chunks: MdChunk[] = [];
+  let chunkStart = 0; // 0-기반 인덱스
+  let fenceChar = "";
+  let fenceLen = 0;
+  let math = false;
+  const push = (from: number, to: number) => {
+    chunks.push({ startLine: from + 1, endLine: to, text: lines.slice(from, to).join("\n") });
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    // 들어설 때 상태가 닫혀 있는지 검사
+    if (
+      i > chunkStart &&
+      !fenceChar &&
+      !math &&
+      line.trim() !== "" &&
+      lines[i - 1].trim() === "" &&
+      line[0] !== " " &&
+      line[0] !== "\t" &&
+      i - chunkStart >= targetLines
+    ) {
+      push(chunkStart, i);
+      chunkStart = i;
+    }
+    // 상태 갱신
+    const m = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fenceChar) {
+      if (m && m[1][0] === fenceChar && m[1].length >= fenceLen) {
+        fenceChar = "";
+        fenceLen = 0;
+      }
+    } else if (m) {
+      fenceChar = m[1][0];
+      fenceLen = m[1].length;
+    } else {
+      const count = line.split("$$").length - 1;
+      if (count % 2 === 1) math = !math;
+    }
+  }
+  push(chunkStart, lines.length);
+  return chunks;
+}

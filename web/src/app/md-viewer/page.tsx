@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useMemo, useEffect, useCallback, createContext, useContext } from "react";
+import { memo, useState, useRef, useMemo, useEffect, useCallback, useDeferredValue } from "react";
 import AppHeader from "@/components/AppHeader";
 import {
   FolderOpen,
@@ -19,12 +19,13 @@ import {
   ExternalLink,
   RefreshCw,
 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
+import type { PluggableList } from "unified";
 import remarkMath from "remark-math";
 import remarkGfm from "remark-gfm";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
-import { lineStartOffset, sliceLines } from "@/lib/mdViewer";
+import { lineStartOffset, sliceLines, splitMdChunks, type MdChunk } from "@/lib/mdViewer";
 
 type HastNode = {
   type: string;
@@ -35,7 +36,8 @@ type HastNode = {
 };
 
 // root 의 최상위 element 를 원문 라인 범위가 담긴 div 로 감싼다 (position 없는 노드는 직전 블록에 붙인다)
-function rehypeLineBlocks() {
+function rehypeLineBlocks(options?: { offset?: number }) {
+  const offset = options?.offset ?? 0;
   return (tree: HastNode) => {
     const out: HastNode[] = [];
     let last: HastNode | null = null;
@@ -57,8 +59,8 @@ function rehypeLineBlocks() {
         tagName: "div",
         properties: {
           className: ["md-line-block"],
-          dataLineStart: child.position.start.line,
-          dataLineEnd: child.position.end.line,
+          dataLineStart: child.position.start.line + offset,
+          dataLineEnd: child.position.end.line + offset,
         },
         children: [child],
       };
@@ -68,22 +70,14 @@ function rehypeLineBlocks() {
   };
 }
 
-type LineCtxValue = {
-  anchor: { start: number; end: number } | null;
-  onLineClick: (start: number, end: number) => void;
-};
-const LineCtx = createContext<LineCtxValue>({ anchor: null, onLineClick: () => {} });
-
 function LineDiv(props: React.HTMLAttributes<HTMLDivElement>) {
   const { children, ...restProps } = props;
   const rest = restProps as Record<string, unknown>;
   delete rest.node;
-  const ctx = useContext(LineCtx);
   const startAttr = rest["data-line-start"];
   if (startAttr === undefined) return <div {...restProps}>{children}</div>;
   const start = Number(startAttr);
   const end = Number(rest["data-line-end"]);
-  const selected = ctx.anchor?.start === start && ctx.anchor?.end === end;
   return (
     <div className="md-line-block flex gap-3 items-start" data-line-start={start} data-line-end={end}>
       <button
@@ -92,10 +86,7 @@ function LineDiv(props: React.HTMLAttributes<HTMLDivElement>) {
         data-line-start={start}
         data-line-end={end}
         title={`${start}–${end}행`}
-        onClick={() => ctx.onLineClick(start, end)}
-        className={`shrink-0 w-10 text-right font-mono text-[10px] pt-1 select-none cursor-pointer transition-colors ${
-          selected ? "text-emerald-300 bg-emerald-500/20 rounded" : "text-gray-500 hover:text-orange-400"
-        }`}
+        className="shrink-0 w-10 text-right font-mono text-[10px] pt-1 select-none cursor-pointer transition-colors text-gray-500 hover:text-orange-400 data-[anchor=true]:text-emerald-300 data-[anchor=true]:bg-emerald-500/20 data-[anchor=true]:rounded"
       >
         {start}
       </button>
@@ -103,6 +94,146 @@ function LineDiv(props: React.HTMLAttributes<HTMLDivElement>) {
     </div>
   );
 }
+
+const mdComponents: Components = {
+  div: LineDiv,
+      // 헤딩 스타일 커스텀
+      h1: ({ children }) => (
+        <h1 className="text-xl md:text-2xl font-extrabold text-white border-b border-white/10 pb-2 mb-4 mt-2 tracking-tight">
+          {children}
+        </h1>
+      ),
+      h2: ({ children }) => (
+        <h2 className="text-lg md:text-xl font-bold text-orange-400 border-b border-white/5 pb-1.5 mb-3 mt-6">
+          {children}
+        </h2>
+      ),
+      h3: ({ children }) => (
+        <h3 className="text-base font-bold text-amber-300 mb-2 mt-4">{children}</h3>
+      ),
+      h4: ({ children }) => (
+        <h4 className="text-sm font-bold text-gray-200 mb-1.5 mt-3">{children}</h4>
+      ),
+      // 단락
+      p: ({ children }) => <p className="mb-3 text-gray-300 leading-relaxed">{children}</p>,
+      // 블록 인용구
+      blockquote: ({ children }) => (
+        <blockquote className="border-l-4 border-orange-500/80 bg-orange-500/5 px-4 py-2 rounded-r-xl my-3 text-gray-300 italic">
+          {children}
+        </blockquote>
+      ),
+      // 링크
+      a: ({ href, children }) => (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-blue-400 hover:text-blue-300 underline underline-offset-4 inline-flex items-center gap-0.5"
+        >
+          {children}
+          <ExternalLink className="w-3 h-3 inline" />
+        </a>
+      ),
+      // 표 스타일링
+      table: ({ children }) => (
+        <div className="overflow-x-auto my-4 rounded-xl border border-white/10 shadow-lg">
+          <table className="w-full text-left text-xs border-collapse">{children}</table>
+        </div>
+      ),
+      thead: ({ children }) => <thead className="bg-white/5 text-gray-200">{children}</thead>,
+      th: ({ children }) => (
+        <th className="p-3 border-b border-white/10 font-bold text-orange-400 uppercase tracking-wider">
+          {children}
+        </th>
+      ),
+      td: ({ children }) => (
+        <td className="p-3 border-b border-white/5 text-gray-300">{children}</td>
+      ),
+      // 코드 블록 & 인라인 코드
+      code: ({ className, children, ...props }) => {
+        const match = /language-(\w+)/.exec(className || "");
+        const isInline = !match && !String(children).includes("\n");
+        return isInline ? (
+          <code className="bg-white/10 text-amber-300 px-1.5 py-0.5 rounded text-[11px] font-mono border border-white/10" {...props}>
+            {children}
+          </code>
+        ) : (
+          <div className="relative my-3 rounded-xl overflow-hidden border border-white/10 bg-[#0d1117] shadow-lg">
+            {match && (
+              <div className="px-3 py-1 bg-white/5 border-b border-white/5 text-[10px] font-mono text-gray-400 uppercase">
+                {match[1]}
+              </div>
+            )}
+            <pre className="p-3.5 overflow-x-auto font-mono text-xs text-gray-200 leading-relaxed">
+              <code>{children}</code>
+            </pre>
+          </div>
+        );
+      },
+      // 구분선
+      hr: () => <hr className="border-white/10 my-6" />,
+      // 목록
+      ul: ({ children }) => <ul className="list-disc list-inside space-y-1 my-2 text-gray-300">{children}</ul>,
+      ol: ({ children }) => <ol className="list-decimal list-inside space-y-1 my-2 text-gray-300">{children}</ol>,
+};
+
+const remarkPlugins: PluggableList = [remarkMath, remarkGfm];
+
+const MD_INITIAL_RENDER_LINES = 400;
+const MD_MOUNT_BATCH = 3;
+
+function initialMountCount(chunks: MdChunk[]): number {
+  if (chunks.length === 0) return 0;
+  for (let i = 0; i < chunks.length; i++) {
+    if (chunks[i].endLine >= MD_INITIAL_RENDER_LINES) return i + 1;
+  }
+  return chunks.length;
+}
+
+const MdChunkView = memo(function MdChunkView({ text, startLine }: { text: string; startLine: number }) {
+  const rehypePlugins = useMemo<PluggableList>(
+    () => [rehypeKatex, [rehypeLineBlocks, { offset: startLine - 1 }]],
+    [startLine],
+  );
+  const lineCount = text.split("\n").length;
+  return (
+    <div
+      data-testid="md-chunk"
+      data-chunk-start={startLine}
+      data-chunk-end={startLine + lineCount - 1}
+      style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${lineCount * 24}px` }}
+    >
+      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={mdComponents}>
+        {text}
+      </ReactMarkdown>
+    </div>
+  );
+});
+
+const MdRenderedView = memo(function MdRenderedView({
+  chunks,
+  mountedCount,
+  totalLines,
+}: {
+  chunks: MdChunk[];
+  mountedCount: number;
+  totalLines: number;
+}) {
+  const mountedLines = mountedCount > 0 ? chunks[mountedCount - 1].endLine : 0;
+  return (
+    <>
+      {chunks.slice(0, mountedCount).map((c, i) => (
+        <MdChunkView key={i} text={c.text} startLine={c.startLine} />
+      ))}
+      {mountedCount < chunks.length && (
+        <div data-testid="md-render-progress" className="flex items-center gap-2 text-xs text-gray-400 py-3">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          렌더링 중… {mountedLines}/{totalLines}행
+        </div>
+      )}
+    </>
+  );
+});
 
 type StorageItem = { key: string; name: string };
 type StoragePage = { page: number; totalPages: number; total: number; items: StorageItem[] };
@@ -180,7 +311,49 @@ export default function MdViewerPage() {
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [rangeMode, setRangeMode] = useState<boolean>(false);
   const [anchorState, setAnchorState] = useState<{ start: number; end: number; content: string } | null>(null);
-  const anchor = anchorState && anchorState.content === mdContent ? anchorState : null;
+  const [docVersion, setDocVersion] = useState<number>(0);
+  const docView = useMemo(() => ({ text: mdContent, version: docVersion }), [mdContent, docVersion]);
+  const deferredDoc = useDeferredValue(docView);
+  const viewerText = deferredDoc.text;
+  const viewerVersion = deferredDoc.version;
+  const chunks = useMemo(() => splitMdChunks(viewerText), [viewerText]);
+  const totalLines = chunks.length ? chunks[chunks.length - 1].endLine : 0;
+  const [mountState, setMountState] = useState<{ version: number; count: number }>({ version: -1, count: 0 });
+  if (mountState.version !== viewerVersion) {
+    setMountState({ version: viewerVersion, count: initialMountCount(chunks) });
+  }
+  const mountedCount = mountState.version === viewerVersion ? Math.min(mountState.count, chunks.length) : 0;
+  const anchor = anchorState && anchorState.content === viewerText ? anchorState : null;
+  const viewerRef = useRef<HTMLDivElement>(null);
+
+  // 나머지 청크를 idle 시간에 이어서 마운트
+  useEffect(() => {
+    if (mountedCount >= chunks.length) return;
+    const step = () =>
+      setMountState((st) => ({ ...st, count: Math.min(st.count + MD_MOUNT_BATCH, chunks.length) }));
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(step, { timeout: 200 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = setTimeout(step, 16);
+    return () => clearTimeout(id);
+  }, [mountedCount, chunks.length]);
+
+  // anchor 강조: 마크다운 트리를 다시 렌더링하지 않고 DOM 속성으로 표시
+  useEffect(() => {
+    const root = viewerRef.current;
+    if (!root) return;
+    root.querySelectorAll('[data-testid="md-line-number"][data-anchor]').forEach((el) => el.removeAttribute("data-anchor"));
+    if (!anchor) return;
+    root
+      .querySelectorAll(`[data-testid="md-line-number"][data-line-start="${anchor.start}"][data-line-end="${anchor.end}"]`)
+      .forEach((el) => el.setAttribute("data-anchor", "true"));
+  }, [anchor, mountedCount]);
+
+  const replaceDoc = (content: string) => {
+    setMdContent(content);
+    setDocVersion((v) => v + 1);
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -232,7 +405,7 @@ export default function MdViewerPage() {
       }
       const content = await res.text();
       const fileName = key.split("/").pop() || key;
-      setMdContent(content);
+      replaceDoc(content);
       setLoadedFileName(fileName);
       setActiveKey(key);
       showToast(`'${fileName}' 저장소에서 로드 완료! (${content.length.toLocaleString()} 자)`, "success");
@@ -249,7 +422,7 @@ export default function MdViewerPage() {
     (start: number, end: number) => {
       if (rangeMode) {
         if (!anchor) {
-          setAnchorState({ start, end, content: mdContent });
+          setAnchorState({ start, end, content: viewerText });
           showToast(`시작 ${start}행 선택 — 끝 라인을 클릭하세요`, "info");
           return;
         }
@@ -257,24 +430,27 @@ export default function MdViewerPage() {
         const l2 = Math.max(anchor.end, end);
         setAnchorState(null);
         navigator.clipboard
-          .writeText(sliceLines(mdContent, l1, l2))
+          .writeText(sliceLines(viewerText, l1, l2))
           .then(() => showToast(`${l1}–${l2}행을 클립보드에 복사했습니다.`, "success"))
           .catch(() => showToast("클립보드 복사 실패", "error"));
         return;
       }
       const ta = textareaRef.current;
       if (!ta) return;
-      const o = lineStartOffset(mdContent, start);
+      const o = lineStartOffset(viewerText, start);
       ta.focus();
       ta.setSelectionRange(o, o);
       const lh = parseFloat(getComputedStyle(ta).lineHeight) || 20;
       ta.scrollTop = Math.max(0, (start - 1) * lh - ta.clientHeight / 3);
     },
-    [rangeMode, anchor, mdContent, showToast],
+    [rangeMode, anchor, viewerText, showToast],
   );
 
-  const lineCtx = useMemo(() => ({ anchor, onLineClick: handleLineClick }), [anchor, handleLineClick]);
-  const mdComponents = useMemo(() => ({ div: LineDiv }), []);
+  const handleViewerClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-testid="md-line-number"]');
+    if (!btn) return;
+    handleLineClick(Number(btn.dataset.lineStart), Number(btn.dataset.lineEnd));
+  };
 
   // 1. 파일 선택 핸들러
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -287,7 +463,7 @@ export default function MdViewerPage() {
     reader.onload = (event) => {
       const content = event.target?.result as string;
       if (typeof content === "string") {
-        setMdContent(content);
+        replaceDoc(content);
         setLoadedFileName(fileName);
         setActiveKey(null);
         showToast(`'${fileName}' 파일을 불러왔습니다. (${content.length.toLocaleString()} 자)`, "success");
@@ -352,7 +528,7 @@ export default function MdViewerPage() {
         content = await proxyResp.text();
       }
 
-      setMdContent(content);
+      replaceDoc(content);
       setLoadedFileName(sourceName);
       setActiveKey(null);
       showToast(`'${sourceName}' URL로부터 로드 완료! (${content.length.toLocaleString()} 자)`, "success");
@@ -393,7 +569,7 @@ export default function MdViewerPage() {
   // 내용 초기화
   const handleClear = () => {
     if (window.confirm("편집기 내용을 모두 비우시겠습니까?")) {
-      setMdContent("");
+      replaceDoc("");
       setLoadedFileName("");
       setActiveKey(null);
       showToast("내용이 초기화되었습니다.", "info");
@@ -402,7 +578,7 @@ export default function MdViewerPage() {
 
   // 샘플 수식 로드
   const handleLoadSample = () => {
-    setMdContent(SAMPLE_MD_MATH);
+    replaceDoc(SAMPLE_MD_MATH);
     setLoadedFileName("sample-math.md");
     setActiveKey(null);
     showToast("샘플 수식 Markdown을 불러왔습니다.", "success");
@@ -429,12 +605,12 @@ export default function MdViewerPage() {
 
   // 통계 계산 (줄 수, 단어 수, 글자 수)
   const stats = useMemo(() => {
-    const lines = mdContent ? mdContent.split("\n").length : 0;
-    const chars = mdContent.length;
-    const mathBlocks = (mdContent.match(/\$\$[\s\S]*?\$\$/g) || []).length;
-    const inlineMath = (mdContent.match(/(?<!\$)\$(?!\$)[\s\S]*?(?<!\$)\$(?!\$)/g) || []).length;
+    const lines = viewerText ? viewerText.split("\n").length : 0;
+    const chars = viewerText.length;
+    const mathBlocks = (viewerText.match(/\$\$[\s\S]*?\$\$/g) || []).length;
+    const inlineMath = (viewerText.match(/(?<!\$)\$(?!\$)[\s\S]*?(?<!\$)\$(?!\$)/g) || []).length;
     return { lines, chars, mathBlocks, inlineMath };
-  }, [mdContent]);
+  }, [viewerText]);
 
   return (
     <div className="flex flex-col h-screen bg-[#0b0f19] text-[#f3f4f6] font-sans antialiased overflow-hidden">
@@ -770,98 +946,14 @@ export default function MdViewerPage() {
             </div>
 
             {/* Markdown + LaTeX 수식 렌더링 컨테이너 */}
-            <div className="flex-1 overflow-y-auto p-6 md:p-8 bg-[#090d16]/80 selection:bg-blue-500/30">
-              {mdContent.trim() ? (
+            <div
+              ref={viewerRef}
+              onClick={handleViewerClick}
+              className="flex-1 overflow-y-auto p-6 md:p-8 bg-[#090d16]/80 selection:bg-blue-500/30"
+            >
+              {viewerText.trim() ? (
                 <div className="max-w-4xl mx-auto prose prose-invert prose-orange text-gray-200 text-sm leading-relaxed space-y-4">
-                  <LineCtx.Provider value={lineCtx}>
-                  <ReactMarkdown
-                    remarkPlugins={[remarkMath, remarkGfm]}
-                    rehypePlugins={[rehypeKatex, rehypeLineBlocks]}
-                    components={{
-                      ...mdComponents,
-                      // 헤딩 스타일 커스텀
-                      h1: ({ children }) => (
-                        <h1 className="text-xl md:text-2xl font-extrabold text-white border-b border-white/10 pb-2 mb-4 mt-2 tracking-tight">
-                          {children}
-                        </h1>
-                      ),
-                      h2: ({ children }) => (
-                        <h2 className="text-lg md:text-xl font-bold text-orange-400 border-b border-white/5 pb-1.5 mb-3 mt-6">
-                          {children}
-                        </h2>
-                      ),
-                      h3: ({ children }) => (
-                        <h3 className="text-base font-bold text-amber-300 mb-2 mt-4">{children}</h3>
-                      ),
-                      h4: ({ children }) => (
-                        <h4 className="text-sm font-bold text-gray-200 mb-1.5 mt-3">{children}</h4>
-                      ),
-                      // 단락
-                      p: ({ children }) => <p className="mb-3 text-gray-300 leading-relaxed">{children}</p>,
-                      // 블록 인용구
-                      blockquote: ({ children }) => (
-                        <blockquote className="border-l-4 border-orange-500/80 bg-orange-500/5 px-4 py-2 rounded-r-xl my-3 text-gray-300 italic">
-                          {children}
-                        </blockquote>
-                      ),
-                      // 링크
-                      a: ({ href, children }) => (
-                        <a
-                          href={href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-blue-400 hover:text-blue-300 underline underline-offset-4 inline-flex items-center gap-0.5"
-                        >
-                          {children}
-                          <ExternalLink className="w-3 h-3 inline" />
-                        </a>
-                      ),
-                      // 표 스타일링
-                      table: ({ children }) => (
-                        <div className="overflow-x-auto my-4 rounded-xl border border-white/10 shadow-lg">
-                          <table className="w-full text-left text-xs border-collapse">{children}</table>
-                        </div>
-                      ),
-                      thead: ({ children }) => <thead className="bg-white/5 text-gray-200">{children}</thead>,
-                      th: ({ children }) => (
-                        <th className="p-3 border-b border-white/10 font-bold text-orange-400 uppercase tracking-wider">
-                          {children}
-                        </th>
-                      ),
-                      td: ({ children }) => (
-                        <td className="p-3 border-b border-white/5 text-gray-300">{children}</td>
-                      ),
-                      // 코드 블록 & 인라인 코드
-                      code: ({ className, children, ...props }) => {
-                        const match = /language-(\w+)/.exec(className || "");
-                        const isInline = !match && !String(children).includes("\n");
-                        return isInline ? (
-                          <code className="bg-white/10 text-amber-300 px-1.5 py-0.5 rounded text-[11px] font-mono border border-white/10" {...props}>
-                            {children}
-                          </code>
-                        ) : (
-                          <div className="relative my-3 rounded-xl overflow-hidden border border-white/10 bg-[#0d1117] shadow-lg">
-                            {match && (
-                              <div className="px-3 py-1 bg-white/5 border-b border-white/5 text-[10px] font-mono text-gray-400 uppercase">
-                                {match[1]}
-                              </div>
-                            )}
-                            <pre className="p-3.5 overflow-x-auto font-mono text-xs text-gray-200 leading-relaxed">
-                              <code>{children}</code>
-                            </pre>
-                          </div>
-                        );
-                      },
-                      // 구분선
-                      hr: () => <hr className="border-white/10 my-6" />,
-                      // 목록
-                      ul: ({ children }) => <ul className="list-disc list-inside space-y-1 my-2 text-gray-300">{children}</ul>,
-                      ol: ({ children }) => <ol className="list-decimal list-inside space-y-1 my-2 text-gray-300">{children}</ol>,
-                    }}
-                  >
-                    {mdContent}
-                  </ReactMarkdown>
-                  </LineCtx.Provider>
+                  <MdRenderedView chunks={chunks} mountedCount={mountedCount} totalLines={totalLines} />
                 </div>
               ) : (
                 <div className="h-full flex flex-col items-center justify-center text-center p-8 text-gray-500">
