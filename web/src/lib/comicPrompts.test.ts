@@ -5,7 +5,8 @@ import {
   defaultMdFileName,
   fileStem,
   normalizeMdFileName,
-  STORY_PROMPT_TEMPLATE,
+  conceptPrompt,
+  episodePrompt,
 } from "./comicPrompts.ts";
 
 test("normalizeMdFileName", () => {
@@ -32,7 +33,33 @@ test("buildComicPrompt concept", () => {
   assert.ok(p.startsWith("너는 수학 교육용"));
   assert.ok(p.includes("5. 캐릭터 고정:"));
   assert.ok(!p.includes("[원본파일명]"));
-  assert.ok(STORY_PROMPT_TEMPLATE.includes("[원본파일명]"));
+});
+
+test("episodePrompt", () => {
+  const p = episodePrompt("피타고라스");
+  assert.ok(p.includes("너는 역사·과학 교양 만화 스토리보드 작가다. 대상 소스(예: `피타고라스.md`)"));
+  assert.ok(p.includes("# 피타고라스-콘티"));
+  assert.ok(p.includes("결과 전체를 `피타고라스-콘티.md` 파일로 저장하라. (예: `피타고라스.md` → `피타고라스-콘티.md`)"));
+  assert.ok(p.includes("파일명(`피타고라스-콘티.md`)을 상단에 명시하고"));
+  assert.ok(!p.includes("소피스트"));
+  for (const t of ["\\(...\\)", "\\frac", "↔", "→"]) assert.ok(p.includes(t));
+  assert.ok(!p.includes("${") && !p.includes("undefined"));
+});
+
+test("conceptPrompt", () => {
+  const p = conceptPrompt("극한");
+  assert.ok(p.startsWith("너는 수학 교육용 만화 스토리보드 작가다. 대상 소스(예: `극한.md`)"));
+  assert.ok(p.includes("# 극한-콘티"));
+  assert.ok(p.includes("(예: `극한.md` → `극한-콘티.md`)"));
+  assert.ok(p.includes("5. 캐릭터 고정:"));
+  assert.ok(!p.includes("미분계수"));
+  for (const t of ["\\(...\\)", "\\frac", "↔", "→"]) assert.ok(p.includes(t));
+  assert.ok(!p.includes("${") && !p.includes("undefined"));
+});
+
+test("buildComicPrompt wrapper", () => {
+  assert.equal(buildComicPrompt("story", "소피스트.md"), episodePrompt("소피스트"));
+  assert.equal(buildComicPrompt("concept", "미분계수"), conceptPrompt("미분계수"));
 });
 
 test("defaultMdFileName", () => {

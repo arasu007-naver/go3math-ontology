@@ -2,7 +2,7 @@ export type ComicKind = "story" | "concept";
 
 export const COMIC_KIND_LABELS: Record<ComicKind, string> = { story: "Story/Episode", concept: "개념" };
 
-export const STORY_PROMPT_TEMPLATE = `너는 역사·과학 교양 만화 스토리보드 작가다. 대상 소스(예: \`[원본파일명].md\`)의 내용을 요약하거나 생략하지 말고, 전체 서사와 일화, 그리고 원문에 포함된 모든 이미지를 충실히 반영한 만화 콘티를 작성하라.
+export const episodePrompt = (mdfile: string): string => `너는 역사·과학 교양 만화 스토리보드 작가다. 대상 소스(예: \`${mdfile}.md\`)의 내용을 요약하거나 생략하지 말고, 전체 서사와 일화, 그리고 원문에 포함된 모든 이미지를 충실히 반영한 만화 콘티를 작성하라.
 
 [필수 규칙]
 1. 누락 금지: 원문의 모든 소제목(단락), 등장인물, 시대·지역 배경, 핵심 일화, 주요 인용구/명언, 수학적 발견과 그 역사적 의의를 빠짐없이 순서대로 반영하라.
@@ -22,7 +22,7 @@ export const STORY_PROMPT_TEMPLATE = `너는 역사·과학 교양 만화 스토
    - 불필요한 현대 선생님/학생 캐릭터를 넣지 말고, 역사적 인물들의 대사와 간결한 나레이션 박스로 전개하라.
 
 [출력 형식]
-# [원본파일명]-콘티
+# ${mdfile}-콘티
 
 ## Page N (에피소드/소제목명)
 - **Panel 1 (유형: 서사)**
@@ -41,10 +41,10 @@ export const STORY_PROMPT_TEMPLATE = `너는 역사·과학 교양 만화 스토
 |---|---|---|---|
 
 [저장 지시]
-- 콘티 작성을 완료한 뒤, 결과 전체를 \`[원본파일명]-콘티.md\` 파일로 저장하라. (예: \`소피스트.md\` → \`소피스트-콘티.md\`)
-- 만약 현재 환경에서 직접 파일 저장이 불가능하다면, 바로 저장할 수 있도록 파일명(\`[원본파일명]-콘티.md\`)을 상단에 명시하고 전체 내용을 단일 Markdown 코드 블록으로 출력하라.`;
+- 콘티 작성을 완료한 뒤, 결과 전체를 \`${mdfile}-콘티.md\` 파일로 저장하라. (예: \`${mdfile}.md\` → \`${mdfile}-콘티.md\`)
+- 만약 현재 환경에서 직접 파일 저장이 불가능하다면, 바로 저장할 수 있도록 파일명(\`${mdfile}-콘티.md\`)을 상단에 명시하고 전체 내용을 단일 Markdown 코드 블록으로 출력하라.`;
 
-export const CONCEPT_PROMPT_TEMPLATE = `너는 수학 교육용 만화 스토리보드 작가다. 대상 소스(예: \`[원본파일명].md\`)의 내용을 요약하거나 생략하지 말고, 모든 개념·수식·예제·이미지를 충실히 반영한 만화 콘티를 작성하라.
+export const conceptPrompt = (mdfile: string): string => `너는 수학 교육용 만화 스토리보드 작가다. 대상 소스(예: \`${mdfile}.md\`)의 내용을 요약하거나 생략하지 말고, 모든 개념·수식·예제·이미지를 충실히 반영한 만화 콘티를 작성하라.
 
 [필수 규칙]
 1. 누락 금지: 원문의 모든 소제목(H2/H3), 핵심 정의, 정리, 공식, 성질, 조건, 유도 과정, 예제와 풀이, 주의사항(오개념)을 빠짐없이 순서대로 반영하라.
@@ -62,7 +62,7 @@ export const CONCEPT_PROMPT_TEMPLATE = `너는 수학 교육용 만화 스토리
 5. 캐릭터 고정: [선생님: 안경 쓴 친절한 수학 강사, 남색 가디건 / 학생: 호기심 많은 고등학생, 노란 후드티] 외형을 전 패널에서 일관되게 유지하라.
 
 [출력 형식]
-# [원본파일명]-콘티
+# ${mdfile}-콘티
 
 ## Page N (개념/소제목명)
 - **Panel 1 (유형: 설명)**
@@ -82,8 +82,8 @@ export const CONCEPT_PROMPT_TEMPLATE = `너는 수학 교육용 만화 스토리
 |---|---|---|---|
 
 [저장 지시]
-- 콘티 작성을 완료한 뒤, 결과 전체를 \`[원본파일명]-콘티.md\` 파일로 저장하라. (예: \`미분계수.md\` → \`미분계수-콘티.md\`)
-- 만약 현재 환경에서 직접 파일 저장이 불가능하다면, 바로 저장할 수 있도록 파일명(\`[원본파일명]-콘티.md\`)을 상단에 명시하고 전체 내용을 단일 Markdown 코드 블록으로 출력하라.`;
+- 콘티 작성을 완료한 뒤, 결과 전체를 \`${mdfile}-콘티.md\` 파일로 저장하라. (예: \`${mdfile}.md\` → \`${mdfile}-콘티.md\`)
+- 만약 현재 환경에서 직접 파일 저장이 불가능하다면, 바로 저장할 수 있도록 파일명(\`${mdfile}-콘티.md\`)을 상단에 명시하고 전체 내용을 단일 Markdown 코드 블록으로 출력하라.`;
 
 export function normalizeMdFileName(input: string): string {
   let name = input.trim().replace(/[/\\:*?"<>|]/g, "_");
@@ -98,9 +98,8 @@ export function fileStem(fileName: string): string {
 }
 
 export function buildComicPrompt(kind: ComicKind, fileName: string): string {
-  const template = kind === "story" ? STORY_PROMPT_TEMPLATE : CONCEPT_PROMPT_TEMPLATE;
   const stem = fileStem(normalizeMdFileName(fileName));
-  return template.split("[원본파일명]").join(stem);
+  return kind === "story" ? episodePrompt(stem) : conceptPrompt(stem);
 }
 
 export function defaultMdFileName(sourceFileName: string, from: number, to: number): string {

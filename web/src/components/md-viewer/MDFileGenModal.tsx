@@ -10,8 +10,10 @@ import "katex/dist/katex.min.css";
 import { FileText, Sparkles, X } from "lucide-react";
 import { baseMdComponents } from "@/components/md-viewer/mdComponents";
 import {
-  buildComicPrompt,
   COMIC_KIND_LABELS,
+  conceptPrompt,
+  episodePrompt,
+  fileStem,
   normalizeMdFileName,
   type ComicKind,
 } from "@/lib/comicPrompts";
@@ -63,7 +65,9 @@ function ModalBody({ markdown, defaultFileName, rangeLabel, onClose, onDone }: M
     URL.revokeObjectURL(url);
     let copied = false;
     try {
-      await navigator.clipboard.writeText(buildComicPrompt(kind, normalized));
+      const stem = fileStem(normalized);
+      const prompt = kind === "story" ? episodePrompt(stem) : conceptPrompt(stem);
+      await navigator.clipboard.writeText(prompt);
       copied = true;
     } catch {
       copied = false;
