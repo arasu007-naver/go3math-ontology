@@ -119,10 +119,13 @@
 - **c2wSchemaNames**: `web/src/lib/c2w/schema-names.ts`
 - **db-setup-c2w**: `web/scripts/db-setup-c2w.mjs`
 - **db-import-book-indices**: `web/scripts/db-import-book-indices.ts`
+- **db-import-concepts**: `web/scripts/db-import-concepts.mjs`
 - **curriculum-seed.json**: `web/db/curriculum-seed.json`
 - **level-high.json**: `web/db/level-high.json`
 - **level-middle.json**: `web/db/level-middle.json`
 - **level-prereq.json**: `web/db/level-prereq.json`
+- **level-essay.json**: `web/db/level-essay.json`
+- **concepts-essay.json**: `web/db/concepts-essay.json`
 - **viaedu-junghak1-to-giha.json**: `resources/viaedu-junghak1-to-giha.json`
 - **subject-grades.json**: `scripts/migrate-math-concepts/subject-grades.json`
 - **PSS-dictionary.json**: `docs/ontology/PSS-dictionary.json`

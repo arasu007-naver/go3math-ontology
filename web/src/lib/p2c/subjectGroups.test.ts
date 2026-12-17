@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { buildOrderMap, compareKeys } from "./order.ts";
 import { gradeLabel, subjectGroupOf } from "./subjectGroups.ts";
 
-test("과목 묶음: 영역(L1-)은 기초, 과목 노드는 고등", () => {
+test("과목 묶음: 영역(L1-)은 기초, 수리논술(L3-ESSAY-)은 논술, 나머지 과목 노드는 고등", () => {
   assert.equal(subjectGroupOf("L1-NUM"), "기초");
   assert.equal(subjectGroupOf("L3-HIGH-CM1"), "고등");
+  assert.equal(subjectGroupOf("L3-ESSAY-MATH"), "논술");
   assert.equal(gradeLabel(2), "중2");
   assert.equal(gradeLabel(null), null);
 });

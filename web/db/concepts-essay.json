@@ -1,0 +1,599 @@
+{
+ "_note": "수리논술 개념. db-import-concepts.mjs 로 넣는다(npm run db:import-essay-concepts). sourceId 는 원본 MariaDB 가 없는 개념이라 음수(-100001~)로 둔다. prereqs = 기존 KG 개념 id(src 가 이 개념의 선수), after = 이 파일 안 개념 key.",
+ "judgedBy": "seed:concepts-essay",
+ "concepts": [
+  {
+   "key": "answer-structure",
+   "unit": "L4-ESSAY-01",
+   "conceptType": "PRINCIPLE",
+   "title": "수리논술 답안의 구조",
+   "statement": "[1] 답안은 (1) 조건과 목표 정리 (2) 풀이 방향 제시 (3) 단계별 논증 (4) 결론 순서로 쓴다.<br/>[2] 각 단계에는 쓰는 정의·정리·앞 단계 결과를 근거로 밝힌다. 계산만 나열하지 않는다.<br/>[3] 결론에는 묻는 것에 대한 답을 한 문장으로 다시 쓴다.<br/>[4] 소문항이 이어지면 앞 소문항의 결과를 뒤 소문항의 근거로 쓸 수 있는지 먼저 살핀다.",
+   "prereqs": [
+    327
+   ],
+   "after": [],
+   "sourceId": -100001
+  },
+  {
+   "key": "cite-definitions",
+   "unit": "L4-ESSAY-01",
+   "conceptType": "PRINCIPLE",
+   "title": "정의와 정리를 근거로 쓰기",
+   "statement": "[1] 정의: 용어의 뜻을 약속한 문장. 증명에서는 정의를 그대로 풀어 쓰는 것에서 출발한다.<br/>[2] 정리: 참임이 증명된 명제. 적용할 때는 정리의 가정(조건)이 모두 성립함을 먼저 확인한다.<br/>[3] 예: 평균값 정리를 쓰려면 $f$ 가 $[a,b]$ 에서 연속, $(a,b)$ 에서 미분가능함을 밝힌다.",
+   "prereqs": [
+    110
+   ],
+   "after": [],
+   "sourceId": -100002
+  },
+  {
+   "key": "direct-proof",
+   "unit": "L4-ESSAY-01",
+   "conceptType": "PROOFS",
+   "title": "직접 증명법",
+   "statement": "가정 $p$ 에서 출발하여 정의·정리·참인 명제를 차례로 써서 결론 $q$ 를 이끌어 내는 증명.<br/>[예] $n$ 이 홀수이면 $n^2$ 은 홀수: $n=2k+1$ 이면 $n^2=2(2k^2+2k)+1$.",
+   "prereqs": [
+    314,
+    113
+   ],
+   "after": [],
+   "sourceId": -100003
+  },
+  {
+   "key": "contrapositive-proof",
+   "unit": "L4-ESSAY-01",
+   "conceptType": "PROOFS",
+   "title": "대우를 이용한 증명",
+   "statement": "명제 $p \\to q$ 와 그 대우 $\\sim q \\to \\sim p$ 는 참·거짓이 같으므로, 대우를 증명하여 원래 명제를 증명한다.<br/>[예] $n^2$ 이 짝수이면 $n$ 은 짝수 ⇔ $n$ 이 홀수이면 $n^2$ 은 홀수.",
+   "prereqs": [
+    23,
+    109
+   ],
+   "after": [
+    "direct-proof"
+   ],
+   "sourceId": -100004
+  },
+  {
+   "key": "contradiction-proof",
+   "unit": "L4-ESSAY-01",
+   "conceptType": "PROOFS",
+   "title": "귀류법",
+   "statement": "결론을 부정한 가정에서 모순을 이끌어 내어 결론이 참임을 보이는 증명.<br/>[1] 결론의 부정을 정확히 쓴다('모든'의 부정은 '어떤').<br/>[2] 모순은 가정·이미 알려진 사실과 충돌함을 보이면 된다.<br/>[예] $\\sqrt{2}$ 는 무리수, 소수는 무수히 많다.",
+   "prereqs": [
+    26,
+    316
+   ],
+   "after": [],
+   "sourceId": -100005
+  },
+  {
+   "key": "counterexample",
+   "unit": "L4-ESSAY-01",
+   "conceptType": "PROOFS",
+   "title": "반례 제시",
+   "statement": "'모든 $x$ 에 대하여 $p(x)$' 가 거짓임을 보이려면 $p(x)$ 가 성립하지 않는 $x$ 하나를 제시하면 된다.<br/>반례는 구체적인 값으로 주고, 그 값에서 조건이 깨짐을 계산으로 확인한다.",
+   "prereqs": [
+    318
+   ],
+   "after": [],
+   "sourceId": -100006
+  },
+  {
+   "key": "existence-uniqueness",
+   "unit": "L4-ESSAY-01",
+   "conceptType": "PROOFS",
+   "title": "존재성과 유일성의 증명",
+   "statement": "[1] 존재성: 조건을 만족하는 대상을 직접 만들거나, 사이값 정리 등으로 존재를 보인다.<br/>[2] 유일성: 두 대상 $a, b$ 가 모두 조건을 만족한다고 두고 $a=b$ 임을 보이거나, 함수의 단조성을 쓴다.<br/>'단 하나 존재' 는 두 가지를 모두 보여야 한다.",
+   "prereqs": [
+    317
+   ],
+   "after": [],
+   "sourceId": -100007
+  },
+  {
+   "key": "case-analysis",
+   "unit": "L4-ESSAY-01",
+   "conceptType": "PROOFS",
+   "title": "경우 나누기",
+   "statement": "조건을 빠짐없고 겹치지 않게 몇 경우로 나누어 각각 증명한다.<br/>[1] 나누는 기준(부호, 짝홀, 대소, 근의 개수 등)을 먼저 밝힌다.<br/>[2] 모든 경우를 다루었음을 결론에 적는다.",
+   "prereqs": [
+    113
+   ],
+   "after": [],
+   "sourceId": -100008
+  },
+  {
+   "key": "iff-proof",
+   "unit": "L4-ESSAY-01",
+   "conceptType": "PROOFS",
+   "title": "필요충분조건의 증명",
+   "statement": "$p \\Leftrightarrow q$ 는 $p \\to q$ (충분조건)와 $q \\to p$ (필요조건)를 각각 증명한다.<br/>한 방향만 보이고 동치라고 쓰는 것이 흔한 감점 요인이다.",
+   "prereqs": [
+    24,
+    112
+   ],
+   "after": [],
+   "sourceId": -100009
+  },
+  {
+   "key": "pigeonhole",
+   "unit": "L4-ESSAY-01",
+   "conceptType": "PROOFS",
+   "title": "비둘기집 원리를 이용한 논증",
+   "statement": "$n$ 개의 상자에 $n+1$ 개 이상의 물건을 넣으면 어떤 상자에는 2개 이상이 들어간다.<br/>[일반형] $nk+1$ 개를 넣으면 어떤 상자에는 $k+1$ 개 이상이 들어간다.<br/>상자를 무엇으로 정할지(나머지, 구간, 색 등)가 논증의 핵심이다.",
+   "prereqs": [
+    455
+   ],
+   "after": [],
+   "sourceId": -100010
+  },
+  {
+   "key": "induction-equality",
+   "unit": "L4-ESSAY-02",
+   "conceptType": "PROOFS",
+   "title": "수학적 귀납법을 이용한 등식의 증명",
+   "statement": "[1] $n=1$ 일 때 성립함을 보인다.<br/>[2] $n=k$ 일 때 성립한다고 가정하고, 이 가정을 써서 $n=k+1$ 일 때 성립함을 보인다.<br/>[예] $\\sum_{i=1}^{n} i^2=\\frac{n(n+1)(2n+1)}{6}$",
+   "prereqs": [
+    45,
+    271
+   ],
+   "after": [],
+   "sourceId": -100011
+  },
+  {
+   "key": "induction-inequality",
+   "unit": "L4-ESSAY-02",
+   "conceptType": "PROOFS",
+   "title": "수학적 귀납법을 이용한 부등식의 증명",
+   "statement": "$n=k$ 일 때의 부등식에서 $n=k+1$ 일 때의 부등식으로 넘어갈 때 차를 비교하거나 추가 부등식을 쓴다.<br/>[예] $n \\ge 4$ 이면 $2^n \\ge n^2$: 시작값이 1이 아닌 경우 첫 단계를 $n=4$ 로 한다.",
+   "prereqs": [
+    315
+   ],
+   "after": [
+    "induction-equality"
+   ],
+   "sourceId": -100012
+  },
+  {
+   "key": "strong-induction",
+   "unit": "L4-ESSAY-02",
+   "conceptType": "PROOFS",
+   "title": "강한 수학적 귀납법",
+   "statement": "$n \\le k$ 인 모든 경우에 성립한다고 가정하고 $n=k+1$ 일 때 성립함을 보이는 방법.<br/>점화식이 두 항 이상($a_{n+2}=a_{n+1}+a_n$ 등)에 의존할 때 첫 단계도 그만큼 확인한다.",
+   "prereqs": [
+    406
+   ],
+   "after": [
+    "induction-equality"
+   ],
+   "sourceId": -100013
+  },
+  {
+   "key": "recurrence-general-term",
+   "unit": "L4-ESSAY-02",
+   "conceptType": "APPLY",
+   "title": "점화식으로 일반항 구하기와 그 증명",
+   "statement": "[1] 몇 항을 계산해 일반항을 추측한다.<br/>[2] 추측한 일반항이 맞음을 수학적 귀납법으로 증명한다.<br/>[3] $a_{n+1}=pa_n+q$ 꼴은 $a_{n+1}-\\alpha=p(a_n-\\alpha)$ 로 바꾸어 등비수열로 푼다.",
+   "prereqs": [
+    408,
+    354
+   ],
+   "after": [
+    "induction-equality"
+   ],
+   "sourceId": -100014
+  },
+  {
+   "key": "monotone-bounded-sequence",
+   "unit": "L4-ESSAY-02",
+   "conceptType": "PROOFS",
+   "title": "수열의 단조성과 유계성의 논증",
+   "statement": "[1] 단조성: $a_{n+1}-a_n$ 의 부호 또는 $\\frac{a_{n+1}}{a_n}$ 과 1의 대소를 조사한다.<br/>[2] 유계성: 모든 $n$ 에 대하여 $a_n \\le M$ 임을 수학적 귀납법으로 보인다.<br/>점화식으로 정의된 수열의 극한 문제의 첫 단계가 된다.",
+   "prereqs": [
+    408
+   ],
+   "after": [
+    "induction-inequality"
+   ],
+   "sourceId": -100015
+  },
+  {
+   "key": "difference-comparison",
+   "unit": "L4-ESSAY-03",
+   "conceptType": "PROOFS",
+   "title": "차를 이용한 대소 비교",
+   "statement": "$A \\ge B$ 를 보이려면 $A-B$ 를 완전제곱식의 합이나 부호를 아는 식의 곱으로 변형하여 $A-B \\ge 0$ 을 보인다.<br/>등호 성립 조건을 함께 밝힌다.",
+   "prereqs": [
+    389,
+    391
+   ],
+   "after": [],
+   "sourceId": -100016
+  },
+  {
+   "key": "am-gm",
+   "unit": "L4-ESSAY-03",
+   "conceptType": "THEOREM",
+   "title": "산술평균과 기하평균의 관계의 활용",
+   "statement": "$a, b>0$ 이면 $\\frac{a+b}{2} \\ge \\sqrt{ab}$ (등호는 $a=b$ 일 때).<br/>[1] 합이 일정하면 곱의 최댓값, 곱이 일정하면 합의 최솟값을 구할 때 쓴다.<br/>[2] $n$ 개의 양수로 확장: $\\frac{a_1+\\cdots+a_n}{n} \\ge \\sqrt[n]{a_1\\cdots a_n}$",
+   "prereqs": [
+    393
+   ],
+   "after": [],
+   "sourceId": -100017
+  },
+  {
+   "key": "cauchy-schwarz",
+   "unit": "L4-ESSAY-03",
+   "conceptType": "THEOREM",
+   "title": "코시-슈바르츠 부등식",
+   "statement": "실수 $a_i, b_i$ 에 대하여 $(a_1^2+\\cdots+a_n^2)(b_1^2+\\cdots+b_n^2) \\ge (a_1b_1+\\cdots+a_nb_n)^2$<br/>등호는 $a_i : b_i$ 가 일정할 때. 벡터의 내적 $|\\vec{a}\\cdot\\vec{b}| \\le |\\vec{a}||\\vec{b}|$ 와 같은 내용이다.",
+   "prereqs": [
+    391,
+    224
+   ],
+   "after": [
+    "difference-comparison"
+   ],
+   "sourceId": -100018
+  },
+  {
+   "key": "monotonic-inequality",
+   "unit": "L4-ESSAY-03",
+   "conceptType": "PROOFS",
+   "title": "함수의 증가·감소를 이용한 부등식의 증명",
+   "statement": "$f(x) \\ge g(x)$ 를 보이려면 $h(x)=f(x)-g(x)$ 로 두고 $h'(x)$ 의 부호로 증감을 조사하여 $h$ 의 최솟값이 0 이상임을 보인다.<br/>[예] $x>0$ 이면 $e^x > 1+x$, $\\ln x \\le x-1$",
+   "prereqs": [
+    171,
+    178,
+    195
+   ],
+   "after": [],
+   "sourceId": -100019
+  },
+  {
+   "key": "convexity-inequality",
+   "unit": "L4-ESSAY-03",
+   "conceptType": "THEOREM",
+   "title": "볼록성을 이용한 부등식",
+   "statement": "$f''(x) \\ge 0$ 이면 곡선은 아래로 볼록하고, 할선이 곡선 위에, 접선이 곡선 아래에 있다.<br/>$f\\left(\\frac{a+b}{2}\\right) \\le \\frac{f(a)+f(b)}{2}$ (젠센 부등식의 두 점 형태)",
+   "prereqs": [
+    428,
+    423
+   ],
+   "after": [
+    "monotonic-inequality"
+   ],
+   "sourceId": -100020
+  },
+  {
+   "key": "integral-inequality",
+   "unit": "L4-ESSAY-03",
+   "conceptType": "PROOFS",
+   "title": "정적분을 이용한 부등식의 증명",
+   "statement": "$[a,b]$ 에서 $f(x) \\le g(x)$ 이면 $\\int_a^b f(x)dx \\le \\int_a^b g(x)dx$.<br/>[예] $\\frac{1}{k+1} < \\int_k^{k+1}\\frac{1}{x}dx < \\frac{1}{k}$ 를 더하여 $\\sum \\frac{1}{k}$ 와 $\\ln n$ 을 비교한다.",
+   "prereqs": [
+    435,
+    184
+   ],
+   "after": [],
+   "sourceId": -100021
+  },
+  {
+   "key": "monotone-convergence",
+   "unit": "L4-ESSAY-04",
+   "conceptType": "THEOREM",
+   "title": "단조수렴 정리",
+   "statement": "위로 유계인 증가수열(아래로 유계인 감소수열)은 수렴한다.<br/>점화식 $a_{n+1}=f(a_n)$ 의 극한은 (1) 수렴함을 보이고 (2) 극한값 $\\alpha$ 가 $\\alpha=f(\\alpha)$ 를 만족함을 이용한다.<br/>※ 교육과정 밖의 정리이므로 답안에 쓸 때는 증가·유계를 먼저 증명한다.",
+   "prereqs": [
+    187
+   ],
+   "after": [
+    "monotone-bounded-sequence"
+   ],
+   "sourceId": -100022
+  },
+  {
+   "key": "squeeze-theorem",
+   "unit": "L4-ESSAY-04",
+   "conceptType": "THEOREM",
+   "title": "조임 정리(샌드위치 정리)의 활용",
+   "statement": "$a_n \\le c_n \\le b_n$ 이고 $\\lim a_n=\\lim b_n=\\alpha$ 이면 $\\lim c_n=\\alpha$.<br/>직접 구하기 어려운 극한을 위·아래에서 부등식으로 묶어 구한다.",
+   "prereqs": [
+    190,
+    162
+   ],
+   "after": [],
+   "sourceId": -100023
+  },
+  {
+   "key": "series-comparison",
+   "unit": "L4-ESSAY-04",
+   "conceptType": "PROOFS",
+   "title": "급수의 수렴과 발산의 논증",
+   "statement": "[1] $\\sum a_n$ 이 수렴하면 $\\lim a_n=0$ (역은 성립하지 않는다: $\\sum\\frac{1}{n}$).<br/>[2] $0 \\le a_n \\le b_n$ 이고 $\\sum b_n$ 이 수렴하면 $\\sum a_n$ 도 수렴한다.<br/>[3] 부분합 $S_n$ 을 위·아래에서 묶어 극한을 보인다.",
+   "prereqs": [
+    191,
+    194
+   ],
+   "after": [
+    "squeeze-theorem"
+   ],
+   "sourceId": -100024
+  },
+  {
+   "key": "riemann-sum",
+   "unit": "L4-ESSAY-04",
+   "conceptType": "APPLY",
+   "title": "정적분과 급수의 관계(구분구적법)",
+   "statement": "$\\lim_{n\\to\\infty}\\sum_{k=1}^{n} f\\left(a+\\frac{(b-a)k}{n}\\right)\\frac{b-a}{n}=\\int_a^b f(x)dx$<br/>급수의 극한을 넓이로 해석하거나, 넓이 비교로 부분합의 범위를 구할 때 쓴다.",
+   "prereqs": [
+    434,
+    322
+   ],
+   "after": [],
+   "sourceId": -100025
+  },
+  {
+   "key": "ivt-existence",
+   "unit": "L4-ESSAY-05",
+   "conceptType": "PROOFS",
+   "title": "사이값 정리를 이용한 해의 존재 증명",
+   "statement": "$f$ 가 $[a,b]$ 에서 연속이고 $f(a)f(b)<0$ 이면 $f(c)=0$ 인 $c$ 가 $(a,b)$ 에 적어도 하나 있다.<br/>연속성 확인 → 끝점의 부호 계산 → 결론 순서로 쓴다.",
+   "prereqs": [
+    164,
+    163
+   ],
+   "after": [],
+   "sourceId": -100026
+  },
+  {
+   "key": "mvt-application",
+   "unit": "L4-ESSAY-05",
+   "conceptType": "THEOREM",
+   "title": "롤의 정리와 평균값 정리의 활용",
+   "statement": "$f$ 가 $[a,b]$ 에서 연속, $(a,b)$ 에서 미분가능하면 $\\frac{f(b)-f(a)}{b-a}=f'(c)$ 인 $c$ 가 $(a,b)$ 에 있다.<br/>[1] 두 함숫값의 차를 도함수로 어림할 때(부등식), [2] 도함수가 0인 점의 존재를 보일 때 쓴다.",
+   "prereqs": [
+    173
+   ],
+   "after": [
+    "ivt-existence"
+   ],
+   "sourceId": -100027
+  },
+  {
+   "key": "root-counting",
+   "unit": "L4-ESSAY-05",
+   "conceptType": "PROOFS",
+   "title": "방정식의 실근의 개수 판정",
+   "statement": "[1] $f(x)=0$ 의 근의 개수: 증감표로 구간마다 단조임을 보이고, 각 구간 끝의 부호로 사이값 정리를 쓴다.<br/>[2] 단조인 구간에는 근이 많아야 하나 → 존재와 유일성을 함께 보인다.<br/>[3] $f(x)=k$ 꼴로 분리하여 $y=f(x)$ 와 $y=k$ 의 교점으로 본다.",
+   "prereqs": [
+    178,
+    377
+   ],
+   "after": [
+    "ivt-existence",
+    "existence-uniqueness"
+   ],
+   "sourceId": -100028
+  },
+  {
+   "key": "extreme-existence",
+   "unit": "L4-ESSAY-05",
+   "conceptType": "THEOREM",
+   "title": "최댓값·최솟값의 존재와 결정",
+   "statement": "닫힌구간에서 연속인 함수는 최댓값과 최솟값을 갖는다(최대·최소 정리).<br/>후보는 구간 끝점과 $f'(x)=0$ 또는 미분불가능한 점이다. 열린구간이나 무한구간에서는 존재부터 따진다.",
+   "prereqs": [
+    346,
+    177
+   ],
+   "after": [],
+   "sourceId": -100029
+  },
+  {
+   "key": "tangent-convexity",
+   "unit": "L4-ESSAY-05",
+   "conceptType": "APPLY",
+   "title": "접선과 곡선의 위치 관계",
+   "statement": "아래로 볼록인 구간에서 곡선은 접선보다 위에 있다: $f(x) \\ge f(a)+f'(a)(x-a)$.<br/>접선의 개수, 공통접선, 접선과 곡선 사이의 넓이 문제의 근거가 된다.",
+   "prereqs": [
+    428,
+    411
+   ],
+   "after": [
+    "convexity-inequality"
+   ],
+   "sourceId": -100030
+  },
+  {
+   "key": "integral-defined-function",
+   "unit": "L4-ESSAY-06",
+   "conceptType": "APPLY",
+   "title": "정적분으로 정의된 함수의 성질",
+   "statement": "$F(x)=\\int_a^x f(t)dt$ 이면 $F'(x)=f(x)$, $F(a)=0$.<br/>$F$ 의 증감·극값·그래프 개형은 $f$ 의 부호로 판단한다. 적분 구간이나 피적분함수에 $x$ 가 함께 있으면 먼저 분리한다.",
+   "prereqs": [
+    183,
+    179
+   ],
+   "after": [],
+   "sourceId": -100031
+  },
+  {
+   "key": "area-comparison",
+   "unit": "L4-ESSAY-06",
+   "conceptType": "PROOFS",
+   "title": "넓이 비교를 이용한 부등식",
+   "statement": "곡선 아래 넓이와 직사각형·사다리꼴 넓이를 비교하여 급수·정적분의 범위를 구한다.<br/>[예] $\\ln(n+1) < 1+\\frac{1}{2}+\\cdots+\\frac{1}{n} < 1+\\ln n$",
+   "prereqs": [
+    186
+   ],
+   "after": [
+    "integral-inequality"
+   ],
+   "sourceId": -100032
+  },
+  {
+   "key": "volume-by-section",
+   "unit": "L4-ESSAY-06",
+   "conceptType": "APPLY",
+   "title": "단면을 이용한 부피의 계산",
+   "statement": "$x$ 축에 수직인 평면으로 자른 단면의 넓이가 $S(x)$ 이면 부피는 $V=\\int_a^b S(x)dx$.<br/>단면의 모양(정사각형, 삼각형, 원 등)을 그림으로 확인하고 $S(x)$ 를 식으로 세우는 과정을 답안에 쓴다.",
+   "prereqs": [
+    436,
+    437
+   ],
+   "after": [],
+   "sourceId": -100033
+  },
+  {
+   "key": "bijection-counting",
+   "unit": "L4-ESSAY-07",
+   "conceptType": "PROOFS",
+   "title": "일대일대응을 이용한 경우의 수",
+   "statement": "세기 어려운 대상을 세기 쉬운 대상과 일대일대응시켜 개수가 같음을 보인다.<br/>[예] 격자 경로 ↔ 문자 배열, 중복조합 ↔ 칸막이 배열. 대응이 일대일이고 빠짐없음을 함께 쓴다.",
+   "prereqs": [
+    349,
+    350,
+    447
+   ],
+   "after": [],
+   "sourceId": -100034
+  },
+  {
+   "key": "inclusion-exclusion",
+   "unit": "L4-ESSAY-07",
+   "conceptType": "THEOREM",
+   "title": "포함배제의 원리",
+   "statement": "$n(A\\cup B\\cup C)=n(A)+n(B)+n(C)-n(A\\cap B)-n(B\\cap C)-n(C\\cap A)+n(A\\cap B\\cap C)$<br/>'적어도 하나' 또는 '어느 것도 아닌' 경우의 수를 셀 때 여사건과 함께 쓴다(교란순열 등).",
+   "prereqs": [
+    14
+   ],
+   "after": [],
+   "sourceId": -100035
+  },
+  {
+   "key": "recurrence-probability",
+   "unit": "L4-ESSAY-07",
+   "conceptType": "APPLY",
+   "title": "점화식을 이용한 경우의 수와 확률",
+   "statement": "$n$ 단계의 결과를 $n-1$ 단계 결과로 나타내는 점화식을 세운다.<br/>[예] $p_{n+1}=ap_n+b(1-p_n)$ 꼴의 확률 점화식, 타일 배열의 개수 $a_{n+2}=a_{n+1}+a_n$.",
+   "prereqs": [
+    251,
+    408
+   ],
+   "after": [
+    "recurrence-general-term"
+   ],
+   "sourceId": -100036
+  },
+  {
+   "key": "expectation-linearity",
+   "unit": "L4-ESSAY-07",
+   "conceptType": "THEOREM",
+   "title": "기댓값의 선형성",
+   "statement": "$E(X+Y)=E(X)+E(Y)$ 는 $X, Y$ 가 독립이 아니어도 성립한다.<br/>복잡한 확률변수를 지시변수(일어나면 1, 아니면 0)의 합으로 나누어 기댓값을 구한다.",
+   "prereqs": [
+    312,
+    253
+   ],
+   "after": [],
+   "sourceId": -100037
+  },
+  {
+   "key": "bayes-reasoning",
+   "unit": "L4-ESSAY-07",
+   "conceptType": "THEOREM",
+   "title": "조건부확률과 베이즈 정리의 논증",
+   "statement": "$P(A|B)=\\frac{P(B|A)P(A)}{P(B|A)P(A)+P(B|A^c)P(A^c)}$<br/>결과(검사 양성 등)를 보고 원인의 확률을 구할 때 쓴다. 표본공간을 표나 나무그림으로 나누어 근거를 보인다.",
+   "prereqs": [
+    304,
+    309
+   ],
+   "after": [],
+   "sourceId": -100038
+  },
+  {
+   "key": "geometric-probability",
+   "unit": "L4-ESSAY-07",
+   "conceptType": "APPLY",
+   "title": "기하적 확률",
+   "statement": "표본공간이 길이·넓이·부피로 주어지고 각 점이 일어날 가능성이 같을 때, 확률은 해당 영역의 크기의 비이다.<br/>두 변수 $x, y$ 의 조건은 좌표평면의 영역으로 바꾸어 넓이를 구한다.",
+   "prereqs": [
+    249
+   ],
+   "after": [],
+   "sourceId": -100039
+  },
+  {
+   "key": "coordinate-proof",
+   "unit": "L4-ESSAY-08",
+   "conceptType": "PROOFS",
+   "title": "좌표를 도입한 증명",
+   "statement": "도형을 좌표평면에 놓고(대칭축·꼭짓점을 원점이나 축 위에) 거리·기울기 계산으로 성질을 증명한다.<br/>[예] 파푸스의 중선정리. 좌표를 잡는 방법이 일반성을 잃지 않음을 밝힌다.",
+   "prereqs": [
+    76,
+    79,
+    78
+   ],
+   "after": [],
+   "sourceId": -100040
+  },
+  {
+   "key": "vector-proof",
+   "unit": "L4-ESSAY-08",
+   "conceptType": "PROOFS",
+   "title": "벡터를 이용한 증명",
+   "statement": "위치벡터로 점을 나타내고 내분점·내적 계산으로 증명한다.<br/>[1] 한 직선 위: $\\vec{AC}=k\\vec{AB}$, [2] 수직: $\\vec{a}\\cdot\\vec{b}=0$, [3] 길이·각: $|\\vec{a}|^2=\\vec{a}\\cdot\\vec{a}$",
+   "prereqs": [
+    439,
+    224,
+    217
+   ],
+   "after": [],
+   "sourceId": -100041
+  },
+  {
+   "key": "trig-geometry-extremum",
+   "unit": "L4-ESSAY-08",
+   "conceptType": "APPLY",
+   "title": "삼각함수를 이용한 도형의 최대·최소",
+   "statement": "도형의 길이·넓이를 각 $\\theta$ 의 함수로 나타낸 뒤 미분하거나 삼각함수의 범위로 최대·최소를 구한다.<br/>사인법칙·코사인법칙으로 변수를 하나로 줄이는 것이 첫 단계이다.",
+   "prereqs": [
+    152,
+    404,
+    473
+   ],
+   "after": [],
+   "sourceId": -100042
+  },
+  {
+   "key": "conic-property-proof",
+   "unit": "L4-ESSAY-08",
+   "conceptType": "PROOFS",
+   "title": "이차곡선의 성질의 증명",
+   "statement": "초점·준선의 정의에서 출발하여 접선·반사 성질 등을 증명한다.<br/>[예] 포물선 위의 점에서의 접선은 그 점과 초점을 잇는 선분과 축에 평행한 직선이 이루는 각을 이등분한다.",
+   "prereqs": [
+    210,
+    308,
+    50
+   ],
+   "after": [],
+   "sourceId": -100043
+  },
+  {
+   "key": "projection-area-proof",
+   "unit": "L4-ESSAY-08",
+   "conceptType": "PROOFS",
+   "title": "정사영과 이면각을 이용한 논증",
+   "statement": "평면도형의 넓이 $S$ 와 정사영의 넓이 $S'$ 사이에 $S'=S\\cos\\theta$ ($\\theta$ 는 두 평면이 이루는 각).<br/>삼수선의 정리로 수직을 보인 뒤 이면각을 구하는 순서로 쓴다.",
+   "prereqs": [
+    241,
+    235,
+    236
+   ],
+   "after": [],
+   "sourceId": -100044
+  }
+ ]
+}

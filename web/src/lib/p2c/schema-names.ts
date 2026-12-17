@@ -21,4 +21,6 @@ export const KG = {
   basicUnitPrefix: "L3-MID", // 중등 대단원 level 노드(과목 노드 없음: 영역 L1 → PREREQUISITE L2 → 단원)
   prePrefix: "L2-", // 영역별 PREREQUISITE 노드
   areaPrefix: "L1-", // 영역 노드 = 개념 독의 기초 과목
+  essaySubjectPrefix: "L3-ESSAY-", // 수리논술 과목 노드(개념 독 전용, 파이프라인 후보 아님)
+  essayUnitPrefix: "L4-ESSAY", // 수리논술 대단원
 } as const;

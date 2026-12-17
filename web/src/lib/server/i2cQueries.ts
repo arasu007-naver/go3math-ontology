@@ -116,7 +116,7 @@ export async function listResults(f: I2cFilters): Promise<{ total: number; items
 
 export async function allConcepts(): Promise<DockConceptVM[]> {
   const pool = await conceptPool();
-  return pool.rows.map((r) => {
+  return pool.all.map((r) => {
     const m = pool.meta.get(r.id);
     return {
       id: r.id, text: r.text, unitId: r.unitId, orderKey: pool.order.get(r.id) ?? null,
@@ -162,14 +162,14 @@ export async function saveOverride(indexId: number, primary: string | null, seco
       ...[before?.geminiPrimary, before?.claudePrimary].filter((x): x is string => !!x), ...(before?.geminiSecondary ?? []), ...(before?.claudeSecondary ?? []),
     ]);
     for (const c of calls.rows) for (const id of c.request_summary?.candidateIds ?? []) allowed.add(id);
-    return applyManual(before, { primary, secondary, reason, allowOutside }, { allowed, known: new Set(pool.rows.map((r) => r.id)), indexId });
+    return applyManual(before, { primary, secondary, reason, allowOutside }, { allowed, known: new Set(pool.all.map((r) => r.id)), indexId });
   }, actor, reason.trim());
 }
 
 // 개념 검색 독: 주/관련 직접 지정 → overridden
 export async function saveAssign(indexId: number, conceptId: string, role: AssignRole, actor: string): Promise<IndexResult> {
   const pool = await conceptPool();
-  return writeLocked(indexId, async (before) => applyAssign(before, { conceptId, role }, { known: new Set(pool.rows.map((r) => r.id)), indexId }), actor, `개념검색독: ${role} ${conceptId}`);
+  return writeLocked(indexId, async (before) => applyAssign(before, { conceptId, role }, { known: new Set(pool.all.map((r) => r.id)), indexId }), actor, `개념검색독: ${role} ${conceptId}`);
 }
 
 export { OverrideError };

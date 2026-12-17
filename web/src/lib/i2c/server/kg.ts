@@ -13,7 +13,8 @@ export type ConceptMeta = {
   title: string; statement: string | null; subjectId: string | null; subjectName: string | null; subjectOrder: number | null; unitName: string | null; unitOrder: number | null; unitGrade: number | null;
 };
 export type ConceptPool = {
-  rows: ConceptRow[];
+  rows: ConceptRow[]; // 파이프라인 후보(수리논술 제외)
+  all: ConceptRow[]; // 개념 독·수동 지정에 쓰는 전체
   order: OrderMap; // 관련 개념 병합·UI 정렬용(주 개념 결정에는 쓰지 않는다)
   unitOf: Map<string, string>;
   missing: string[];
@@ -36,7 +37,7 @@ export async function loadConceptPool(db: pg.Pool): Promise<ConceptPool> {
     subjects,
     prereqs: p.rows.map((r) => [r.src, r.dst] as [string, string]),
   });
-  const rows: ConceptRow[] = c.rows.map((r) => ({
+  const all: ConceptRow[] = c.rows.map((r) => ({
     id: r.id,
     unitId: r.unit_id,
     title: stripHtml(r.title),
@@ -51,7 +52,9 @@ export async function loadConceptPool(db: pg.Pool): Promise<ConceptPool> {
       },
     ])
   );
-  return { rows, order, unitOf, missing, text: new Map(rows.map((r) => [r.id, r.text])), meta };
+  // 수리논술 개념은 색인 후보에 넣지 않는다(개념 독에서 직접 지정할 때만 쓴다)
+  const rows = all.filter((r) => !r.unitId?.startsWith(KG.essayUnitPrefix));
+  return { rows, all, order, unitOf, missing, text: new Map(all.map((r) => [r.id, r.text])), meta };
 }
 
 // 실행 시작 시 순서 스냅샷 저장(--write 일 때만)

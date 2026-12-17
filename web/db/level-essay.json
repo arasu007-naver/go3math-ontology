@@ -1,0 +1,26 @@
+{
+  "_note": "수리논술 과목(L3 category 과목)과 그 대단원(L4)을 넣는다. db-import-levels.mjs 로 넣는다(npm run db:import-essay). id 접두 L3-ESSAY-/L4-ESSAY 라 p2c·i2c 파이프라인 후보(L4-H*)에는 들어가지 않고 개념 독에서만 쓴다. 개념은 concepts-essay.json.",
+  "source": "수리논술 출제 유형(논증 방법 + 주제)을 기준으로 정리",
+  "subjects": [
+    {
+      "id": "L3-ESSAY-MATH",
+      "name": "수리논술",
+      "order": 8,
+      "school": "high",
+      "curriculum": "2022 개정",
+      "educationalStep": 2022,
+      "revisedCurriculum": 2022,
+      "areas": ["L1-EQ", "L1-FUNC", "L1-PROB", "L1-GEO"],
+      "units": [
+        { "id": "L4-ESSAY-01", "name": "논증의 기본과 답안 작성", "order": 1, "area": "L1-FUNC" },
+        { "id": "L4-ESSAY-02", "name": "수학적 귀납법과 점화식", "order": 2, "area": "L1-FUNC" },
+        { "id": "L4-ESSAY-03", "name": "부등식의 증명", "order": 3, "area": "L1-EQ" },
+        { "id": "L4-ESSAY-04", "name": "수열의 극한과 급수", "order": 4, "area": "L1-FUNC" },
+        { "id": "L4-ESSAY-05", "name": "미분법의 논증", "order": 5, "area": "L1-FUNC" },
+        { "id": "L4-ESSAY-06", "name": "적분법의 논증", "order": 6, "area": "L1-FUNC" },
+        { "id": "L4-ESSAY-07", "name": "경우의 수와 확률의 논증", "order": 7, "area": "L1-PROB" },
+        { "id": "L4-ESSAY-08", "name": "기하의 논증", "order": 8, "area": "L1-GEO" }
+      ]
+    }
+  ]
+}

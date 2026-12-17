@@ -9,7 +9,7 @@ import type { OrderMap } from "../types.ts";
 // KG 개념 마스터 + 교육과정 순서(docs/p2c-schema.md). 읽기만 한다.
 export type ConceptPool = {
   rows: ConceptRow[]; // 파이프라인 후보(고등만). 형식 "과목 > 단원 > 개념명 — 한 줄 정의"
-  all: ConceptRow[]; // 개념 독·수동 지정에 쓰는 전체(고등 + 중등)
+  all: ConceptRow[]; // 개념 독·수동 지정에 쓰는 전체(고등 + 중등 + 수리논술)
   order: OrderMap;
   unitOf: Map<string, string>;
   missing: string[]; // 순서 필드 누락 개념
@@ -20,7 +20,7 @@ export type ConceptMeta = {
   title: string; statement: string | null; subjectId: string | null; subjectName: string | null; subjectOrder: number | null; unitName: string | null; unitOrder: number | null; unitGrade: number | null;
 };
 
-// 개념 + 단원 + 과목. 고등 단원은 과목 노드(L3-HIGH-*)가, 중등 단원은 영역 노드(L1-*, PREREQUISITE 경유)가 과목이다.
+// 개념 + 단원 + 과목. 고등·수리논술 단원은 과목 노드(L3-HIGH-*, L3-ESSAY-*)가, 중등 단원은 영역 노드(L1-*, PREREQUISITE 경유)가 과목이다.
 export function conceptSql(where: string | null): string {
   return `SELECT c.id::text AS id, c.title, c.statement, e.unit_id, u.props->>'name' AS unit_name, (u.props->>'order')::int AS unit_order,
             CASE WHEN u.id LIKE '${KG.basicUnitPrefix}%' THEN (u.props->>'grade')::int END AS unit_grade,
@@ -29,7 +29,7 @@ export function conceptSql(where: string | null): string {
        FROM ${KG.concepts} c
        JOIN ${KG.conceptUnit} e ON e.concept_id = c.id AND e.is_active AND e.is_primary
        JOIN ${KG.nodes} u ON u.id = e.unit_id
-       LEFT JOIN ${KG.edges} pe ON pe.dst = u.id AND pe.type = 'HAS_CHILD' AND pe.src LIKE '${KG.subjectPrefix}%'
+       LEFT JOIN ${KG.edges} pe ON pe.dst = u.id AND pe.type = 'HAS_CHILD' AND (pe.src LIKE '${KG.subjectPrefix}%' OR pe.src LIKE '${KG.essaySubjectPrefix}%')
        LEFT JOIN ${KG.nodes} s ON s.id = pe.src
        LEFT JOIN ${KG.edges} me ON u.id LIKE '${KG.basicUnitPrefix}%' AND me.dst = u.id AND me.type = 'HAS_CHILD' AND me.src LIKE '${KG.prePrefix}%'
        LEFT JOIN ${KG.edges} ae ON ae.dst = me.src AND ae.type = 'HAS_CHILD' AND ae.src LIKE '${KG.areaPrefix}%'
@@ -39,7 +39,9 @@ export function conceptSql(where: string | null): string {
 }
 
 export async function loadConceptPool(db: pg.Pool): Promise<ConceptPool> {
-  const c = await db.query(conceptSql(`e.unit_id LIKE '${KG.unitPrefix}%' OR e.unit_id LIKE '${KG.basicUnitPrefix}%'`));
+  const c = await db.query(
+    conceptSql(`e.unit_id LIKE '${KG.unitPrefix}%' OR e.unit_id LIKE '${KG.basicUnitPrefix}%' OR e.unit_id LIKE '${KG.essayUnitPrefix}%'`)
+  );
   const p = await db.query(`SELECT src_concept_id::text AS src, dst_concept_id::text AS dst FROM ${KG.conceptPrereq}`);
   const units: Record<string, { order: number | null; subjectId: string | null; grade: number | null }> = {};
   const subjects: Record<string, number | null> = {};
@@ -73,7 +75,7 @@ export async function loadConceptPool(db: pg.Pool): Promise<ConceptPool> {
       },
     ])
   );
-  // 파이프라인 후보는 고등만(rows). 중등 개념은 개념 독에서 직접 지정할 때만 쓴다(all).
+  // 파이프라인 후보는 고등만(rows). 중등·수리논술 개념은 개념 독에서 직접 지정할 때만 쓴다(all).
   const rows = all.filter((r) => r.unitId?.startsWith(KG.unitPrefix));
   return { rows, all, order, unitOf, missing, text: new Map(all.map((r) => [r.id, r.text])), meta };
 }
