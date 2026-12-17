@@ -44,6 +44,7 @@
 - **BookBars**: `web/src/components/BookBars.tsx`
 - **GraphForm**: `web/src/components/GraphForm.tsx`
 - **MathView**: `web/src/components/MathView.tsx`
+- **MDFileGenModal**: `web/src/components/md-viewer/MDFileGenModal.tsx` (별칭: md 파일 생성 모달, 콘티 프롬프트 모달)
 - **NetworkView**: `web/src/components/NetworkView.tsx`
 - **NodeCard**: `web/src/components/NodeCard.tsx`
 - **PreviewColumn**: `web/src/components/PreviewColumn.tsx`
@@ -295,6 +296,7 @@
 
 - **bookIndices**: `web/src/lib/bookIndices.ts`
 - **bookIndicesFile**: `web/src/lib/bookIndicesFile.ts`
+- **comicPrompts**: `web/src/lib/comicPrompts.ts`
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`
 - **format**: `web/src/lib/format.ts`
 - **toc**: `web/src/lib/toc.ts`
