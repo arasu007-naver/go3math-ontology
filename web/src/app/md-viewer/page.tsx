@@ -1088,7 +1088,7 @@ export default function MdViewerPage() {
             </div>
           </section>
 
-          <div className="flex-1 grid grid-cols-2 gap-4 min-h-0">
+          <div className="flex-1 grid grid-cols-[minmax(0,1fr)_minmax(0,3fr)] gap-4 min-h-0">
           <div className="min-h-0 overflow-y-auto">
             <TocBuilder
               toc={lineToc}
