@@ -27,6 +27,7 @@ import TocBuilder, { type PickTarget, type TocData } from "@/components/md-viewe
 import MDFileGenModal from "@/components/md-viewer/MDFileGenModal";
 import { baseMdComponents } from "@/components/md-viewer/mdComponents";
 import { COMIC_KIND_LABELS, defaultMdFileName } from "@/lib/comicPrompts";
+import { commentaryList, stripExt } from "@/lib/toc";
 import { lineStartOffset, sliceLines, splitMdChunks, type MdChunk } from "@/lib/mdViewer";
 
 type HastNode = {
@@ -279,6 +280,8 @@ export default function MdViewerPage() {
   const [totalItems, setTotalItems] = useState<number>(0);
   const [chipLoadingId, setChipLoadingId] = useState<string | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<DocEntry | null>(null);
+  const [docKind, setDocKind] = useState<"main" | "commentary">("main");
+  const [kindLoading, setKindLoading] = useState<"main" | "commentary" | null>(null);
   const [activeMdKey, setActiveMdKey] = useState<string | null>(null);
   const [lineToc, setLineToc] = useState<TocData>(EMPTY_TOC);
   const [savingLineToc, setSavingLineToc] = useState<boolean>(false);
@@ -373,12 +376,90 @@ export default function MdViewerPage() {
   const clearSelection = () => {
     setSelectedEntry(null);
     setActiveMdKey(null);
+    setDocKind("main");
   };
 
   const loadLocalToc = (fileName: string, content: string) => {
     setLineToc(localLineToc(fileName, content));
     setPickTarget(null);
     setAnchorState(null);
+  };
+
+  const fetchMdText = async (mdKey: string) => {
+    const res = await fetch(`/api/md-viewer/file?key=${encodeURIComponent(mdKey)}`);
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson.error || `HTTP ${res.status}`);
+    }
+    return res.text();
+  };
+
+  // 라인 TOC: 저장본 → 없으면 페이지 TOC 구조로 시작
+  const loadLineTocFor = async (entry: DocEntry, mdKey: string, stem: string, knownPageToc?: PageToc | null) => {
+    let toc: TocData | null = null;
+    try {
+      const tr = await fetch(`/api/md-viewer/toc?key=${encodeURIComponent(mdKey)}`);
+      if (tr.ok) toc = ((await tr.json()) as { toc: TocData | null }).toc;
+    } catch {
+      toc = null;
+    }
+    if (!toc) {
+      let pageToc: PageToc | null = knownPageToc ?? null;
+      if (!pageToc) {
+        try {
+          const pr = await fetch(`/api/docs?id=${encodeURIComponent(entry.id)}`);
+          if (pr.ok) pageToc = (await pr.json()) as PageToc;
+        } catch {
+          pageToc = null;
+        }
+      }
+      toc = seedLineToc(pageToc, stem, mdKey);
+    }
+    setLineToc(toc);
+  };
+
+  // 본문(main) / 해설(commentary) MD 를 불러온다. 성공하면 true
+  const loadEntryDoc = async (entry: DocEntry, kind: "main" | "commentary") => {
+    const mainStem = entry.main_stem || entry.name;
+    let stem = mainStem;
+    let pageToc: PageToc | null = null;
+    if (kind === "commentary") {
+      const pr = await fetch(`/api/docs?id=${encodeURIComponent(entry.id)}`);
+      if (!pr.ok) throw new Error(`HTTP ${pr.status}`);
+      pageToc = (await pr.json()) as PageToc;
+      stem = stripExt(commentaryList(pageToc as Parameters<typeof commentaryList>[0])[0] || "");
+      if (!stem) {
+        showToast(`해설 문서가 없습니다. (${mainStem})`, "error");
+        return false;
+      }
+    }
+    const label = kind === "commentary" ? "해설 " : "";
+    const logRes = await fetch(`/api/dictionary/mathpix?bookStem=${encodeURIComponent(stem)}`);
+    if (!logRes.ok) throw new Error(`HTTP ${logRes.status}`);
+    const { log } = (await logRes.json()) as { log: { status: string; md_key: string | null } | null };
+    if (!log || log.status !== "saved" || !log.md_key) {
+      showToast(`저장된 ${label}MD 가 없습니다. (${stem})`, "error");
+      return false;
+    }
+    const mdKey = log.md_key;
+    const content = await fetchMdText(mdKey);
+    const fileName = mdKey.split("/").pop() || mdKey;
+    replaceDoc(content);
+    setLoadedFileName(fileName);
+    setSelectedEntry(entry);
+    setActiveMdKey(mdKey);
+    setDocKind(kind);
+    setPickTarget(null);
+    setAnchorState(null);
+    if (kind === "commentary") setRangeMode(false);
+    showToast(
+      kind === "commentary"
+        ? `'${fileName}' 해설 문서 로드 완료! (${content.length.toLocaleString()} 자)`
+        : `'${fileName}' 저장소에서 로드 완료! (${content.length.toLocaleString()} 자)`,
+      "success",
+    );
+    await loadLineTocFor(entry, mdKey, stem, pageToc);
+    return true;
   };
 
   const handleSelectEntry = async (entry: DocEntry) => {
@@ -388,54 +469,25 @@ export default function MdViewerPage() {
     }
     setChipLoadingId(entry.id);
     try {
-      const stem = entry.main_stem || entry.name;
-      const logRes = await fetch(`/api/dictionary/mathpix?bookStem=${encodeURIComponent(stem)}`);
-      if (!logRes.ok) throw new Error(`HTTP ${logRes.status}`);
-      const { log } = (await logRes.json()) as { log: { status: string; md_key: string | null } | null };
-      if (!log || log.status !== "saved" || !log.md_key) {
-        showToast(`저장된 MD 가 없습니다. (${stem})`, "error");
-        return;
-      }
-      const mdKey = log.md_key;
-      const res = await fetch(`/api/md-viewer/file?key=${encodeURIComponent(mdKey)}`);
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || `HTTP ${res.status}`);
-      }
-      const content = await res.text();
-      const fileName = mdKey.split("/").pop() || mdKey;
-      replaceDoc(content);
-      setLoadedFileName(fileName);
-      setSelectedEntry(entry);
-      setActiveMdKey(mdKey);
-      setPickTarget(null);
-      setAnchorState(null);
-      showToast(`'${fileName}' 저장소에서 로드 완료! (${content.length.toLocaleString()} 자)`, "success");
-
-      // 라인 TOC: 저장본 → 없으면 페이지 TOC 구조로 시작
-      let toc: TocData | null = null;
-      try {
-        const tr = await fetch(`/api/md-viewer/toc?key=${encodeURIComponent(mdKey)}`);
-        if (tr.ok) toc = ((await tr.json()) as { toc: TocData | null }).toc;
-      } catch {
-        toc = null;
-      }
-      if (!toc) {
-        let pageToc: PageToc | null = null;
-        try {
-          const pr = await fetch(`/api/docs?id=${encodeURIComponent(entry.id)}`);
-          if (pr.ok) pageToc = (await pr.json()) as PageToc;
-        } catch {
-          pageToc = null;
-        }
-        toc = seedLineToc(pageToc, stem, mdKey);
-      }
-      setLineToc(toc);
+      await loadEntryDoc(entry, "main");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "파일 조회 실패";
       showToast(`저장소 로드 오류: ${msg}`, "error");
     } finally {
       setChipLoadingId(null);
+    }
+  };
+
+  const handleSelectKind = async (kind: "main" | "commentary") => {
+    if (!selectedEntry || kind === docKind || chipLoadingId || kindLoading) return;
+    setKindLoading(kind);
+    try {
+      await loadEntryDoc(selectedEntry, kind);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "파일 조회 실패";
+      showToast(kind === "commentary" ? `해설 문서 로드 오류: ${msg}` : `저장소 로드 오류: ${msg}`, "error");
+    } finally {
+      setKindLoading(null);
     }
   };
 
@@ -777,7 +829,8 @@ export default function MdViewerPage() {
       <main className="flex-1 flex flex-col p-4 md:p-6 gap-4 overflow-hidden">
         {/* 상단 문서 Pagination 버튼 그룹 */}
         <header className="glass px-4 py-3 rounded-2xl border border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shrink-0 shadow-lg">
-          <div className="flex flex-wrap items-center gap-2 max-w-[70%]">
+          <div className="flex flex-col gap-2 max-w-[70%]">
+          <div className="flex flex-wrap items-center gap-2">
             {docsLoading ? (
               <div className="flex items-center gap-2 text-gray-400 text-xs py-1">
                 <Loader2 size={14} className="animate-spin" />
@@ -807,6 +860,37 @@ export default function MdViewerPage() {
                 );
               })
             )}
+          </div>
+          {selectedEntry && (
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  ["main", "본문 문서"],
+                  ["commentary", "해설 문서"],
+                ] as const
+              ).map(([kind, label]) => {
+                const active = docKind === kind;
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    data-testid={`md-doc-kind-${kind}`}
+                    aria-pressed={active}
+                    disabled={!!chipLoadingId || !!kindLoading}
+                    onClick={() => handleSelectKind(kind)}
+                    className={`flex items-center gap-1 text-xs font-semibold border rounded-full px-3 py-1 shadow-sm transition-colors disabled:opacity-60 ${
+                      active
+                        ? "border-orange-500 bg-orange-500/20 text-orange-300 font-bold"
+                        : "border-white/10 bg-white/5 text-gray-300 hover:border-white/30 hover:text-orange-400"
+                    }`}
+                  >
+                    {kindLoading === kind && <Loader2 size={12} className="animate-spin shrink-0" />}
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           </div>
 
           <div className="flex items-center gap-4 self-end sm:self-auto shrink-0">
