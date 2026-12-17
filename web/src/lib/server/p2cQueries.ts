@@ -23,7 +23,7 @@ export function conceptPool(): Promise<ConceptPool> {
 
 export type ConceptVM = { id: string; text: string; unitId: string | null; orderKey: number[] | null };
 export type DockConceptVM = ConceptVM & {
-  title: string; statement: string | null; subjectId: string | null; subjectName: string | null; subjectOrder: number | null; unitName: string | null; unitOrder: number | null;
+  title: string; statement: string | null; subjectId: string | null; subjectName: string | null; subjectOrder: number | null; unitName: string | null; unitOrder: number | null; unitGrade: number | null;
 };
 export type ModelPicksVM = { model: string; modelVersion: string | null; error: string | null; concepts: Pick[]; costUsd: number };
 export type P2cRowVM = {
@@ -112,12 +112,12 @@ export async function listResults(f: P2cFilters): Promise<{ total: number; items
 
 export async function allConcepts(): Promise<DockConceptVM[]> {
   const pool = await conceptPool();
-  return pool.rows.map((r) => {
+  return pool.all.map((r) => {
     const m = pool.meta.get(r.id);
     return {
       id: r.id, text: r.text, unitId: r.unitId, orderKey: pool.order.get(r.id) ?? null,
       title: m?.title ?? r.id, statement: m?.statement ?? null, subjectId: m?.subjectId ?? null, subjectName: m?.subjectName ?? null,
-      subjectOrder: m?.subjectOrder ?? null, unitName: m?.unitName ?? null, unitOrder: m?.unitOrder ?? null,
+      subjectOrder: m?.subjectOrder ?? null, unitName: m?.unitName ?? null, unitOrder: m?.unitOrder ?? null, unitGrade: m?.unitGrade ?? null,
     };
   });
 }
@@ -136,7 +136,7 @@ export async function saveOverride(problemId: number, conceptIds: string[], reas
     );
     const allowed = new Set<string>([...(before?.geminiConcepts ?? []), ...(before?.claudeConcepts ?? [])]);
     for (const c of calls.rows) for (const id of c.request_summary?.candidateIds ?? []) allowed.add(id);
-    const after = applyManual(before, { conceptIds, reason, allowOutside }, { allowed, known: new Set(pool.rows.map((r) => r.id)), order: pool.order, unitOf: pool.unitOf, problemId });
+    const after = applyManual(before, { conceptIds, reason, allowOutside }, { allowed, known: new Set(pool.all.map((r) => r.id)), order: pool.order, unitOf: pool.unitOf, problemId });
     const ph = RESULT_COLS.map((_, i) => `$${i + 1}`).join(",");
     await client.query(
       `INSERT INTO p2c.problem_result (${RESULT_COLS.join(",")}) VALUES (${ph})
@@ -169,7 +169,7 @@ export async function saveSecondary(problemId: number, conceptIds: string[], rea
     );
     const allowed = new Set<string>([...(before?.geminiConcepts ?? []), ...(before?.claudeConcepts ?? [])]);
     for (const c of calls.rows) for (const id of c.request_summary?.candidateIds ?? []) allowed.add(id);
-    const after = applySecondary(before, { conceptIds, reason, allowOutside }, { allowed, known: new Set(pool.rows.map((r) => r.id)), problemId });
+    const after = applySecondary(before, { conceptIds, reason, allowOutside }, { allowed, known: new Set(pool.all.map((r) => r.id)), problemId });
     const ph = RESULT_COLS.map((_, i) => `$${i + 1}`).join(",");
     await client.query(
       `INSERT INTO p2c.problem_result (${RESULT_COLS.join(",")}) VALUES (${ph})
@@ -197,7 +197,7 @@ export async function saveAssign(problemId: number, conceptId: string, role: Ass
     await client.query("BEGIN");
     const cur = (await client.query(`SELECT * FROM p2c.problem_result WHERE problem_id = $1 FOR UPDATE`, [problemId])).rows[0];
     const before = cur ? toResult(cur) : null;
-    const after = applyAssign(before, { conceptId, role }, { known: new Set(pool.rows.map((r) => r.id)), unitOf: pool.unitOf, problemId });
+    const after = applyAssign(before, { conceptId, role }, { known: new Set(pool.all.map((r) => r.id)), unitOf: pool.unitOf, problemId });
     const ph = RESULT_COLS.map((_, i) => `$${i + 1}`).join(",");
     await client.query(
       `INSERT INTO p2c.problem_result (${RESULT_COLS.join(",")}) VALUES (${ph})

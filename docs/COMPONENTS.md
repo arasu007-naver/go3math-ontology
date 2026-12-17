@@ -324,6 +324,7 @@
 - **e2cTestkit**: `web/src/lib/e2c/testkit.ts`
 - **p2cTypes**: `web/src/lib/p2c/types.ts`
 - **p2cOrder**: `web/src/lib/p2c/order.ts`
+- **subjectGroupOf**: `web/src/lib/p2c/subjectGroups.ts`
 - **p2cDecide**: `web/src/lib/p2c/decide.ts`
 - **p2cPrompt**: `web/src/lib/p2c/prompt.ts`
 - **p2cInput**: `web/src/lib/p2c/input.ts`

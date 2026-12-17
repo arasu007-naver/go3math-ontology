@@ -18,4 +18,7 @@ export const KG = {
   edges: "kg.edges",
   unitPrefix: "L4-H", // 고등 대단원 level 노드
   subjectPrefix: "L3-HIGH-", // 과목 노드
+  basicUnitPrefix: "L3-MID", // 중등 대단원 level 노드(과목 노드 없음: 영역 L1 → PREREQUISITE L2 → 단원)
+  prePrefix: "L2-", // 영역별 PREREQUISITE 노드
+  areaPrefix: "L1-", // 영역 노드 = 개념 독의 기초 과목
 } as const;

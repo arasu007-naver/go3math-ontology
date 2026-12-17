@@ -23,7 +23,7 @@ export function conceptPool(): Promise<ConceptPool> {
 
 export type ConceptVM = { id: string; text: string; unitId: string | null; orderKey: number[] | null };
 export type DockConceptVM = ConceptVM & {
-  title: string; statement: string | null; subjectId: string | null; subjectName: string | null; subjectOrder: number | null; unitName: string | null; unitOrder: number | null;
+  title: string; statement: string | null; subjectId: string | null; subjectName: string | null; subjectOrder: number | null; unitName: string | null; unitOrder: number | null; unitGrade: number | null;
 };
 export type ModelPicksVM = { model: string; modelVersion: string | null; error: string | null; primary: Pick | null; secondary: Pick[]; costUsd: number };
 export type OverrideLogVM = { id: number; before: IndexResult | null; after: IndexResult; reason: string | null; actor: string; createdAt: string };
@@ -121,7 +121,7 @@ export async function allConcepts(): Promise<DockConceptVM[]> {
     return {
       id: r.id, text: r.text, unitId: r.unitId, orderKey: pool.order.get(r.id) ?? null,
       title: m?.title ?? r.id, statement: m?.statement ?? null, subjectId: m?.subjectId ?? null, subjectName: m?.subjectName ?? null,
-      subjectOrder: m?.subjectOrder ?? null, unitName: m?.unitName ?? null, unitOrder: m?.unitOrder ?? null,
+      subjectOrder: m?.subjectOrder ?? null, unitName: m?.unitName ?? null, unitOrder: m?.unitOrder ?? null, unitGrade: m?.unitGrade ?? null,
     };
   });
 }

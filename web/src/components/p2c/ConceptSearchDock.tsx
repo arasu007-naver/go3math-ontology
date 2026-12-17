@@ -4,9 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import MathView from "@/components/MathView";
 import { clampDockWidth, dockMaxWidth, DOCK_DEFAULT_WIDTH, DOCK_MIN_WIDTH } from "@/lib/p2c/dockWidth";
+import { gradeLabel, SUBJECT_GROUPS, subjectGroupOf, type SubjectGroup } from "@/lib/p2c/subjectGroups";
 import type { DockConceptVM } from "@/lib/server/p2cQueries";
 
-// 개념 검색 독(tutor-web ConceptListMenu 이식): 과목 칩 → 단원 칩 → 개념 드롭다운 → 제목·설명 → 주/보조 지정
+// 개념 검색 독(tutor-web ConceptListMenu 이식): 기초·고등 전환 → 과목 칩 → 단원 칩 → 개념 드롭다운 → 제목·설명 → 주/보조 지정
 type Props = {
   open: boolean;
   onClose: () => void;
@@ -24,6 +25,7 @@ const cmpKey = (a: number[] | null, b: number[] | null) => {
 };
 
 export function ConceptSearchDock({ open, onClose, concepts, currentUnit, onAssign, onAddSecondary }: Props) {
+  const [group, setGroup] = useState<SubjectGroup>("고등");
   const [subjectId, setSubjectId] = useState<string | null>(null);
   const [unitId, setUnitId] = useState<string | null>(null);
   const [conceptId, setConceptId] = useState<string | null>(null);
@@ -77,15 +79,20 @@ export function ConceptSearchDock({ open, onClose, concepts, currentUnit, onAssi
     setWidth(clampDockWidth(next, window.innerWidth));
   };
 
-  const subjects = useMemo(() => {
-    const m = new Map<string, { id: string; name: string; order: number | null }>();
-    for (const c of concepts) if (c.subjectId && !m.has(c.subjectId)) m.set(c.subjectId, { id: c.subjectId, name: c.subjectName ?? c.subjectId, order: c.subjectOrder });
+  const allSubjects = useMemo(() => {
+    const m = new Map<string, { id: string; name: string; order: number | null; group: SubjectGroup }>();
+    for (const c of concepts)
+      if (c.subjectId && !m.has(c.subjectId)) m.set(c.subjectId, { id: c.subjectId, name: c.subjectName ?? c.subjectId, order: c.subjectOrder, group: subjectGroupOf(c.subjectId) });
     return [...m.values()].sort((a, b) => byOrder(a.order, b.order));
   }, [concepts]);
+  const groups = SUBJECT_GROUPS.filter((g) => allSubjects.some((s) => s.group === g));
+  const subjects = allSubjects.filter((s) => s.group === group);
+  // 중등 단원은 학년 → 영역 안 단원 번호 순(order 는 영역 안 순서라 학년이 앞)
   const units = useMemo(() => {
-    const m = new Map<string, { id: string; name: string; order: number | null }>();
-    for (const c of concepts) if (c.subjectId === subjectId && c.unitId && !m.has(c.unitId)) m.set(c.unitId, { id: c.unitId, name: c.unitName ?? c.unitId, order: c.unitOrder });
-    return [...m.values()].sort((a, b) => byOrder(a.order, b.order));
+    const m = new Map<string, { id: string; name: string; order: number | null; grade: number | null }>();
+    for (const c of concepts)
+      if (c.subjectId === subjectId && c.unitId && !m.has(c.unitId)) m.set(c.unitId, { id: c.unitId, name: c.unitName ?? c.unitId, order: c.unitOrder, grade: c.unitGrade });
+    return [...m.values()].sort((a, b) => (a.grade ?? 0) - (b.grade ?? 0) || byOrder(a.order, b.order));
   }, [concepts, subjectId]);
   const list = useMemo(() => (unitId ? concepts.filter((c) => c.unitId === unitId).sort((a, b) => cmpKey(a.orderKey, b.orderKey)) : []), [concepts, unitId]);
   const selected = conceptId ? concepts.find((c) => c.id === conceptId) ?? null : null;
@@ -146,6 +153,21 @@ export function ConceptSearchDock({ open, onClose, concepts, currentUnit, onAssi
         </div>
         <button aria-label="닫기" onClick={onClose} className="px-1.5 text-gray-400 hover:text-white">✕</button>
       </div>
+      {groups.length > 1 && (
+        <div className="flex self-start rounded border border-white/10 overflow-hidden" role="tablist" data-testid="p2c-dock-groups">
+          {groups.map((g) => (
+            <button
+              key={g}
+              role="tab"
+              aria-selected={g === group}
+              className={`px-3 py-0.5 text-xs ${g === group ? "bg-white/15 text-white" : "text-gray-400 hover:bg-white/10"}`}
+              onClick={() => { setGroup(g); setSubjectId(null); setUnitId(null); setConceptId(null); setListOpen(false); }}
+            >
+              {g}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap gap-1" data-testid="p2c-dock-subjects">
         {subjects.map((s) => (
           <button key={s.id} className={chip(s.id === subjectId)} onClick={() => { setSubjectId(s.id); setUnitId(null); setConceptId(null); setListOpen(false); }}>{s.name}</button>
@@ -153,7 +175,10 @@ export function ConceptSearchDock({ open, onClose, concepts, currentUnit, onAssi
       </div>
       <div className="flex flex-wrap gap-1" data-testid="p2c-dock-units">
         {units.map((u) => (
-          <button key={u.id} className={chip(u.id === unitId)} onClick={() => { setUnitId(u.id); setConceptId(null); setListOpen(false); }}>{u.name}</button>
+          <button key={u.id} className={chip(u.id === unitId)} onClick={() => { setUnitId(u.id); setConceptId(null); setListOpen(false); }}>
+            {gradeLabel(u.grade) && <span className="mr-1 opacity-60">{gradeLabel(u.grade)}</span>}
+            {u.name}
+          </button>
         ))}
       </div>
       <div className="flex gap-2">

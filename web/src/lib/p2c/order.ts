@@ -1,11 +1,13 @@
 import type { OrderKey, OrderMap } from "./types.ts";
 
 // 교육과정 순서 키 만들기(docs/p2c-schema.md "교육과정 순서 키"). 모델을 부르지 않는 결정적 함수.
+export const SCHOOL_MIDDLE = 2;
 export const SCHOOL_HIGH = 3;
 
 export type OrderSource = {
   concepts: { id: string; unitId: string | null }[];
-  units: Record<string, { order: number | null; subjectId: string | null }>;
+  // grade 가 있으면 중등 단원(L3-MID*, 과목 = 영역): [중등, 학년, 0, 영역 순서, 단원 번호, 깊이]
+  units: Record<string, { order: number | null; subjectId: string | null; grade?: number | null }>;
   subjects: Record<string, number | null>;
   prereqs: [string, string][]; // 개념 src → dst (src 가 앞)
 };
@@ -49,7 +51,7 @@ export function buildOrderMap(src: OrderSource): { order: OrderMap; unitOf: Map<
       missing.push(c.id);
       continue;
     }
-    order.set(c.id, [SCHOOL_HIGH, 0, 0, subjectOrder, unit.order, 0]);
+    order.set(c.id, unit.grade != null ? [SCHOOL_MIDDLE, unit.grade, 0, subjectOrder, unit.order, 0] : [SCHOOL_HIGH, 0, 0, subjectOrder, unit.order, 0]);
   }
   for (const [, ids] of byUnit) {
     const depth = depthInUnit(ids, src.prereqs);
