@@ -10,7 +10,8 @@ import { MAX_EPISODES } from "@/lib/c2w/validate";
 import { insertEpisode, insertPanels, newPanelId, parsePanelsInput } from "@/lib/c2w/storyboardEdit";
 import type { ConceptBundle, Issue, Outline, Panel, Storyboard, Verification } from "@/lib/c2w/types";
 import { C2W_STATUS_LABEL } from "./CartoonFab";
-import HTMLFileGenModal from "./HTMLFileGenModal";
+import MDFileGenModal from "@/components/md-viewer/MDFileGenModal";
+import { conceptsToMd } from "@/lib/c2w/htmlToMd";
 import EditEplModal from "./EditEplModal";
 import WebtoonScriptListModal, { type ManuscriptItem } from "./WebtoonScriptListModal";
 
@@ -69,7 +70,7 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
   const [viewScriptId, setViewScriptId] = useState<number | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [nbBusy, setNbBusy] = useState(false);
-  const [nbModal, setNbModal] = useState<{ html: string; fileName: string; label?: string } | null>(null);
+  const [nbModal, setNbModal] = useState<{ markdown: string; fileName: string; label?: string } | null>(null);
 
   const loadList = useCallback(async () => {
     const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
@@ -125,8 +126,8 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
         }),
       );
       setNbModal({
-        html: parts.map((p) => p.html).filter((h) => h !== "").join("\n"),
-        fileName: `${parts[0].title}.html`,
+        markdown: conceptsToMd(parts.filter((p) => p.html.trim() !== "")),
+        fileName: `${parts[0].title}.md`,
         label: mode === "bundle" ? `묶음 ${list.length}개` : undefined,
       });
     } finally {
@@ -347,11 +348,11 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
         <textarea value={manuscript} onChange={(e) => setManuscript(e.target.value)} placeholder="원고 스크립트를 쓰거나 템플릿을 고르세요." data-testid="c2w-manuscript" className="flex-1 min-h-0 resize-none bg-transparent p-3 text-xs font-mono outline-none" />
       </section>
       {nbModal && (
-        <HTMLFileGenModal
+        <MDFileGenModal
           isOpen
-          html={nbModal.html}
+          markdown={nbModal.markdown}
           defaultFileName={nbModal.fileName}
-          label={nbModal.label}
+          rangeLabel={nbModal.label}
           onClose={() => setNbModal(null)}
           onDone={({ fileName, copied }) =>
             setWriteMsg({
