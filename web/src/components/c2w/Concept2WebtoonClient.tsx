@@ -10,6 +10,7 @@ import { MAX_EPISODES } from "@/lib/c2w/validate";
 import { insertEpisode, insertPanels, newPanelId, parsePanelsInput } from "@/lib/c2w/storyboardEdit";
 import type { ConceptBundle, Issue, Outline, Panel, Storyboard, Verification } from "@/lib/c2w/types";
 import { C2W_STATUS_LABEL } from "./CartoonFab";
+import HTMLFileGenModal from "./HTMLFileGenModal";
 import EditEplModal from "./EditEplModal";
 import WebtoonScriptListModal, { type ManuscriptItem } from "./WebtoonScriptListModal";
 
@@ -67,6 +68,8 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
   const [refresh, setRefresh] = useState(0);
   const [viewScriptId, setViewScriptId] = useState<number | null>(null);
   const [listOpen, setListOpen] = useState(false);
+  const [nbBusy, setNbBusy] = useState(false);
+  const [nbModal, setNbModal] = useState<{ html: string; fileName: string; label?: string } | null>(null);
 
   const loadList = useCallback(async () => {
     const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
@@ -105,6 +108,31 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
 
   // 템플릿 대상 목록 = 가운데에 보이는 개념들
   const list = mode === "bundle" ? bundle : selected ? [selected] : [];
+  const openNotebook = async () => {
+    if (list.length === 0 || nbBusy) return;
+    setNbBusy(true);
+    try {
+      const parts = await Promise.all(
+        list.map(async (id) => {
+          try {
+            const res = await api(`/api/c2w/jobs/${id}/detail`);
+            if (!res.ok) throw new Error();
+            const d = (await res.json()) as Detail;
+            return { title: plain(d.bundle?.title ?? d.view.title) || titleOf(id), html: d.statementView?.statementHtml ?? "" };
+          } catch {
+            return { title: titleOf(id), html: "" };
+          }
+        }),
+      );
+      setNbModal({
+        html: parts.map((p) => p.html).filter((h) => h !== "").join("\n"),
+        fileName: `${parts[0].title}.html`,
+        label: mode === "bundle" ? `묶음 ${list.length}개` : undefined,
+      });
+    } finally {
+      setNbBusy(false);
+    }
+  };
   const dirty = manuscript.trim() !== "" && manuscript !== lastFilled;
   const applyTemplate = async (kind: "basic" | "steps" | "list") => {
     if (kind !== "basic" && list.length === 0) return setWriteMsg({ text: "개념을 먼저 고르세요.", error: false });
@@ -304,6 +332,9 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
             원고 스크립트 <span data-testid="c2w-write-target">{list.length ? `대상 #${list[0]} ${titleOf(list[0])}` : ""}</span>
           </div>
           <div className="flex gap-1">
+            <button type="button" onClick={() => void openNotebook()} disabled={list.length === 0 || nbBusy} data-testid="c2w-notebooklm" className="rounded px-2 py-0.5 text-[11px] font-semibold bg-gray-700 text-gray-200 disabled:opacity-40">
+              NotebookLM
+            </button>
             <button type="button" onClick={() => setListOpen(true)} data-testid="c2w-manuscript-list" className="rounded px-2 py-0.5 text-[11px] font-semibold bg-gray-700 text-gray-200">
               목록
             </button>
@@ -315,6 +346,21 @@ export default function Concept2WebtoonClient({ initialConcept }: { initialConce
         {writeMsg && <p className={`px-3 py-1 text-xs ${writeMsg.error ? "text-red-400" : "text-amber-300"}`} data-testid="c2w-write-msg">{writeMsg.text}</p>}
         <textarea value={manuscript} onChange={(e) => setManuscript(e.target.value)} placeholder="원고 스크립트를 쓰거나 템플릿을 고르세요." data-testid="c2w-manuscript" className="flex-1 min-h-0 resize-none bg-transparent p-3 text-xs font-mono outline-none" />
       </section>
+      {nbModal && (
+        <HTMLFileGenModal
+          isOpen
+          html={nbModal.html}
+          defaultFileName={nbModal.fileName}
+          label={nbModal.label}
+          onClose={() => setNbModal(null)}
+          onDone={({ fileName, copied }) =>
+            setWriteMsg({
+              text: copied ? `${fileName} 을 내려받고 콘티 프롬프트를 클립보드에 복사했습니다.` : `${fileName} 을 내려받았습니다. 프롬프트 복사는 실패했습니다.`,
+              error: false,
+            })
+          }
+        />
+      )}
       {listOpen && <WebtoonScriptListModal onClose={() => setListOpen(false)} onPick={pickPast} />}
     </div>
   );

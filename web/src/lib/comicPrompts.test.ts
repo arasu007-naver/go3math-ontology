@@ -7,6 +7,7 @@ import {
   normalizeMdFileName,
   conceptPrompt,
   episodePrompt,
+  normalizeHtmlFileName,
 } from "./comicPrompts.ts";
 
 test("normalizeMdFileName", () => {
@@ -65,4 +66,19 @@ test("buildComicPrompt wrapper", () => {
 test("defaultMdFileName", () => {
   assert.equal(defaultMdFileName("sample-math.md", 3, 10), "sample-math_L3-L10.md");
   assert.equal(defaultMdFileName("", 1, 2), "document_L1-L2.md");
+});
+
+test("normalizeHtmlFileName", () => {
+  assert.equal(normalizeHtmlFileName(" a/b "), "a_b.html");
+  assert.equal(normalizeHtmlFileName("x.HTML"), "x.HTML");
+  assert.equal(normalizeHtmlFileName("  "), "");
+  assert.equal(normalizeHtmlFileName(".html"), "");
+});
+
+test("prompts ext argument", () => {
+  assert.ok(episodePrompt("x", "html").includes("대상 소스(예: `x.html`)"));
+  assert.ok(conceptPrompt("x", "html").includes("`x.html` → `x-콘티.md`"));
+  assert.ok(episodePrompt("x", "html").includes("`x-콘티.md`"));
+  assert.equal(episodePrompt("x"), episodePrompt("x", "md"));
+  assert.ok(conceptPrompt("x").includes("`x.md` → `x-콘티.md`"));
 });

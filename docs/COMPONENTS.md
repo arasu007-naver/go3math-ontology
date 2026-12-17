@@ -43,6 +43,7 @@
 - **AppHeader**: `web/src/components/AppHeader.tsx`
 - **BookBars**: `web/src/components/BookBars.tsx`
 - **GraphForm**: `web/src/components/GraphForm.tsx`
+- **HTMLFileGenModal**: `web/src/components/c2w/HTMLFileGenModal.tsx` (별칭: html 파일 생성 모달, NotebookLM 모달)
 - **MathView**: `web/src/components/MathView.tsx`
 - **MDFileGenModal**: `web/src/components/md-viewer/MDFileGenModal.tsx` (별칭: md 파일 생성 모달, 콘티 프롬프트 모달)
 - **NetworkView**: `web/src/components/NetworkView.tsx`
