@@ -1,6 +1,6 @@
 {
   "_note": "수리논술 과목(L3 category 과목)과 그 대단원(L4)을 넣는다. db-import-levels.mjs 로 넣는다(npm run db:import-essay). id 접두 L3-ESSAY-/L4-ESSAY 라 p2c·i2c 파이프라인 후보(L4-H*)에는 들어가지 않고 개념 독에서만 쓴다. 개념은 concepts-essay.json.",
-  "source": "수리논술 출제 유형(논증 방법 + 주제)을 기준으로 정리",
+  "source": "외부 자료 없음. Claude 가 일반적인 수리논술 출제 유형 지식으로 직접 작성(2026-12-17). 대학별 기출 대조 검수 전",
   "subjects": [
     {
       "id": "L3-ESSAY-MATH",
