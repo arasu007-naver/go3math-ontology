@@ -44,6 +44,7 @@
 - **BookBars**: `web/src/components/BookBars.tsx`
 - **GraphForm**: `web/src/components/GraphForm.tsx`
 - **MathView**: `web/src/components/MathView.tsx`
+- **ImageSourceModal**: `web/src/components/md-viewer/ImageSourceModal.tsx` (별칭: 이미지 소스 모달)
 - **MDFileGenModal**: `web/src/components/md-viewer/MDFileGenModal.tsx` (별칭: md 파일 생성 모달, 콘티 프롬프트 모달, NotebookLM 모달)
 - **NetworkView**: `web/src/components/NetworkView.tsx`
 - **NodeCard**: `web/src/components/NodeCard.tsx`
@@ -155,6 +156,8 @@
 - **officeManager**: `web/src/lib/server/officeManager.ts`
 - **mathpix**: `web/src/lib/server/mathpix.ts`
 - **s3**: `web/src/lib/server/s3.ts`
+- **imageSource**: `web/src/lib/server/imageSource.ts` (별칭: 이미지 소스 서버)
+- **mdViewerImagesRoute**: `web/src/app/api/md-viewer/images/route.ts` (별칭: md-viewer 이미지 API)
 - **mdViewer**: `web/src/lib/mdViewer.ts`
 - **workLog**: `web/src/lib/server/workLog.ts`
 - **embedding**: `web/src/lib/server/embedding.ts`
@@ -298,6 +301,7 @@
 ## 유틸
 
 - **bookIndices**: `web/src/lib/bookIndices.ts`
+- **imageSourceFormat**: `web/src/lib/imageSource.ts` (별칭: 이미지 복사 문자열)
 - **bookIndicesFile**: `web/src/lib/bookIndicesFile.ts`
 - **comicPrompts**: `web/src/lib/comicPrompts.ts`
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`

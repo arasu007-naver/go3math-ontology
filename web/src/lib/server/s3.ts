@@ -61,3 +61,7 @@ export async function getBytes(key: string): Promise<Uint8Array | null> {
 export async function putText(key: string, body: string, contentType = "text/markdown; charset=utf-8") {
   await client.send(new PutObjectCommand({ Bucket: S3_BUCKET, Key: key.normalize("NFC"), Body: body, ContentType: contentType }));
 }
+
+export async function putBytes(key: string, body: Uint8Array, contentType: string) {
+  await client.send(new PutObjectCommand({ Bucket: S3_BUCKET, Key: key.normalize("NFC"), Body: body, ContentType: contentType }));
+}

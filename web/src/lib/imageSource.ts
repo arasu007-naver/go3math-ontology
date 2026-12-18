@@ -1,0 +1,29 @@
+// 이미지 소스(md/html 문서에 붙여 넣을 이미지) 복사 문자열. 서버·클라이언트 공용 순수 함수.
+export const IMAGE_PUBLIC_BASE = "https://s3.qoolla.com/qoollastorage";
+
+export interface ImageRef {
+  url: string;
+  file_name: string;
+}
+
+// 확장자를 뗀 파일명. [ ] " < > 줄바꿈은 제거
+export function altOf(fileName: string): string {
+  return fileName
+    .replace(/\.[^./\\]*$/, "")
+    .replace(/[[\]"<>\r\n]/g, "")
+    .trim();
+}
+
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+export function toHtmlImgTag({ url, file_name }: ImageRef): string {
+  return `<img src="${escapeHtml(url)}" alt="${escapeHtml(altOf(file_name))}" width="960" />`;
+}
+
+export function toMdImageLink({ url, file_name }: ImageRef): string {
+  return `![${altOf(file_name)}](${url})`;
+}
+
+export function publicUrlOf(key: string, base: string = IMAGE_PUBLIC_BASE): string {
+  return `${base.replace(/\/+$/, "")}/${key.split("/").map(encodeURIComponent).join("/")}`;
+}

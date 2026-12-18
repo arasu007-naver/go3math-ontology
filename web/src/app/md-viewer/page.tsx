@@ -16,6 +16,7 @@ import {
   ChevronLeft,
   ChevronRight,
   HelpCircle,
+  Image as ImageIcon,
 } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import type { PluggableList } from "unified";
@@ -25,6 +26,7 @@ import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import TocBuilder, { type PickTarget, type TocData } from "@/components/md-viewer/TocBuilder";
 import MDFileGenModal from "@/components/md-viewer/MDFileGenModal";
+import ImageSourceModal from "@/components/md-viewer/ImageSourceModal";
 import { baseMdComponents } from "@/components/md-viewer/mdComponents";
 import { COMIC_KIND_LABELS, defaultMdFileName } from "@/lib/comicPrompts";
 import { commentaryList, stripExt } from "@/lib/toc";
@@ -272,6 +274,7 @@ export default function MdViewerPage() {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadedFileName, setLoadedFileName] = useState<string>("sample-math.md");
   const [copied, setCopied] = useState<boolean>(false);
+  const [isImageModalOpen, setIsImageModalOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" | "info" } | null>(null);
   const [entries, setEntries] = useState<DocEntry[]>([]);
   const [docsLoading, setDocsLoading] = useState<boolean>(true);
@@ -791,6 +794,7 @@ export default function MdViewerPage() {
       <AppHeader subtitle="Markdown & LaTeX 수식 뷰어" />
 
       {/* Toast 알림 */}
+      <ImageSourceModal isOpen={isImageModalOpen} onClose={() => setIsImageModalOpen(false)} onNotify={showToast} />
       <MDFileGenModal
         isOpen={!!mdGen}
         markdown={mdGen?.markdown ?? ""}
@@ -1008,6 +1012,16 @@ export default function MdViewerPage() {
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
               <span className="hidden md:inline">{copied ? "복사됨" : "복사"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsImageModalOpen(true)}
+              data-testid="md-image-source-open"
+              className="px-2.5 py-1.5 rounded-lg border border-white/10 hover:bg-white/10 text-gray-300 text-xs font-medium flex items-center gap-1.5 transition-all"
+              title="문서용 이미지 업로드/목록"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">이미지</span>
             </button>
             <button
               type="button"
