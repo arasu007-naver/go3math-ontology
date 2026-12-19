@@ -32,3 +32,20 @@ export function publicUrlOf(key: string, base: string = IMAGE_PUBLIC_BASE): stri
 export function fileNameOf(key: string): string {
   return key.split(/[\\/]/).pop() ?? key;
 }
+
+// 다운로드 라우트가 허용하는 key: image-source/ 접두사, ".." 세그먼트·역슬래시 금지
+export function isValidDownloadKey(key: string | null | undefined): key is string {
+  if (!key || !key.startsWith("image-source/") || key.includes("\\")) return false;
+  return !key.split("/").includes("..");
+}
+
+const CONTENT_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+
+export function contentTypeOfKey(key: string): string {
+  const m = /\.([^./\\]+)$/.exec(key);
+  return (m && CONTENT_TYPES[m[1].toLowerCase()]) || "application/octet-stream";
+}
+
+export function downloadUrlOf(key: string): string {
+  return `/api/md-viewer/images/download?key=${encodeURIComponent(key)}`;
+}

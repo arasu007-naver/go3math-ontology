@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { altOf, fileNameOf, publicUrlOf, toHtmlImgTag, toMdImageLink } from "./imageSource.ts";
+import { altOf, contentTypeOfKey, downloadUrlOf, fileNameOf, isValidDownloadKey, publicUrlOf, toHtmlImgTag, toMdImageLink } from "./imageSource.ts";
 
 const item = { url: "https://s3.qoolla.com/qoollastorage/image-source/20261219/a.png", file_name: "원.png" };
 
@@ -28,4 +28,26 @@ test("fileNameOf: 경로를 뺀 파일명(확장자 유지)", () => {
   assert.equal(fileNameOf("image-source/20261219/abc.png"), "abc.png");
   assert.equal(fileNameOf("a.b.png"), "a.b.png");
   assert.equal(fileNameOf("x\\y\\z.jpg"), "z.jpg");
+});
+
+test("isValidDownloadKey", () => {
+  assert.equal(isValidDownloadKey("image-source/20261219/abc.png"), true);
+  assert.equal(isValidDownloadKey(""), false);
+  assert.equal(isValidDownloadKey(null), false);
+  assert.equal(isValidDownloadKey("foo/a.png"), false);
+  assert.equal(isValidDownloadKey("image-source/../secret.png"), false);
+  assert.equal(isValidDownloadKey("image-source/a\\b.png"), false);
+});
+
+test("contentTypeOfKey", () => {
+  assert.equal(contentTypeOfKey("image-source/a.png"), "image/png");
+  assert.equal(contentTypeOfKey("image-source/a.JPG"), "image/jpeg");
+  assert.equal(contentTypeOfKey("image-source/a.jpeg"), "image/jpeg");
+  assert.equal(contentTypeOfKey("image-source/a.gif"), "image/gif");
+  assert.equal(contentTypeOfKey("image-source/a.webp"), "image/webp");
+  assert.equal(contentTypeOfKey("image-source/a.bin"), "application/octet-stream");
+});
+
+test("downloadUrlOf", () => {
+  assert.equal(downloadUrlOf("image-source/a b.png"), "/api/md-viewer/images/download?key=image-source%2Fa%20b.png");
 });
