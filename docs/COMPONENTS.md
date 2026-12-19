@@ -45,7 +45,7 @@
 - **GraphForm**: `web/src/components/GraphForm.tsx`
 - **MathView**: `web/src/components/MathView.tsx`
 - **ImageSourceModal**: `web/src/components/md-viewer/ImageSourceModal.tsx` (별칭: 이미지 소스 모달)
-- **MDFileGenModal**: `web/src/components/md-viewer/MDFileGenModal.tsx` (별칭: md 파일 생성 모달, 콘티 프롬프트 모달, NotebookLM 모달)
+- **MDFileGenModal**: `web/src/components/md-viewer/MDFileGenModal.tsx` (별칭: md 파일 생성 모달, PDF 파일 생성 모달, 콘티 프롬프트 모달, NotebookLM 모달)
 - **NetworkView**: `web/src/components/NetworkView.tsx`
 - **NodeCard**: `web/src/components/NodeCard.tsx`
 - **PreviewColumn**: `web/src/components/PreviewColumn.tsx`
@@ -159,6 +159,7 @@
 - **imageSource**: `web/src/lib/server/imageSource.ts` (별칭: 이미지 소스 서버)
 - **mdViewerImagesRoute**: `web/src/app/api/md-viewer/images/route.ts` (별칭: md-viewer 이미지 API)
 - **mdViewer**: `web/src/lib/mdViewer.ts`
+- **mdPdf**: `web/src/lib/mdPdf.ts` (별칭: PDF 생성)
 - **workLog**: `web/src/lib/server/workLog.ts`
 - **embedding**: `web/src/lib/server/embedding.ts`
 - **localLlm**: `web/src/lib/server/localLlm.ts`
