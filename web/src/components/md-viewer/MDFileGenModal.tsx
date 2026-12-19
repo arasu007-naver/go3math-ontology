@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import type { PluggableList } from "unified";
 import remarkMath from "remark-math";
@@ -8,13 +8,14 @@ import remarkGfm from "remark-gfm";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import { FileText, Sparkles, X } from "lucide-react";
+import { renderElementToPdf } from "@/lib/mdPdf";
 import { baseMdComponents } from "@/components/md-viewer/mdComponents";
 import {
   COMIC_KIND_LABELS,
   conceptPrompt,
   episodePrompt,
   fileStem,
-  normalizeMdFileName,
+  normalizePdfFileName,
   type ComicKind,
 } from "@/lib/comicPrompts";
 
@@ -37,10 +38,12 @@ export default function MDFileGenModal(props: MDFileGenModalProps) {
 }
 
 function ModalBody({ markdown, defaultFileName, rangeLabel, onClose, onDone }: MDFileGenModalProps) {
-  const [fileName, setFileName] = useState(defaultFileName);
+  const [fileName, setFileName] = useState(() => normalizePdfFileName(defaultFileName) || defaultFileName);
   const [kind, setKind] = useState<ComicKind>("story");
   const [error, setError] = useState<string | null>(null);
-  const normalized = useMemo(() => normalizeMdFileName(fileName), [fileName]);
+  const [busy, setBusy] = useState(false);
+  const pdfRef = useRef<HTMLDivElement>(null);
+  const normalized = useMemo(() => normalizePdfFileName(fileName), [fileName]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -55,23 +58,26 @@ function ModalBody({ markdown, defaultFileName, rangeLabel, onClose, onDone }: M
       setError("파일명을 입력하세요.");
       return;
     }
-    const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = normalized;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    setBusy(true);
+    setError(null);
+    try {
+      if (!pdfRef.current) throw new Error("no pdf source");
+      await renderElementToPdf(pdfRef.current, normalized);
+    } catch {
+      setError("PDF 생성에 실패했습니다.");
+      setBusy(false);
+      return;
+    }
     let copied = false;
     try {
       const stem = fileStem(normalized);
-      const prompt = kind === "story" ? episodePrompt(stem) : conceptPrompt(stem);
+      const prompt = kind === "story" ? episodePrompt(stem, "pdf") : conceptPrompt(stem, "pdf");
       await navigator.clipboard.writeText(prompt);
       copied = true;
     } catch {
       copied = false;
     }
+    setBusy(false);
     onDone?.({ fileName: normalized, kind, copied });
     onClose();
   };
@@ -85,14 +91,14 @@ function ModalBody({ markdown, defaultFileName, rangeLabel, onClose, onDone }: M
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="MD 파일 생성"
+        aria-label="PDF 파일 생성"
         className="glass rounded-2xl border border-white/10 shadow-2xl w-full max-w-4xl h-[85vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 py-3 bg-white/5 border-b border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <FileText className="w-4 h-4 text-emerald-400" />
-            <h2 className="text-sm font-bold text-white">MD 파일 생성</h2>
+            <h2 className="text-sm font-bold text-white">PDF 파일 생성</h2>
             {rangeLabel && (
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-semibold text-emerald-400 font-mono">
                 {rangeLabel}
@@ -129,7 +135,7 @@ function ModalBody({ markdown, defaultFileName, rangeLabel, onClose, onDone }: M
                 }}
                 className="flex-1 bg-black/30 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-gray-100 outline-none focus:border-emerald-500/60"
               />
-              <span className="text-[10px] text-gray-500 shrink-0">.md 가 자동으로 붙습니다</span>
+              <span className="text-[10px] text-gray-500 shrink-0">.pdf 가 자동으로 붙습니다</span>
             </div>
             {error && <p className="text-[11px] text-red-400 pl-14">{error}</p>}
             <div role="radiogroup" aria-label="콘티 종류" className="flex items-center gap-4 pl-14">
@@ -149,6 +155,24 @@ function ModalBody({ markdown, defaultFileName, rangeLabel, onClose, onDone }: M
           </div>
         </div>
 
+        <div
+          ref={pdfRef}
+          data-testid="mdgen-pdf-source"
+          style={{ position: "fixed", left: -10000, top: 0, width: 794, background: "#fff", color: "#111", padding: 32, fontSize: 14 }}
+        >
+          <ReactMarkdown
+            remarkPlugins={remarkPlugins}
+            rehypePlugins={rehypePlugins}
+            components={{
+              img: ({ src, alt }) => (
+                <img src={typeof src === "string" ? src : undefined} alt={alt ?? ""} crossOrigin="anonymous" style={{ maxWidth: "100%" }} />
+              ),
+            }}
+          >
+            {markdown}
+          </ReactMarkdown>
+        </div>
+
         <div className="px-4 py-3 bg-white/5 border-t border-white/10 flex justify-end gap-2 shrink-0">
           <button
             type="button"
@@ -160,11 +184,11 @@ function ModalBody({ markdown, defaultFileName, rangeLabel, onClose, onDone }: M
           <button
             type="button"
             data-testid="mdgen-confirm"
-            disabled={fileName.trim() === ""}
+            disabled={busy || fileName.trim() === ""}
             onClick={handleConfirm}
             className="px-3 py-1.5 rounded-lg bg-emerald-500/30 border border-emerald-500/60 text-xs text-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            확인
+            {busy ? "PDF 생성 중…" : "확인"}
           </button>
         </div>
       </div>

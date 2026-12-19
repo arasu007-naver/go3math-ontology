@@ -8,6 +8,7 @@ import {
   conceptPrompt,
   episodePrompt,
   normalizeHtmlFileName,
+  normalizePdfFileName,
 } from "./comicPrompts.ts";
 
 test("normalizeMdFileName", () => {
@@ -81,4 +82,31 @@ test("prompts ext argument", () => {
   assert.ok(episodePrompt("x", "html").includes("`x-콘티.md`"));
   assert.equal(episodePrompt("x"), episodePrompt("x", "md"));
   assert.ok(conceptPrompt("x").includes("`x.md` → `x-콘티.md`"));
+});
+
+test("normalizePdfFileName", () => {
+  assert.equal(normalizePdfFileName(" a/b "), "a_b.pdf");
+  assert.equal(normalizePdfFileName("x.PDF"), "x.PDF");
+  assert.equal(normalizePdfFileName("소피스트.md"), "소피스트.pdf");
+  assert.equal(normalizePdfFileName("  "), "");
+  assert.equal(normalizePdfFileName(".pdf"), "");
+});
+
+test("prompts pdf ext", () => {
+  const p = episodePrompt("피타고라스", "pdf");
+  for (const t of [
+    "대상 소스(예: `피타고라스.pdf`)",
+    "(예: `피타고라스.pdf` → `피타고라스-콘티.md`)",
+    "`피타고라스-콘티.md` 파일로 저장하라",
+    "# 피타고라스-콘티",
+    "PDF에 포함된 모든 이미지",
+    "PDF p.",
+  ])
+    assert.ok(p.includes(t), t);
+  assert.ok(!p.includes("${") && !p.includes("undefined"));
+  const c = conceptPrompt("극한", "pdf");
+  for (const t of ["(예: `극한.pdf` → `극한-콘티.md`)", "PDF에 포함된 모든 이미지", "5. 캐릭터 고정:"])
+    assert.ok(c.includes(t), t);
+  assert.ok(!c.includes("${") && !c.includes("undefined"));
+  assert.ok(!episodePrompt("x").includes("PDF p."));
 });
