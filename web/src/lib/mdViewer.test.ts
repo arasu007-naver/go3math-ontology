@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MD_VIEWER_PAGE_SIZE, paginateMdKeys, isAllowedMdKey, sliceLines, lineStartOffset, splitMdChunks, MD_CHUNK_TARGET_LINES, tocKeyOf } from "./mdViewer.ts";
+import { MD_VIEWER_PAGE_SIZE, paginateMdKeys, isAllowedMdKey, sliceLines, lineStartOffset, splitMdChunks, MD_CHUNK_TARGET_LINES, tocKeyOf, stripImageLinkPaths } from "./mdViewer.ts";
 
 const fifty = Array.from({ length: 50 }, (_, i) => `mathpix/f${String(i).padStart(2, "0")}.md`);
 
@@ -86,4 +86,18 @@ test("splitMdChunks keeps fence, math, indented continuation", () => {
 test("tocKeyOf maps .md to .toc.json", () => {
   assert.equal(tocKeyOf("mathpix/X.md"), "mathpix/X.toc.json");
   assert.equal(tocKeyOf("mathpix/X.MD"), "mathpix/X.toc.json");
+});
+
+test("stripImageLinkPaths", () => {
+  const s = stripImageLinkPaths;
+  assert.equal(s("![그림](https://s3.qoolla.com/qoollastorage/a/b/fig1.png)"), "![그림](fig1.png)");
+  assert.equal(s('![a](../img/fig.png "제목")'), '![a](fig.png "제목")');
+  assert.equal(s("![a](<dir/my fig.png>)"), "![a](<my fig.png>)");
+  assert.equal(s("![a](https://h/x/f.png?v=2#k)"), "![a](f.png)");
+  assert.equal(s("![a](C:\\img\\fig.png)"), "![a](fig.png)");
+  assert.equal(s('<img src="https://h/a/b/c.png" alt="c" width="960" />'), '<img src="c.png" alt="c" width="960" />');
+  assert.equal(s("<IMG SRC='a/b.jpg'>"), "<IMG SRC='b.jpg'>");
+  assert.equal(s("![a](x/1.png) 와 ![b](y/2.png)"), "![a](1.png) 와 ![b](2.png)");
+  for (const same of ["[링크](https://h/a/page.html)", "![a](data:image/png;base64,AAAA/BBB)", "![a](https://h/)", "$x^2$\n| a | b |\n```\ncode\n```\r\n"]) assert.equal(s(same), same);
+  assert.equal(s("a\n![a](x/1.png)\nb").split("\n").length, 3);
 });

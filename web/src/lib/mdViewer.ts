@@ -95,3 +95,28 @@ export function splitMdChunks(text: string, targetLines = MD_CHUNK_TARGET_LINES)
 export function tocKeyOf(mdKey: string): string {
   return mdKey.replace(/\.md$/i, ".toc.json");
 }
+
+function baseNameOfDest(dest: string): string {
+  if (/^data:/i.test(dest)) return dest;
+  const name = (dest.split(/[?#]/)[0] ?? "").split(/[\\/]/).pop() ?? "";
+  return name === "" ? dest : name;
+}
+
+/** 이미지 링크(마크다운 인라인 이미지, HTML img src)의 경로를 떼고 파일명만 남긴다. */
+export function stripImageLinkPaths(markdown: string): string {
+  return markdown
+    .replace(
+      /(!\[[^\]\n]*\]\(\s*)(<[^>\n]*>|[^\s)]*)(\s+(?:"[^"\n]*"|'[^'\n]*'))?(\s*\))/g,
+      (_m, pre: string, dest: string, title: string | undefined, post: string) => {
+        const wrapped = dest.startsWith("<") && dest.endsWith(">");
+        const inner = wrapped ? dest.slice(1, -1) : dest;
+        const out = baseNameOfDest(inner);
+        return pre + (wrapped ? `<${out}>` : out) + (title ?? "") + post;
+      },
+    )
+    .replace(
+      /(<img\b[^>]*?\ssrc\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi,
+      (_m, pre: string, dq: string | undefined, sq: string | undefined) =>
+        dq !== undefined ? `${pre}"${baseNameOfDest(dq)}"` : `${pre}'${baseNameOfDest(sq ?? "")}'`,
+    );
+}

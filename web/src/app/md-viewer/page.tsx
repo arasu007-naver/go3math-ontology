@@ -30,7 +30,7 @@ import ImageSourceModal from "@/components/md-viewer/ImageSourceModal";
 import { baseMdComponents } from "@/components/md-viewer/mdComponents";
 import { COMIC_KIND_LABELS, defaultMdFileName } from "@/lib/comicPrompts";
 import { commentaryList, stripExt } from "@/lib/toc";
-import { lineStartOffset, sliceLines, splitMdChunks, type MdChunk } from "@/lib/mdViewer";
+import { lineStartOffset, sliceLines, stripImageLinkPaths, splitMdChunks, type MdChunk } from "@/lib/mdViewer";
 
 type HastNode = {
   type: string;
@@ -605,7 +605,7 @@ export default function MdViewerPage() {
         const l1 = Math.min(anchor.start, start);
         const l2 = Math.max(anchor.end, end);
         setAnchorState(null);
-        setMdGen({ markdown: sliceLines(viewerText, l1, l2), from: l1, to: l2 });
+        setMdGen({ markdown: stripImageLinkPaths(sliceLines(viewerText, l1, l2)), from: l1, to: l2 });
         return;
       }
       const ta = textareaRef.current;
