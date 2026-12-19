@@ -1,6 +1,6 @@
 import { requireSession } from "@/lib/server/auth";
 import { getText } from "@/lib/server/s3";
-import { isAllowedMdKey } from "@/lib/mdViewer";
+import { DIRECT_MD_PREFIX, isAllowedMdKey } from "@/lib/mdViewer";
 
 const PREFIX = `${process.env.S3_MD_PREFIX || "mathpix"}/`;
 
@@ -8,7 +8,7 @@ export async function GET(req: Request) {
   const s = await requireSession();
   if (s instanceof Response) return s;
   const key = new URL(req.url).searchParams.get("key");
-  if (!key || !isAllowedMdKey(key, PREFIX)) {
+  if (!key || !(isAllowedMdKey(key, PREFIX) || isAllowedMdKey(key, DIRECT_MD_PREFIX))) {
     return Response.json({ error: "허용되지 않는 key 입니다." }, { status: 400 });
   }
   try {

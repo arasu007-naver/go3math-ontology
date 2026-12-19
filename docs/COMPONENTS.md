@@ -242,6 +242,7 @@
 - **c2wPublishRoute**: `web/src/app/api/c2w/jobs/[conceptId]/publish/route.ts` (별칭: 게시하고 보기)
 - **mdViewerFilesRoute**: `web/src/app/api/md-viewer/files/route.ts`
 - **mdViewerFileRoute**: `web/src/app/api/md-viewer/file/route.ts`
+- **mdViewerDirectFilesRoute**: `web/src/app/api/md-viewer/direct-files/route.ts` (별칭: 직접 로드 MD 저장·목록 API)
 - **mdViewerTocRoute**: `web/src/app/api/md-viewer/toc/route.ts`
 - **c2wRollbackRoute**: `web/src/app/api/c2w/jobs/[conceptId]/rollback/route.ts` (별칭: 게시 되돌리기)
 - **c2wEditService**: `web/src/lib/server/c2wEditService.ts` (별칭: 뷰어 편집 서비스, openDraft, publishDraftNow, 편집 초안)

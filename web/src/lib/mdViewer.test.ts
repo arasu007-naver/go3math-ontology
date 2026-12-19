@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { DIRECT_MD_PREFIX, directMdKeyOf, paginateDirectMdObjects } from "./mdViewer.ts";
 import { MD_VIEWER_PAGE_SIZE, paginateMdKeys, isAllowedMdKey, sliceLines, lineStartOffset, splitMdChunks, MD_CHUNK_TARGET_LINES, tocKeyOf, stripImageLinkPaths, extractRemoteImageUrls, imageLinkFileName } from "./mdViewer.ts";
 
 const fifty = Array.from({ length: 50 }, (_, i) => `mathpix/f${String(i).padStart(2, "0")}.md`);
@@ -108,4 +109,45 @@ test("extractRemoteImageUrls", () => {
   assert.deepEqual(extractRemoteImageUrls("![a](<https://h/d/my fig.png>)"), ["https://h/d/my fig.png"]);
   for (const t of ["![a](images/a.png)", "![a](data:image/png;base64,AAAA)", "![a](https://h/)", "[링크](https://h/a.png)"]) assert.deepEqual(extractRemoteImageUrls(t), []);
   assert.equal(imageLinkFileName("https://h/x/f.png?v=2#k"), "f.png");
+});
+
+test("directMdKeyOf", () => {
+  assert.equal(directMdKeyOf("노트.md"), "direct-md-files/노트.md");
+  assert.equal(directMdKeyOf("a/b\\c.MD"), "direct-md-files/c.MD");
+  assert.equal(directMdKeyOf("note.txt"), "direct-md-files/note.txt.md");
+  assert.equal(directMdKeyOf("a.markdown"), "direct-md-files/a.markdown.md");
+  assert.equal(directMdKeyOf(""), "direct-md-files/untitled.md");
+  assert.equal(directMdKeyOf(".."), "direct-md-files/untitled.md");
+  assert.equal(directMdKeyOf("노트.md".normalize("NFD")), "direct-md-files/노트.md");
+});
+
+test("paginateDirectMdObjects", () => {
+  const objs = Array.from({ length: 8 }, (_, i) => ({
+    key: `${DIRECT_MD_PREFIX}f${i}.md`,
+    lastModified: new Date(1000000 + i * 1000).toISOString(),
+    size: i,
+  }));
+  objs.push({ key: `${DIRECT_MD_PREFIX}x.txt`, lastModified: new Date(9e12).toISOString(), size: 1 });
+  objs.push({ key: "other/a.md", lastModified: new Date(9e12).toISOString(), size: 1 });
+  const r1 = paginateDirectMdObjects(objs, 1);
+  assert.equal(r1.total, 8);
+  assert.equal(r1.total_pages, 2);
+  assert.equal(r1.page_size, 6);
+  assert.deepEqual(r1.entries.map((e) => e.name), ["f7.md", "f6.md", "f5.md", "f4.md", "f3.md", "f2.md"]);
+  assert.equal(paginateDirectMdObjects(objs, 2).entries.length, 2);
+  assert.equal(paginateDirectMdObjects(objs, 0).page, 1);
+  assert.equal(paginateDirectMdObjects(objs, 99).page, 2);
+});
+
+test("paginateDirectMdObjects dedupes NFC/NFD", () => {
+  const k = `${DIRECT_MD_PREFIX}노트.md`;
+  const r = paginateDirectMdObjects(
+    [
+      { key: k, lastModified: "2026-01-01T00:00:00.000Z", size: 1 },
+      { key: k.normalize("NFD"), lastModified: "2026-02-01T00:00:00.000Z", size: 2 },
+    ],
+    1,
+  );
+  assert.equal(r.entries.length, 1);
+  assert.equal(r.entries[0].updated_at, "2026-02-01T00:00:00.000Z");
 });

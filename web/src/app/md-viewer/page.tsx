@@ -276,6 +276,14 @@ export default function MdViewerPage() {
   const [copied, setCopied] = useState<boolean>(false);
   const [isImageModalOpen, setIsImageModalOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" | "info" } | null>(null);
+  type DirectEntry = { key: string; name: string; updated_at: string; size_bytes: number };
+  const [directEntries, setDirectEntries] = useState<DirectEntry[]>([]);
+  const [directLoading, setDirectLoading] = useState<boolean>(true);
+  const [directPage, setDirectPage] = useState<number>(1);
+  const [directTotalPages, setDirectTotalPages] = useState<number>(0);
+  const [directTotal, setDirectTotal] = useState<number>(0);
+  const [directChipLoadingKey, setDirectChipLoadingKey] = useState<string | null>(null);
+  const [selectedDirectKey, setSelectedDirectKey] = useState<string | null>(null);
   const [entries, setEntries] = useState<DocEntry[]>([]);
   const [docsLoading, setDocsLoading] = useState<boolean>(true);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -375,6 +383,74 @@ export default function MdViewerPage() {
     return () => clearTimeout(t);
   }, [loadDocPage]);
 
+  // 직접 로드한 파일 목록 페이지 조회
+  const loadDirectPage = useCallback(
+    async (page: number) => {
+      setDirectLoading(true);
+      try {
+        const res = await fetch(`/api/md-viewer/direct-files?page=${page}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as { entries: DirectEntry[]; page: number; total: number; total_pages: number };
+        setDirectEntries(data.entries ?? []);
+        setDirectPage(data.page ?? page);
+        setDirectTotal(data.total ?? 0);
+        setDirectTotalPages(data.total_pages ?? 0);
+      } catch {
+        showToast("직접 로드한 파일 목록을 가져오는데 실패했습니다.", "error");
+      } finally {
+        setDirectLoading(false);
+      }
+    },
+    [showToast],
+  );
+
+  useEffect(() => {
+    const t = setTimeout(() => void loadDirectPage(1), 0);
+    return () => clearTimeout(t);
+  }, [loadDirectPage]);
+
+  // 파일 선택/URL Load 로 연 문서를 저장소에 저장 (화면 표시를 막지 않는다)
+  const saveDirect = async (fileName: string, content: string) => {
+    try {
+      const res = await fetch("/api/md-viewer/direct-files", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fileName, content }),
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || `HTTP ${res.status}`);
+      }
+      const { entry } = (await res.json()) as { entry: DirectEntry };
+      setSelectedDirectKey(entry.key);
+      void loadDirectPage(1);
+      showToast(`'${entry.name}' 저장소(direct-md-files)에 저장했습니다.`, "success");
+    } catch (err: unknown) {
+      showToast(`저장소 저장 실패: ${err instanceof Error ? err.message : "알 수 없는 오류"}`, "error");
+    }
+  };
+
+  const handleSelectDirect = async (entry: DirectEntry) => {
+    if (selectedDirectKey === entry.key) {
+      setSelectedDirectKey(null);
+      return;
+    }
+    setDirectChipLoadingKey(entry.key);
+    try {
+      const content = await fetchMdText(entry.key);
+      replaceDoc(content);
+      setLoadedFileName(entry.name);
+      clearSelection();
+      loadLocalToc(entry.name, content);
+      setSelectedDirectKey(entry.key);
+      showToast(`'${entry.name}' 저장소에서 로드 완료! (${content.length.toLocaleString()} 자)`, "success");
+    } catch (err: unknown) {
+      showToast(`저장소 로드 오류: ${err instanceof Error ? err.message : "알 수 없는 오류"}`, "error");
+    } finally {
+      setDirectChipLoadingKey(null);
+    }
+  };
+
   // 문서 목록이 아닌 경로(파일/URL/샘플/초기화)로 문서를 바꾸면 선택을 푼다
   const clearSelection = () => {
     setSelectedEntry(null);
@@ -451,6 +527,7 @@ export default function MdViewerPage() {
     setLoadedFileName(fileName);
     setSelectedEntry(entry);
     setActiveMdKey(mdKey);
+    setSelectedDirectKey(null);
     setDocKind(kind);
     setPickTarget(null);
     setAnchorState(null);
@@ -642,6 +719,7 @@ export default function MdViewerPage() {
         clearSelection();
         loadLocalToc(fileName, content);
         showToast(`'${fileName}' 파일을 불러왔습니다. (${content.length.toLocaleString()} 자)`, "success");
+        void saveDirect(fileName, content);
       }
     };
 
@@ -708,6 +786,7 @@ export default function MdViewerPage() {
       clearSelection();
       loadLocalToc(sourceName, content);
       showToast(`'${sourceName}' URL로부터 로드 완료! (${content.length.toLocaleString()} 자)`, "success");
+      void saveDirect(sourceName, content);
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : "파일 다운로드 실패";
       showToast(`다운로드 오류: ${errMsg}`, "error");
@@ -748,6 +827,7 @@ export default function MdViewerPage() {
       replaceDoc("");
       setLoadedFileName("");
       clearSelection();
+      setSelectedDirectKey(null);
       loadLocalToc("", "");
       showToast("내용이 초기화되었습니다.", "info");
     }
@@ -758,6 +838,7 @@ export default function MdViewerPage() {
     replaceDoc(SAMPLE_MD_MATH);
     setLoadedFileName("sample-math.md");
     clearSelection();
+    setSelectedDirectKey(null);
     loadLocalToc("sample-math.md", SAMPLE_MD_MATH);
     showToast("샘플 수식 Markdown을 불러왔습니다.", "success");
   };
@@ -929,6 +1010,70 @@ export default function MdViewerPage() {
             </div>
           </div>
         </header>
+
+        <div data-testid="md-direct-files" className="glass px-4 py-3 rounded-2xl border border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shrink-0 shadow-lg">
+          <div className="flex flex-wrap items-center gap-2 max-w-[70%]">
+            <span className="text-[11px] text-gray-400 font-semibold">직접 로드한 파일</span>
+            {directLoading ? (
+              <div className="flex items-center gap-2 text-gray-400 text-xs py-1">
+                <Loader2 size={14} className="animate-spin" />
+                로딩 중...
+              </div>
+            ) : directEntries.length === 0 ? (
+              <div className="text-gray-400 text-xs py-1">직접 로드한 파일이 없습니다.</div>
+            ) : (
+              directEntries.map((entry) => {
+                const active = selectedDirectKey === entry.key;
+                return (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    data-testid="md-direct-file-chip"
+                    data-key={entry.key}
+                    aria-pressed={active}
+                    onClick={() => handleSelectDirect(entry)}
+                    className={`flex items-center gap-1 text-xs font-semibold border rounded-full px-3 py-1 shadow-sm transition-colors ${
+                      active
+                        ? "border-orange-500 bg-orange-500/20 text-orange-300 font-bold"
+                        : "border-white/10 bg-white/5 text-gray-300 hover:border-white/30 hover:text-orange-400"
+                    }`}
+                    title={`${entry.name} · ${new Date(entry.updated_at).toLocaleString()}`}
+                  >
+                    {directChipLoadingKey === entry.key && <Loader2 size={12} className="animate-spin shrink-0" />}
+                    {entry.name}
+                  </button>
+                );
+              })
+            )}
+          </div>
+          <div className="flex items-center gap-4 self-end sm:self-auto shrink-0">
+            <span data-testid="md-direct-files-pageinfo" className="text-xs text-gray-400 font-medium">
+              전체 {directTotal}개 ({directPage}/{directTotalPages || 1} 페이지)
+            </span>
+            <div className="flex items-center border-2 border-white/30 rounded-lg overflow-hidden">
+              <button
+                type="button"
+                data-testid="md-direct-files-prev"
+                onClick={() => directPage > 1 && loadDirectPage(directPage - 1)}
+                disabled={directPage <= 1 || directLoading}
+                className="p-1.5 hover:bg-white/10 transition-colors disabled:opacity-40 border-r border-white/30 text-blue-400"
+                title="이전 페이지"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                type="button"
+                data-testid="md-direct-files-next"
+                onClick={() => directPage < directTotalPages && loadDirectPage(directPage + 1)}
+                disabled={directPage >= directTotalPages || directLoading}
+                className="p-1.5 hover:bg-white/10 transition-colors disabled:opacity-40 text-blue-400"
+                title="다음 페이지"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+        </div>
 
         {/* ======================================================== */}
         {/* 1. 상위 한 줄: [파일 선택] (md file url text input) [Load] */}

@@ -32,6 +32,28 @@ export async function listKeys(prefix: string) {
   return keys.length || nfd === nfc ? keys : listOnce(nfd);
 }
 
+async function listObjectsOnce(prefix: string) {
+  const out: { key: string; lastModified: string; size: number }[] = [];
+  let token: string | undefined;
+  do {
+    const res = await client.send(new ListObjectsV2Command({ Bucket: S3_BUCKET, Prefix: prefix, ContinuationToken: token }));
+    for (const o of res.Contents ?? []) {
+      if (!o.Key) continue;
+      out.push({ key: o.Key, lastModified: (o.LastModified ?? new Date(0)).toISOString(), size: o.Size ?? 0 });
+    }
+    token = res.IsTruncated ? res.NextContinuationToken : undefined;
+  } while (token);
+  return out;
+}
+
+// key + LastModified + Size. listKeys 와 같은 NFC/NFD 규칙
+export async function listObjects(prefix: string) {
+  const nfc = prefix.normalize("NFC");
+  const objs = await listObjectsOnce(nfc);
+  const nfd = prefix.normalize("NFD");
+  return objs.length || nfd === nfc ? objs : listObjectsOnce(nfd);
+}
+
 // 객체 본문(텍스트). NFC 키가 없으면 NFD 키로. 둘 다 없으면 null
 export async function getText(key: string): Promise<string | null> {
   for (const k of new Set([key.normalize("NFC"), key.normalize("NFD")])) {

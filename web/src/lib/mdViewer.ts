@@ -140,3 +140,42 @@ export function extractRemoteImageUrls(markdown: string): string[] {
   }
   return out;
 }
+
+export const DIRECT_MD_PREFIX = "direct-md-files/";
+export const DIRECT_MD_PAGE_SIZE = 6;
+
+export function directMdKeyOf(fileName: string): string {
+  let name = fileName.normalize("NFC");
+  name = name.slice(Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1);
+  name = name.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  if (name === "" || name === "." || name === "..") name = "untitled.md";
+  if (!name.toLowerCase().endsWith(".md")) name += ".md";
+  return DIRECT_MD_PREFIX + name;
+}
+
+export type DirectMdObject = { key: string; lastModified: string; size: number };
+
+export function paginateDirectMdObjects(objects: DirectMdObject[], page: number, pageSize = DIRECT_MD_PAGE_SIZE) {
+  const prefix = DIRECT_MD_PREFIX.normalize("NFC");
+  const byKey = new Map<string, DirectMdObject>();
+  for (const o of objects) {
+    const key = o.key.normalize("NFC");
+    if (!(key.startsWith(prefix) && key.toLowerCase().endsWith(".md"))) continue;
+    const prev = byKey.get(key);
+    if (!prev || o.lastModified > prev.lastModified) byKey.set(key, { ...o, key });
+  }
+  const sorted = [...byKey.values()].sort((a, b) =>
+    a.lastModified === b.lastModified ? a.key.localeCompare(b.key, "ko") : a.lastModified < b.lastModified ? 1 : -1,
+  );
+  const total = sorted.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  let p = Number.isInteger(page) && page >= 1 ? page : 1;
+  if (p > totalPages) p = totalPages;
+  const entries = sorted.slice((p - 1) * pageSize, p * pageSize).map((o) => ({
+    key: o.key,
+    name: o.key.slice(prefix.length),
+    updated_at: o.lastModified,
+    size_bytes: o.size,
+  }));
+  return { page: p, page_size: pageSize, total, total_pages: totalPages, entries };
+}
