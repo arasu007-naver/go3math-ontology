@@ -296,6 +296,7 @@ export default function MdViewerPage() {
   const [activeMdKey, setActiveMdKey] = useState<string | null>(null);
   const [lineToc, setLineToc] = useState<TocData>(EMPTY_TOC);
   const [savingLineToc, setSavingLineToc] = useState<boolean>(false);
+  const [savingMd, setSavingMd] = useState<boolean>(false);
   const [pickTarget, setPickTarget] = useState<PickTarget | null>(null);
   const [jumpLine, setJumpLine] = useState<{ line: number; content: string } | null>(null);
   const searchCursorRef = useRef<{ title: string; line: number } | null>(null);
@@ -821,6 +822,30 @@ export default function MdViewerPage() {
     showToast(`'${a.download}' 파일로 다운로드되었습니다.`, "success");
   };
 
+  // 저장: 저장소 문서는 S3 원본 MD 덮어쓰기, 그 외(로컬/URL/샘플)는 파일 다운로드
+  const handleSave = async () => {
+    if (!activeMdKey) {
+      handleDownload();
+      return;
+    }
+    if (!window.confirm(`S3 원본 MD 를 현재 내용으로 덮어쓰시겠습니까?\n${activeMdKey}`)) return;
+    setSavingMd(true);
+    try {
+      const res = await fetch("/api/md-viewer/file", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: activeMdKey, content: mdContent }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      showToast(`S3 원본 MD 저장 완료: ${data.key}`, "success");
+    } catch (err: unknown) {
+      showToast(`S3 원본 MD 저장 실패: ${err instanceof Error ? err.message : String(err)}`, "error");
+    } finally {
+      setSavingMd(false);
+    }
+  };
+
   // 내용 초기화
   const handleClear = () => {
     if (window.confirm("편집기 내용을 모두 비우시겠습니까?")) {
@@ -1176,11 +1201,12 @@ export default function MdViewerPage() {
             </button>
             <button
               type="button"
-              onClick={handleDownload}
-              className="px-2.5 py-1.5 rounded-lg border border-white/10 hover:bg-white/10 text-gray-300 text-xs font-medium flex items-center gap-1.5 transition-all"
-              title=".md 파일로 저장"
+              onClick={handleSave}
+              disabled={savingMd}
+              className="px-2.5 py-1.5 rounded-lg border border-white/10 hover:bg-white/10 text-gray-300 text-xs font-medium flex items-center gap-1.5 transition-all disabled:opacity-50"
+              title={activeMdKey ? `S3 원본 MD 에 저장: ${activeMdKey}` : ".md 파일로 다운로드"}
             >
-              <Download className="w-3.5 h-3.5" />
+              {savingMd ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
               <span className="hidden md:inline">저장</span>
             </button>
             <button
