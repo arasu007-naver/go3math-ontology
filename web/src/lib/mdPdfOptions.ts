@@ -23,3 +23,27 @@ export function assertCaptureSize(width: number, height: number): void {
     throw new Error("empty pdf source");
   }
 }
+
+export const PDF_SOURCE_CLASS = "mdgen-pdf-source";
+
+/** PDF 캡처 영역에서 전역 다크 테마 KaTeX 스타일을 덮어쓰는 CSS. */
+export function pdfKatexCss(scope: string): string {
+  return [
+    `.${scope} .katex { color: #111 !important; font-size: 1.1em !important; }`,
+    `.${scope} .katex .mord.mathnormal { color: inherit !important; }`,
+    `.${scope} .katex-display { background: transparent !important; border: none !important; padding: 0 !important; margin: 1em 0 !important; overflow: visible !important; }`,
+    `.${scope} .katex-display > .katex { white-space: normal; }`,
+  ].join("\n");
+}
+
+export const KATEX_FONT_SPECS: string[] = [
+  "16px KaTeX_Main",
+  "bold 16px KaTeX_Main",
+  "italic 16px KaTeX_Main",
+  "italic 16px KaTeX_Math",
+  "16px KaTeX_AMS",
+  "16px KaTeX_Size1",
+  "16px KaTeX_Size2",
+  "16px KaTeX_Size3",
+  "16px KaTeX_Size4",
+];

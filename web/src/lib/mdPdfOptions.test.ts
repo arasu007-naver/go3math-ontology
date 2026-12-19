@@ -18,3 +18,23 @@ test("assertCaptureSize rejects empty sizes", () => {
   assert.throws(() => assertCaptureSize(NaN, 100));
   assert.doesNotThrow(() => assertCaptureSize(794, 100));
 });
+
+import { KATEX_FONT_SPECS, pdfKatexCss } from "./mdPdfOptions.ts";
+
+test("pdfKatexCss overrides dark theme katex styles", () => {
+  const css = pdfKatexCss("mdgen-pdf-source");
+  assert.match(css, /\.mdgen-pdf-source \.katex \{[^}]*color: #111 !important/);
+  const m = css.match(/\.mdgen-pdf-source \.katex \.mord\.mathnormal \{([^}]*)\}/);
+  assert.ok(m);
+  assert.ok(!m[1].includes("#fbbf24"));
+  const d = css.match(/\.mdgen-pdf-source \.katex-display \{([^}]*)\}/);
+  assert.ok(d);
+  assert.match(d[1], /background: transparent !important/);
+  assert.match(d[1], /border: none !important/);
+  assert.match(d[1], /overflow: visible !important/);
+});
+
+test("KATEX_FONT_SPECS includes Main and Math", () => {
+  assert.ok(KATEX_FONT_SPECS.some((s) => s.includes("KaTeX_Main")));
+  assert.ok(KATEX_FONT_SPECS.some((s) => s.includes("KaTeX_Math")));
+});

@@ -10,6 +10,7 @@ import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import { FileText, Sparkles, X } from "lucide-react";
 import { renderElementToPdf } from "@/lib/mdPdf";
+import { PDF_SOURCE_CLASS, pdfKatexCss } from "@/lib/mdPdfOptions";
 import { baseMdComponents } from "@/components/md-viewer/mdComponents";
 import {
   COMIC_KIND_LABELS,
@@ -202,6 +203,7 @@ function ModalBody({
             <div
               ref={pdfRef}
               data-testid="mdgen-pdf-source"
+              className={PDF_SOURCE_CLASS}
               style={{
                 position: "fixed",
                 left: -10000,
@@ -213,6 +215,7 @@ function ModalBody({
                 fontSize: 14,
               }}
             >
+              <style>{pdfKatexCss(PDF_SOURCE_CLASS)}</style>
               <ReactMarkdown
                 remarkPlugins={remarkPlugins}
                 rehypePlugins={rehypePlugins}

@@ -1,7 +1,7 @@
 import { toCanvas } from "html-to-image";
 import { jsPDF } from "jspdf";
 
-import { assertCaptureSize, pdfCaptureOptions } from "./mdPdfOptions";
+import { KATEX_FONT_SPECS, assertCaptureSize, pdfCaptureOptions } from "./mdPdfOptions";
 
 function waitForImages(el: HTMLElement): Promise<void> {
   const imgs = Array.from(el.querySelectorAll("img"));
@@ -20,6 +20,13 @@ function waitForImages(el: HTMLElement): Promise<void> {
 /** 렌더된 요소를 A4 세로 PDF(여러 쪽)로 만들어 내려받는다. */
 export async function renderElementToPdf(el: HTMLElement, fileName: string): Promise<void> {
   await waitForImages(el);
+  if (el.querySelector(".katex") && document.fonts?.load) {
+    try {
+      await Promise.allSettled(KATEX_FONT_SPECS.map((spec) => document.fonts.load(spec, "x")));
+    } catch {
+      // 폰트 로드 실패는 PDF 생성을 막지 않는다.
+    }
+  }
   await document.fonts?.ready;
   const w = el.scrollWidth;
   const h = el.scrollHeight;
