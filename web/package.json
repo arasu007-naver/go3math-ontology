@@ -13,7 +13,7 @@
     "db:i2c": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-setup-i2c.mjs",
     "db:p2c": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-setup-p2c.mjs",
     "db:c2w": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-setup-c2w.mjs",
-    "test:md-viewer": "node --experimental-strip-types --test \"src/lib/mdViewer.test.ts\" \"src/lib/imageSource.test.ts\" \"src/lib/comicPrompts.test.ts\" \"src/lib/mdPdfOptions.test.ts\"",
+    "test:md-viewer": "node --experimental-strip-types --test \"src/lib/mdViewer.test.ts\" \"src/lib/imageSource.test.ts\" \"src/lib/imageDownload.test.ts\" \"src/lib/comicPrompts.test.ts\" \"src/lib/mdPdfOptions.test.ts\"",
     "test:l2o": "node --experimental-strip-types --test \"src/lib/l2o/*.test.ts\"",
     "test:e2c": "node --experimental-strip-types --test \"src/lib/e2c/**/*.test.ts\"",
     "test:p2c": "node --experimental-strip-types --test \"src/lib/p2c/**/*.test.ts\"",
