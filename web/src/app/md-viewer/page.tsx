@@ -30,7 +30,7 @@ import ImageSourceModal from "@/components/md-viewer/ImageSourceModal";
 import { baseMdComponents } from "@/components/md-viewer/mdComponents";
 import { COMIC_KIND_LABELS, defaultMdFileName } from "@/lib/comicPrompts";
 import { commentaryList, stripExt } from "@/lib/toc";
-import { lineStartOffset, sliceLines, stripImageLinkPaths, splitMdChunks, type MdChunk } from "@/lib/mdViewer";
+import { lineStartOffset, sliceLines, stripImageLinkPaths, extractRemoteImageUrls, splitMdChunks, type MdChunk } from "@/lib/mdViewer";
 
 type HastNode = {
   type: string;
@@ -292,7 +292,7 @@ export default function MdViewerPage() {
   const [jumpLine, setJumpLine] = useState<{ line: number; content: string } | null>(null);
   const searchCursorRef = useRef<{ title: string; line: number } | null>(null);
   const [rangeMode, setRangeMode] = useState<boolean>(false);
-  const [mdGen, setMdGen] = useState<{ markdown: string; from: number; to: number } | null>(null);
+  const [mdGen, setMdGen] = useState<{ markdown: string; imageUrls: string[]; from: number; to: number } | null>(null);
   const [anchorState, setAnchorState] = useState<{ start: number; end: number; content: string } | null>(null);
   const [docVersion, setDocVersion] = useState<number>(0);
   const docView = useMemo(() => ({ text: mdContent, version: docVersion }), [mdContent, docVersion]);
@@ -605,7 +605,8 @@ export default function MdViewerPage() {
         const l1 = Math.min(anchor.start, start);
         const l2 = Math.max(anchor.end, end);
         setAnchorState(null);
-        setMdGen({ markdown: stripImageLinkPaths(sliceLines(viewerText, l1, l2)), from: l1, to: l2 });
+        const raw = sliceLines(viewerText, l1, l2);
+        setMdGen({ markdown: stripImageLinkPaths(raw), imageUrls: extractRemoteImageUrls(raw), from: l1, to: l2 });
         return;
       }
       const ta = textareaRef.current;
@@ -798,14 +799,19 @@ export default function MdViewerPage() {
       <MDFileGenModal
         isOpen={!!mdGen}
         markdown={mdGen?.markdown ?? ""}
+        imageUrls={mdGen?.imageUrls ?? []}
         defaultFileName={defaultMdFileName(loadedFileName, mdGen?.from ?? 0, mdGen?.to ?? 0)}
         rangeLabel={`L${mdGen?.from ?? 0} ~ L${mdGen?.to ?? 0}`}
         onClose={() => setMdGen(null)}
-        onDone={({ fileName, kind, copied }) =>
-          copied
-            ? showToast(`'${fileName}' 다운로드, '${COMIC_KIND_LABELS[kind]}' 콘티 프롬프트를 클립보드에 복사했습니다.`, "success")
-            : showToast(`'${fileName}' 다운로드 완료, 프롬프트 클립보드 복사 실패`, "error")
-        }
+        onDone={({ fileName, kind, copied, images }) => {
+          if (images.failed > 0) {
+            showToast(`'${fileName}' 다운로드 완료, 이미지 ${images.ok}/${images.total}개 다운로드(실패 ${images.failed}개)`, "error");
+            return;
+          }
+          const suffix = images.total > 0 ? ` 이미지 ${images.ok}개 다운로드.` : "";
+          if (copied) showToast(`'${fileName}' 다운로드, '${COMIC_KIND_LABELS[kind]}' 콘티 프롬프트를 클립보드에 복사했습니다.${suffix}`, "success");
+          else showToast(`'${fileName}' 다운로드 완료, 프롬프트 클립보드 복사 실패${suffix}`, "error");
+        }}
       />
       {toast && (
         <div className="fixed top-16 right-6 z-50 animate-in fade-in slide-in-from-top-3 duration-200">

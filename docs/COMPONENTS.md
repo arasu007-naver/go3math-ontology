@@ -159,6 +159,7 @@
 - **imageSource**: `web/src/lib/server/imageSource.ts` (별칭: 이미지 소스 서버)
 - **mdViewerImagesRoute**: `web/src/app/api/md-viewer/images/route.ts` (별칭: md-viewer 이미지 API)
 - **mdViewerImageDownloadRoute**: `web/src/app/api/md-viewer/images/download/route.ts` (별칭: md-viewer 이미지 다운로드 API)
+- **mdViewerImageRemoteRoute**: `web/src/app/api/md-viewer/images/remote/route.ts` (별칭: md-viewer 원격 이미지 다운로드 API)
 - **mdViewer**: `web/src/lib/mdViewer.ts`
 - **mdPdf**: `web/src/lib/mdPdf.ts` (별칭: PDF 생성)
 - **workLog**: `web/src/lib/server/workLog.ts`

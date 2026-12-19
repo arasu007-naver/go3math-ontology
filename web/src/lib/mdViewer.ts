@@ -96,7 +96,7 @@ export function tocKeyOf(mdKey: string): string {
   return mdKey.replace(/\.md$/i, ".toc.json");
 }
 
-function baseNameOfDest(dest: string): string {
+export function imageLinkFileName(dest: string): string {
   if (/^data:/i.test(dest)) return dest;
   const name = (dest.split(/[?#]/)[0] ?? "").split(/[\\/]/).pop() ?? "";
   return name === "" ? dest : name;
@@ -110,13 +110,33 @@ export function stripImageLinkPaths(markdown: string): string {
       (_m, pre: string, dest: string, title: string | undefined, post: string) => {
         const wrapped = dest.startsWith("<") && dest.endsWith(">");
         const inner = wrapped ? dest.slice(1, -1) : dest;
-        const out = baseNameOfDest(inner);
+        const out = imageLinkFileName(inner);
         return pre + (wrapped ? `<${out}>` : out) + (title ?? "") + post;
       },
     )
     .replace(
       /(<img\b[^>]*?\ssrc\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi,
       (_m, pre: string, dq: string | undefined, sq: string | undefined) =>
-        dq !== undefined ? `${pre}"${baseNameOfDest(dq)}"` : `${pre}'${baseNameOfDest(sq ?? "")}'`,
+        dq !== undefined ? `${pre}"${imageLinkFileName(dq)}"` : `${pre}'${imageLinkFileName(sq ?? "")}'`,
     );
+}
+
+/** 마크다운/HTML 이미지 링크 중 http(s) 절대 URL을 문서 순서대로, 중복 없이 뽑는다. */
+export function extractRemoteImageUrls(markdown: string): string[] {
+  const found: { idx: number; dest: string }[] = [];
+  const md = /(!\[[^\]\n]*\]\(\s*)(<[^>\n]*>|[^\s)]*)(\s+(?:"[^"\n]*"|'[^'\n]*'))?(\s*\))/g;
+  for (const m of markdown.matchAll(md)) {
+    const d = m[2];
+    found.push({ idx: m.index ?? 0, dest: d.startsWith("<") && d.endsWith(">") ? d.slice(1, -1) : d });
+  }
+  const img = /(<img\b[^>]*?\ssrc\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi;
+  for (const m of markdown.matchAll(img)) found.push({ idx: m.index ?? 0, dest: m[2] ?? m[3] ?? "" });
+  found.sort((a, b) => a.idx - b.idx);
+  const out: string[] = [];
+  for (const { dest } of found) {
+    const d = dest.trim();
+    if (!/^https?:\/\//i.test(d) || imageLinkFileName(d) === d || out.includes(d)) continue;
+    out.push(d);
+  }
+  return out;
 }

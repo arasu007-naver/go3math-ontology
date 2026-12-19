@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MD_VIEWER_PAGE_SIZE, paginateMdKeys, isAllowedMdKey, sliceLines, lineStartOffset, splitMdChunks, MD_CHUNK_TARGET_LINES, tocKeyOf, stripImageLinkPaths } from "./mdViewer.ts";
+import { MD_VIEWER_PAGE_SIZE, paginateMdKeys, isAllowedMdKey, sliceLines, lineStartOffset, splitMdChunks, MD_CHUNK_TARGET_LINES, tocKeyOf, stripImageLinkPaths, extractRemoteImageUrls, imageLinkFileName } from "./mdViewer.ts";
 
 const fifty = Array.from({ length: 50 }, (_, i) => `mathpix/f${String(i).padStart(2, "0")}.md`);
 
@@ -100,4 +100,12 @@ test("stripImageLinkPaths", () => {
   assert.equal(s("![a](x/1.png) 와 ![b](y/2.png)"), "![a](1.png) 와 ![b](2.png)");
   for (const same of ["[링크](https://h/a/page.html)", "![a](data:image/png;base64,AAAA/BBB)", "![a](https://h/)", "$x^2$\n| a | b |\n```\ncode\n```\r\n"]) assert.equal(s(same), same);
   assert.equal(s("a\n![a](x/1.png)\nb").split("\n").length, 3);
+});
+
+test("extractRemoteImageUrls", () => {
+  assert.deepEqual(extractRemoteImageUrls("![a](https://s3.qoolla.com/qoollastorage/x/fig1.png) <img src='http://h/b/c.jpg'>"), ["https://s3.qoolla.com/qoollastorage/x/fig1.png", "http://h/b/c.jpg"]);
+  assert.deepEqual(extractRemoteImageUrls("![a](https://h/1.png) ![b](https://h/1.png)"), ["https://h/1.png"]);
+  assert.deepEqual(extractRemoteImageUrls("![a](<https://h/d/my fig.png>)"), ["https://h/d/my fig.png"]);
+  for (const t of ["![a](images/a.png)", "![a](data:image/png;base64,AAAA)", "![a](https://h/)", "[링크](https://h/a.png)"]) assert.deepEqual(extractRemoteImageUrls(t), []);
+  assert.equal(imageLinkFileName("https://h/x/f.png?v=2#k"), "f.png");
 });

@@ -17,17 +17,20 @@ import {
   normalizeMdFileName,
   type ComicKind,
 } from "@/lib/comicPrompts";
+import { downloadRemoteImages } from "@/lib/imageDownload";
 
 interface MDFileGenModalProps {
   isOpen: boolean;
   markdown: string;
   defaultFileName: string;
   rangeLabel?: string;
+  imageUrls?: string[];
   onClose: () => void;
   onDone?: (result: {
     fileName: string;
     kind: ComicKind;
     copied: boolean;
+    images: { total: number; ok: number; failed: number };
   }) => void;
 }
 
@@ -44,6 +47,7 @@ function ModalBody({
   markdown,
   defaultFileName,
   rangeLabel,
+  imageUrls = [],
   onClose,
   onDone,
 }: MDFileGenModalProps) {
@@ -52,6 +56,8 @@ function ModalBody({
   );
   const [kind, setKind] = useState<ComicKind>("story");
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [progress, setProgress] = useState<{ i: number; n: number } | null>(null);
   const normalized = useMemo(() => normalizeMdFileName(fileName), [fileName]);
 
   useEffect(() => {
@@ -91,7 +97,34 @@ function ModalBody({
     } catch {
       copied = false;
     }
-    onDone?.({ fileName: normalized, kind, copied });
+    let images = { total: imageUrls.length, ok: 0, failed: 0 };
+    if (imageUrls.length > 0) {
+      setSaving(true);
+      try {
+        const r = await downloadRemoteImages(
+          imageUrls,
+          {
+            fetch: (u) => fetch(u),
+            saveBlob: (b, name) => {
+              const u = URL.createObjectURL(b);
+              const a = document.createElement("a");
+              a.href = u;
+              a.download = name;
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              URL.revokeObjectURL(u);
+            },
+          },
+          (i, n) => setProgress({ i, n }),
+        );
+        images = { total: imageUrls.length, ok: r.ok, failed: r.failed.length };
+      } finally {
+        setSaving(false);
+        setProgress(null);
+      }
+    }
+    onDone?.({ fileName: normalized, kind, copied, images });
     onClose();
   };
 
@@ -205,11 +238,11 @@ function ModalBody({
           <button
             type="button"
             data-testid="mdgen-confirm"
-            disabled={fileName.trim() === ""}
+            disabled={saving || fileName.trim() === ""}
             onClick={handleConfirm}
             className="px-3 py-1.5 rounded-lg bg-emerald-500/30 border border-emerald-500/60 text-xs text-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            확인
+            {saving ? (progress ? `이미지 다운로드 중… (${progress.i}/${progress.n})` : "이미지 다운로드 중…") : "확인"}
           </button>
         </div>
       </div>
