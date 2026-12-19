@@ -110,3 +110,23 @@ test("prompts pdf ext", () => {
   assert.ok(!c.includes("${") && !c.includes("undefined"));
   assert.ok(!episodePrompt("x").includes("PDF p."));
 });
+
+test("prompts md/html: original image placed as-is", () => {
+  for (const ext of [undefined, "html"]) {
+    for (const p of [episodePrompt("x", ext), conceptPrompt("x", ext)]) {
+      for (const t of ["원본 이미지를 그대로", "독립된 1개 패널", "다시 그리지"]) assert.ok(p.includes(t), t);
+      assert.ok(!p.includes("${") && !p.includes("undefined"));
+    }
+    assert.ok(!episodePrompt("x", ext).includes("원본 이미지를 기반으로 단독 클로즈업 컷에 그려야 할"));
+    assert.ok(!conceptPrompt("x", ext).includes("원본 그래프·도형·다이어그램을 단독 클로즈업으로 선명하게 배치한 구도"));
+  }
+});
+
+test("prompts pdf: unchanged image wording", () => {
+  for (const p of [episodePrompt("x", "pdf"), conceptPrompt("x", "pdf")]) {
+    assert.ok(p.includes("PDF p.<쪽번호> 그림 <순번>"));
+    assert.ok(!p.includes("원본 이미지를 그대로"));
+  }
+  assert.ok(episodePrompt("x", "pdf").includes("원본 이미지를 기반으로 단독 클로즈업 컷에 그려야 할"));
+  assert.ok(conceptPrompt("x", "pdf").includes("원본 그래프·도형·다이어그램을 단독 클로즈업으로 선명하게 배치한 구도"));
+});
