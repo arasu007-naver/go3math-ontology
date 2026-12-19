@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DIRECT_MD_PREFIX, directMdKeyOf, paginateDirectMdObjects } from "./mdViewer.ts";
+import { DIRECT_MD_PREFIX, directMdKeyOf, normalizeDirectMdFileName, paginateDirectMdObjects } from "./mdViewer.ts";
 import { MD_VIEWER_PAGE_SIZE, paginateMdKeys, isAllowedMdKey, sliceLines, lineStartOffset, splitMdChunks, MD_CHUNK_TARGET_LINES, tocKeyOf, stripImageLinkPaths, extractRemoteImageUrls, imageLinkFileName } from "./mdViewer.ts";
 
 const fifty = Array.from({ length: 50 }, (_, i) => `mathpix/f${String(i).padStart(2, "0")}.md`);
@@ -150,4 +150,20 @@ test("paginateDirectMdObjects dedupes NFC/NFD", () => {
   );
   assert.equal(r.entries.length, 1);
   assert.equal(r.entries[0].updated_at, "2026-02-01T00:00:00.000Z");
+});
+
+test("normalizeDirectMdFileName", () => {
+  assert.equal(normalizeDirectMdFileName("foo.md"), "foo.md");
+  assert.equal(normalizeDirectMdFileName("../x.md"), "x.md");
+  assert.equal(normalizeDirectMdFileName("a/b.md"), "b.md");
+  assert.equal(normalizeDirectMdFileName("a\\b.md"), "b.md");
+  assert.equal(normalizeDirectMdFileName("note.txt"), "note.md");
+  assert.equal(normalizeDirectMdFileName("a.markdown"), "a.md");
+  assert.equal(normalizeDirectMdFileName("note"), "note.md");
+  assert.equal(normalizeDirectMdFileName("a.b.txt"), "a.b.md");
+  assert.equal(normalizeDirectMdFileName("note.MD"), "note.MD");
+  assert.equal(normalizeDirectMdFileName(""), null);
+  assert.equal(normalizeDirectMdFileName(".hidden.md"), null);
+  assert.equal(normalizeDirectMdFileName("a/"), null);
+  assert.equal(normalizeDirectMdFileName("a\0b.md"), null);
 });

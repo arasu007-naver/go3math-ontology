@@ -5,7 +5,6 @@ import AppHeader from "@/components/AppHeader";
 import {
   FolderOpen,
   Download,
-  Copy,
   Trash2,
   FileCode,
   FileText,
@@ -13,6 +12,7 @@ import {
   Check,
   AlertCircle,
   Loader2,
+  Upload,
   ChevronLeft,
   ChevronRight,
   HelpCircle,
@@ -273,7 +273,6 @@ export default function MdViewerPage() {
   const [urlInput, setUrlInput] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadedFileName, setLoadedFileName] = useState<string>("sample-math.md");
-  const [copied, setCopied] = useState<boolean>(false);
   const [isImageModalOpen, setIsImageModalOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" | "info" } | null>(null);
   type DirectEntry = { key: string; name: string; updated_at: string; size_bytes: number };
@@ -796,18 +795,6 @@ export default function MdViewerPage() {
     }
   };
 
-  // 클립보드 복사
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(mdContent);
-      setCopied(true);
-      showToast("Markdown 내용이 클립보드에 복사되었습니다.", "success");
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      showToast("클립보드 복사 실패", "error");
-    }
-  };
-
   // 로컬 파일 다운로드
   const handleDownload = () => {
     const blob = new Blob([mdContent], { type: "text/markdown;charset=utf-8" });
@@ -822,25 +809,28 @@ export default function MdViewerPage() {
     showToast(`'${a.download}' 파일로 다운로드되었습니다.`, "success");
   };
 
-  // 저장: 저장소 문서는 S3 원본 MD 덮어쓰기, 그 외(로컬/URL/샘플)는 파일 다운로드
-  const handleSave = async () => {
-    if (!activeMdKey) {
-      handleDownload();
-      return;
-    }
-    if (!window.confirm(`S3 원본 MD 를 현재 내용으로 덮어쓰시겠습니까?\n${activeMdKey}`)) return;
+  // 업로드: 문서목록 문서는 원본 키 덮어쓰기, 그 외는 direct-md-files 에 저장
+  const handleUpload = async () => {
+    const content = mdContent;
+    const payload = activeMdKey
+      ? { key: activeMdKey, content }
+      : { fileName: loadedFileName || "document.md", content };
     setSavingMd(true);
     try {
       const res = await fetch("/api/md-viewer/file", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key: activeMdKey, content: mdContent }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      showToast(`S3 원본 MD 저장 완료: ${data.key}`, "success");
+      if (activeMdKey) {
+        showToast(`'${activeMdKey.split("/").pop()}' 저장소 파일을 갱신했습니다.`, "success");
+      } else {
+        showToast(`'${data.key}' 에 업로드했습니다.`, "success");
+      }
     } catch (err: unknown) {
-      showToast(`S3 원본 MD 저장 실패: ${err instanceof Error ? err.message : String(err)}`, "error");
+      showToast(`업로드 실패: ${err instanceof Error ? err.message : String(err)}`, "error");
     } finally {
       setSavingMd(false);
     }
@@ -1182,12 +1172,14 @@ export default function MdViewerPage() {
             </button>
             <button
               type="button"
-              onClick={handleCopy}
-              className="px-2.5 py-1.5 rounded-lg border border-white/10 hover:bg-white/10 text-gray-300 text-xs font-medium flex items-center gap-1.5 transition-all"
-              title="마크다운 텍스트 복사"
+              onClick={handleUpload}
+              disabled={savingMd || !mdContent.trim()}
+              data-testid="md-upload"
+              className="px-2.5 py-1.5 rounded-lg border border-white/10 hover:bg-white/10 text-gray-300 text-xs font-medium flex items-center gap-1.5 transition-all disabled:opacity-50"
+              title={activeMdKey ? "저장소의 원본 MD 파일을 현재 내용으로 갱신" : "direct-md-files 저장소에 업로드"}
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              <span className="hidden md:inline">{copied ? "복사됨" : "복사"}</span>
+              {savingMd ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+              <span className="hidden md:inline">업로드</span>
             </button>
             <button
               type="button"
@@ -1201,13 +1193,13 @@ export default function MdViewerPage() {
             </button>
             <button
               type="button"
-              onClick={handleSave}
-              disabled={savingMd}
-              className="px-2.5 py-1.5 rounded-lg border border-white/10 hover:bg-white/10 text-gray-300 text-xs font-medium flex items-center gap-1.5 transition-all disabled:opacity-50"
-              title={activeMdKey ? `S3 원본 MD 에 저장: ${activeMdKey}` : ".md 파일로 다운로드"}
+              onClick={handleDownload}
+              data-testid="md-download"
+              className="px-2.5 py-1.5 rounded-lg border border-white/10 hover:bg-white/10 text-gray-300 text-xs font-medium flex items-center gap-1.5 transition-all"
+              title="현재 로드된 MD 파일을 로컬로 다운로드"
             >
-              {savingMd ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-              <span className="hidden md:inline">저장</span>
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Download</span>
             </button>
             <button
               type="button"

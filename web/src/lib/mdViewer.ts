@@ -153,6 +153,16 @@ export function directMdKeyOf(fileName: string): string {
   return DIRECT_MD_PREFIX + name;
 }
 
+// 직접 로드 파일 이름 정규화: basename 만 남기고 .md 로 맞춘다. 허용되지 않으면 null
+export function normalizeDirectMdFileName(fileName: string): string | null {
+  const name = fileName.normalize("NFC").trim();
+  const base = name.slice(Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1);
+  if (base === "" || base.startsWith(".") || /[/\\\0]/.test(base)) return null;
+  if (base.toLowerCase().endsWith(".md")) return base;
+  const dot = base.lastIndexOf(".");
+  return (dot > 0 ? base.slice(0, dot) : base) + ".md";
+}
+
 export type DirectMdObject = { key: string; lastModified: string; size: number };
 
 export function paginateDirectMdObjects(objects: DirectMdObject[], page: number, pageSize = DIRECT_MD_PAGE_SIZE) {
