@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Loader2, Upload, X } from "lucide-react";
-import { toHtmlImgTag, toMdImageLink } from "@/lib/imageSource";
+import { fileNameOf, toHtmlImgTag, toMdImageLink } from "@/lib/imageSource";
 
 type NotifyType = "success" | "error" | "info";
 
@@ -93,10 +93,10 @@ function ModalBody({ onClose, onNotify }: ImageSourceModalProps) {
     await load(1);
   };
 
-  const copy = async (item: ImageEntry, kind: "html" | "md") => {
+  const copy = async (item: ImageEntry, kind: "html" | "md" | "name") => {
     try {
-      await navigator.clipboard.writeText(kind === "html" ? toHtmlImgTag(item) : toMdImageLink(item));
-      onNotify?.(kind === "html" ? "HTML img 태그를 클립보드에 복사했습니다." : "MD 이미지 링크를 클립보드에 복사했습니다.", "success");
+      await navigator.clipboard.writeText(kind === "html" ? toHtmlImgTag(item) : kind === "md" ? toMdImageLink(item) : fileNameOf(item.key));
+      onNotify?.(kind === "html" ? "HTML img 태그를 클립보드에 복사했습니다." : kind === "md" ? "MD 이미지 링크를 클립보드에 복사했습니다." : "파일명을 클립보드에 복사했습니다.", "success");
       const mark = `${item.id}:${kind}`;
       setCopiedKey(mark);
       setTimeout(() => setCopiedKey((k) => (k === mark ? null : k)), 2000);
@@ -194,6 +194,10 @@ function ModalBody({ onClose, onNotify }: ImageSourceModalProps) {
                     <button type="button" data-testid="image-source-copy-md" onClick={() => copy(it, "md")} className={`${btn} flex-1`}>
                       {copiedKey === `${it.id}:md` && <Check className="w-3 h-3 text-emerald-400" />}
                       md link
+                    </button>
+                    <button type="button" data-testid="image-source-copy-name" onClick={() => copy(it, "name")} className={`${btn} flex-1`}>
+                      {copiedKey === `${it.id}:name` && <Check className="w-3 h-3 text-emerald-400" />}
+                      file 명
                     </button>
                   </div>
                 </div>

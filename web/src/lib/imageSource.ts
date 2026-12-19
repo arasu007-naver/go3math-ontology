@@ -27,3 +27,8 @@ export function toMdImageLink({ url, file_name }: ImageRef): string {
 export function publicUrlOf(key: string, base: string = IMAGE_PUBLIC_BASE): string {
   return `${base.replace(/\/+$/, "")}/${key.split("/").map(encodeURIComponent).join("/")}`;
 }
+
+// 경로를 뺀 파일명(확장자 유지)
+export function fileNameOf(key: string): string {
+  return key.split(/[\\/]/).pop() ?? key;
+}
