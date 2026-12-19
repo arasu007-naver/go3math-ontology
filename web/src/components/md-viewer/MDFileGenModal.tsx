@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import type { PluggableList } from "unified";
 import remarkMath from "remark-math";
@@ -25,7 +26,11 @@ interface MDFileGenModalProps {
   defaultFileName: string;
   rangeLabel?: string;
   onClose: () => void;
-  onDone?: (result: { fileName: string; kind: ComicKind; copied: boolean }) => void;
+  onDone?: (result: {
+    fileName: string;
+    kind: ComicKind;
+    copied: boolean;
+  }) => void;
 }
 
 const remarkPlugins: PluggableList = [remarkMath, remarkGfm];
@@ -37,8 +42,16 @@ export default function MDFileGenModal(props: MDFileGenModalProps) {
   return <ModalBody {...props} />;
 }
 
-function ModalBody({ markdown, defaultFileName, rangeLabel, onClose, onDone }: MDFileGenModalProps) {
-  const [fileName, setFileName] = useState(() => normalizePdfFileName(defaultFileName) || defaultFileName);
+function ModalBody({
+  markdown,
+  defaultFileName,
+  rangeLabel,
+  onClose,
+  onDone,
+}: MDFileGenModalProps) {
+  const [fileName, setFileName] = useState(
+    () => normalizePdfFileName(defaultFileName) || defaultFileName,
+  );
   const [kind, setKind] = useState<ComicKind>("story");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -71,7 +84,10 @@ function ModalBody({ markdown, defaultFileName, rangeLabel, onClose, onDone }: M
     let copied = false;
     try {
       const stem = fileStem(normalized);
-      const prompt = kind === "story" ? episodePrompt(stem, "pdf") : conceptPrompt(stem, "pdf");
+      const prompt =
+        kind === "story"
+          ? episodePrompt(stem, "pdf")
+          : conceptPrompt(stem, "pdf");
       await navigator.clipboard.writeText(prompt);
       copied = true;
     } catch {
@@ -105,7 +121,12 @@ function ModalBody({ markdown, defaultFileName, rangeLabel, onClose, onDone }: M
               </span>
             )}
           </div>
-          <button type="button" aria-label="닫기" onClick={onClose} className="p-1 rounded hover:bg-white/10 text-gray-300">
+          <button
+            type="button"
+            aria-label="닫기"
+            onClick={onClose}
+            className="p-1 rounded hover:bg-white/10 text-gray-300"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -113,16 +134,28 @@ function ModalBody({ markdown, defaultFileName, rangeLabel, onClose, onDone }: M
         <div className="flex-1 min-h-0 flex flex-col">
           <div className="px-4 py-1.5 flex items-center gap-2 border-b border-white/5 shrink-0">
             <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="text-xs font-bold text-gray-200">Markdown & LaTeX 수식 렌더링 뷰어</span>
+            <span className="text-xs font-bold text-gray-200">
+              Markdown & LaTeX 수식 렌더링 뷰어
+            </span>
           </div>
-          <div data-testid="mdgen-viewer" className="flex-1 min-h-0 overflow-y-auto px-5 py-4 text-sm">
-            <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={baseMdComponents}>
+          <div
+            data-testid="mdgen-viewer"
+            className="flex-1 min-h-0 overflow-y-auto px-5 py-4 text-sm"
+          >
+            <ReactMarkdown
+              remarkPlugins={remarkPlugins}
+              rehypePlugins={rehypePlugins}
+              components={baseMdComponents}
+            >
               {markdown}
             </ReactMarkdown>
           </div>
           <div className="px-4 py-3 border-t border-white/10 space-y-2 shrink-0">
             <div className="flex items-center gap-2">
-              <label htmlFor="mdgen-filename" className="text-xs text-gray-300 w-12 shrink-0">
+              <label
+                htmlFor="mdgen-filename"
+                className="text-xs text-gray-300 w-12 shrink-0"
+              >
                 파일명
               </label>
               <input
@@ -135,12 +168,21 @@ function ModalBody({ markdown, defaultFileName, rangeLabel, onClose, onDone }: M
                 }}
                 className="flex-1 bg-black/30 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-gray-100 outline-none focus:border-emerald-500/60"
               />
-              <span className="text-[10px] text-gray-500 shrink-0">.pdf 가 자동으로 붙습니다</span>
+              <span className="text-[10px] text-gray-500 shrink-0">
+                .pdf 가 자동으로 붙습니다
+              </span>
             </div>
             {error && <p className="text-[11px] text-red-400 pl-14">{error}</p>}
-            <div role="radiogroup" aria-label="콘티 종류" className="flex items-center gap-4 pl-14">
+            <div
+              role="radiogroup"
+              aria-label="콘티 종류"
+              className="flex items-center gap-4 pl-14"
+            >
               {KINDS.map((k) => (
-                <label key={k} className="flex items-center gap-1.5 text-xs text-gray-200 cursor-pointer">
+                <label
+                  key={k}
+                  className="flex items-center gap-1.5 text-xs text-gray-200 cursor-pointer"
+                >
                   <input
                     type="radio"
                     name="comicKind"
@@ -155,23 +197,41 @@ function ModalBody({ markdown, defaultFileName, rangeLabel, onClose, onDone }: M
           </div>
         </div>
 
-        <div
-          ref={pdfRef}
-          data-testid="mdgen-pdf-source"
-          style={{ position: "fixed", left: -10000, top: 0, width: 794, background: "#fff", color: "#111", padding: 32, fontSize: 14 }}
-        >
-          <ReactMarkdown
-            remarkPlugins={remarkPlugins}
-            rehypePlugins={rehypePlugins}
-            components={{
-              img: ({ src, alt }) => (
-                <img src={typeof src === "string" ? src : undefined} alt={alt ?? ""} crossOrigin="anonymous" style={{ maxWidth: "100%" }} />
-              ),
-            }}
-          >
-            {markdown}
-          </ReactMarkdown>
-        </div>
+        {typeof document !== "undefined" &&
+          createPortal(
+            <div
+              ref={pdfRef}
+              data-testid="mdgen-pdf-source"
+              style={{
+                position: "fixed",
+                left: -10000,
+                top: 0,
+                width: 794,
+                background: "#fff",
+                color: "#111",
+                padding: 32,
+                fontSize: 14,
+              }}
+            >
+              <ReactMarkdown
+                remarkPlugins={remarkPlugins}
+                rehypePlugins={rehypePlugins}
+                components={{
+                  img: ({ src, alt }) => (
+                    <img
+                      src={typeof src === "string" ? src : undefined}
+                      alt={alt ?? ""}
+                      crossOrigin="anonymous"
+                      style={{ maxWidth: "100%" }}
+                    />
+                  ),
+                }}
+              >
+                {markdown}
+              </ReactMarkdown>
+            </div>,
+            document.body,
+          )}
 
         <div className="px-4 py-3 bg-white/5 border-t border-white/10 flex justify-end gap-2 shrink-0">
           <button

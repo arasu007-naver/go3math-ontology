@@ -1,7 +1,7 @@
 import { toCanvas } from "html-to-image";
 import { jsPDF } from "jspdf";
 
-const TRANSPARENT_PX = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+import { assertCaptureSize, pdfCaptureOptions } from "./mdPdfOptions";
 
 function waitForImages(el: HTMLElement): Promise<void> {
   const imgs = Array.from(el.querySelectorAll("img"));
@@ -20,12 +20,12 @@ function waitForImages(el: HTMLElement): Promise<void> {
 /** 렌더된 요소를 A4 세로 PDF(여러 쪽)로 만들어 내려받는다. */
 export async function renderElementToPdf(el: HTMLElement, fileName: string): Promise<void> {
   await waitForImages(el);
-  const canvas = await toCanvas(el, {
-    backgroundColor: "#ffffff",
-    pixelRatio: 2,
-    imagePlaceholder: TRANSPARENT_PX,
-    onImageErrorHandler: () => undefined,
-  });
+  await document.fonts?.ready;
+  const w = el.scrollWidth;
+  const h = el.scrollHeight;
+  assertCaptureSize(w, h);
+  const canvas = await toCanvas(el, { ...pdfCaptureOptions(w, h), onImageErrorHandler: () => undefined });
+  if (!canvas.width || !canvas.height) throw new Error("empty pdf source");
   const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();
