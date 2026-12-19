@@ -158,6 +158,7 @@
 - **s3**: `web/src/lib/server/s3.ts`
 - **imageSource**: `web/src/lib/server/imageSource.ts` (별칭: 이미지 소스 서버)
 - **mdViewerImagesRoute**: `web/src/app/api/md-viewer/images/route.ts` (별칭: md-viewer 이미지 API)
+- **mdViewerImageDownloadRoute**: `web/src/app/api/md-viewer/images/download/route.ts` (별칭: md-viewer 이미지 다운로드 API)
 - **mdViewer**: `web/src/lib/mdViewer.ts`
 - **mdPdf**: `web/src/lib/mdPdf.ts` (별칭: PDF 생성)
 - **workLog**: `web/src/lib/server/workLog.ts`
@@ -303,6 +304,7 @@
 
 - **bookIndices**: `web/src/lib/bookIndices.ts`
 - **imageSourceFormat**: `web/src/lib/imageSource.ts` (별칭: 이미지 복사 문자열)
+- **imageDownload**: `web/src/lib/imageDownload.ts` (별칭: 이미지 다운로드 핸들러, handleImageDownload, copyNameAndDownload)
 - **bookIndicesFile**: `web/src/lib/bookIndicesFile.ts`
 - **comicPrompts**: `web/src/lib/comicPrompts.ts`
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`
