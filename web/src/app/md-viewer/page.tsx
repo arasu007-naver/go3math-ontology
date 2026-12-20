@@ -341,6 +341,9 @@ export default function MdViewerPage() {
       .forEach((el) => el.setAttribute("data-anchor", "true"));
   }, [anchor, mountedCount]);
 
+  const mdContentRef = useRef(mdContent);
+  mdContentRef.current = mdContent;
+
   const replaceDoc = (content: string) => {
     setMdContent(content);
     setDocVersion((v) => v + 1);
@@ -410,21 +413,34 @@ export default function MdViewerPage() {
   }, [loadDirectPage]);
 
   // 파일 선택/URL Load 로 연 문서를 저장소에 저장 (화면 표시를 막지 않는다)
-  const saveDirect = async (fileName: string, content: string) => {
+  const saveDirect = async (fileName: string, content: string, sourceUrl?: string) => {
     try {
       const res = await fetch("/api/md-viewer/direct-files", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileName, content }),
+        body: JSON.stringify(sourceUrl ? { fileName, content, sourceUrl } : { fileName, content }),
       });
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
         throw new Error(errJson.error || `HTTP ${res.status}`);
       }
-      const { entry } = (await res.json()) as { entry: DirectEntry };
+      const { entry, content: savedContent, images } = (await res.json()) as {
+        entry: DirectEntry;
+        content?: string;
+        images?: { total: number; migrated: number; failed: { url: string; error: string }[] };
+      };
+      const changed = typeof savedContent === "string" && savedContent !== content;
+      if (changed && mdContentRef.current === content) replaceDoc(savedContent);
       setSelectedDirectKey(entry.key);
       void loadDirectPage(1);
-      showToast(`'${entry.name}' 저장소(direct-md-files)에 저장했습니다.`, "success");
+      const migrated = images && images.total > 0 ? ` 이미지 ${images.migrated}/${images.total}개를 저장소로 옮겼습니다.` : "";
+      showToast(`'${entry.name}' 저장소(direct-md-files)에 저장했습니다.${migrated}`, "success");
+      if (changed && mdContentRef.current !== content && mdContentRef.current !== savedContent) {
+        showToast("이미지 링크가 바뀐 본문은 저장소에 저장되었습니다. 칩을 눌러 다시 불러오세요.", "info");
+      }
+      if (images && images.failed.length > 0) {
+        showToast(`'${entry.name}' 저장, 이미지 ${images.failed.length}개 옮기기 실패`, "error");
+      }
     } catch (err: unknown) {
       showToast(`저장소 저장 실패: ${err instanceof Error ? err.message : "알 수 없는 오류"}`, "error");
     }
@@ -786,7 +802,7 @@ export default function MdViewerPage() {
       clearSelection();
       loadLocalToc(sourceName, content);
       showToast(`'${sourceName}' URL로부터 로드 완료! (${content.length.toLocaleString()} 자)`, "success");
-      void saveDirect(sourceName, content);
+      void saveDirect(sourceName, content, trimmed);
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : "파일 다운로드 실패";
       showToast(`다운로드 오류: ${errMsg}`, "error");

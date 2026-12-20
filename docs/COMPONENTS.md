@@ -161,6 +161,7 @@
 - **mdViewerImageDownloadRoute**: `web/src/app/api/md-viewer/images/download/route.ts` (별칭: md-viewer 이미지 다운로드 API)
 - **mdViewerImageRemoteRoute**: `web/src/app/api/md-viewer/images/remote/route.ts` (별칭: md-viewer 원격 이미지 다운로드 API)
 - **mdViewer**: `web/src/lib/mdViewer.ts`
+- **directMdImages**: `web/src/lib/server/directMdImages.ts` (별칭: 직접 로드 MD 이미지 옮기기)
 - **mdPdf**: `web/src/lib/mdPdf.ts` (별칭: PDF 생성)
 - **workLog**: `web/src/lib/server/workLog.ts`
 - **embedding**: `web/src/lib/server/embedding.ts`

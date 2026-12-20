@@ -189,3 +189,133 @@ export function paginateDirectMdObjects(objects: DirectMdObject[], page: number,
   }));
   return { page: p, page_size: pageSize, total, total_pages: totalPages, entries };
 }
+
+const MD_IMG_RE = /(!\[[^\]\n]*\]\(\s*)(<[^>\n]*>|[^\s)]*)(\s+(?:"[^"\n]*"|'[^'\n]*'))?(\s*\))/g;
+const HTML_IMG_RE = /(<img\b[^>]*?\ssrc\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi;
+
+/** url 이 bases(끝 슬래시 없는 public base) 중 하나 아래에 있으면 true (origin 대소문자 무시) */
+export function isQoollaStorageUrl(url: string, bases: string[]): boolean {
+  let u: URL;
+  try {
+    u = new URL(url.trim());
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  for (const b of bases) {
+    let bu: URL;
+    try {
+      bu = new URL(b.replace(/\/+$/, ""));
+    } catch {
+      continue;
+    }
+    if (u.origin.toLowerCase() !== bu.origin.toLowerCase()) continue;
+    const bp = bu.pathname.replace(/\/+$/, "");
+    if (u.pathname.startsWith(`${bp}/`)) return true;
+  }
+  return false;
+}
+
+export type ImageTarget = { dest: string; url: string };
+
+/** 옮길 대상 이미지 참조(원래 dest 와 절대 URL)를 문서 순서대로 모두 뽑는다(중복 포함). */
+export function collectImageTargets(markdown: string, opts: { bases: string[]; sourceUrl?: string }): ImageTarget[] {
+  const found: { idx: number; dest: string }[] = [];
+  for (const m of markdown.matchAll(MD_IMG_RE)) {
+    const d = m[2];
+    found.push({ idx: m.index ?? 0, dest: d.startsWith("<") && d.endsWith(">") ? d.slice(1, -1) : d });
+  }
+  for (const m of markdown.matchAll(HTML_IMG_RE)) found.push({ idx: m.index ?? 0, dest: m[2] ?? m[3] ?? "" });
+  found.sort((a, b) => a.idx - b.idx);
+  const out: ImageTarget[] = [];
+  for (const { dest } of found) {
+    const d = dest.trim();
+    if (d === "" || /^data:/i.test(d) || isQoollaStorageUrl(d, opts.bases)) continue;
+    if (/^https?:\/\//i.test(d)) {
+      out.push({ dest: d, url: d });
+      continue;
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(d) || !opts.sourceUrl) continue;
+    try {
+      const abs = new URL(d, opts.sourceUrl);
+      if ((abs.protocol === "http:" || abs.protocol === "https:") && !isQoollaStorageUrl(abs.href, opts.bases)) {
+        out.push({ dest: d, url: abs.href });
+      }
+    } catch {
+      /* 무시 */
+    }
+  }
+  return out;
+}
+
+/** 옮길 대상 절대 URL 목록(문서 순서, 중복 없음) */
+export function collectImageRefs(markdown: string, opts: { bases: string[]; sourceUrl?: string }): string[] {
+  return [...new Set(collectImageTargets(markdown, opts).map((t) => t.url))];
+}
+
+/** 이미지 참조의 dest 만 map(원래 dest → 새 URL) 으로 치환한다. */
+export function rewriteImageRefs(markdown: string, map: Record<string, string> | Map<string, string>): string {
+  const get = (d: string): string | undefined => {
+    const k = d.trim();
+    return map instanceof Map ? map.get(k) : Object.prototype.hasOwnProperty.call(map, k) ? map[k] : undefined;
+  };
+  return markdown
+    .replace(MD_IMG_RE, (_m, pre: string, dest: string, title: string | undefined, post: string) => {
+      const wrapped = dest.startsWith("<") && dest.endsWith(">");
+      const inner = wrapped ? dest.slice(1, -1) : dest;
+      const n = get(inner);
+      if (n === undefined) return _m;
+      return pre + (wrapped ? `<${n}>` : n) + (title ?? "") + post;
+    })
+    .replace(HTML_IMG_RE, (m, pre: string, dq: string | undefined, sq: string | undefined) => {
+      const n = get(dq ?? sq ?? "");
+      if (n === undefined) return m;
+      return dq !== undefined ? `${pre}"${n}"` : `${pre}'${n}'`;
+    });
+}
+
+/** 저장되는 MD 키에서 접두사와 .md 를 뗀 이름 */
+export function directMdStemOf(fileName: string): string {
+  return directMdKeyOf(fileName).slice(DIRECT_MD_PREFIX.length).replace(/\.md$/i, "");
+}
+
+export function directMdImageKeyOf(fileName: string, imageName: string): string {
+  return `${DIRECT_MD_PREFIX}${directMdStemOf(fileName)}/${imageName}`;
+}
+
+const MIME_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
+
+/** 원본 URL 과 MIME 으로 이미지 파일명을 정한다. */
+export function imageFileNameFromUrl(url: string, mime: string): string {
+  let last = "";
+  try {
+    last = new URL(url).pathname.split("/").pop() ?? "";
+  } catch {
+    last = (url.split(/[?#]/)[0] ?? "").split("/").pop() ?? "";
+  }
+  try {
+    last = decodeURIComponent(last);
+  } catch {
+    /* 원문 사용 */
+  }
+  let name = last.normalize("NFC").replace(/[/\\]/g, "").replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  if (name === "" || name === "." || name === "..") name = "image";
+  const ext = MIME_EXT[mime.toLowerCase()] ?? "png";
+  const m = /\.([A-Za-z0-9]+)$/.exec(name);
+  const cur = m ? m[1].toLowerCase() : "";
+  const ok = cur === ext || (ext === "jpg" && cur === "jpeg");
+  return ok ? name : `${name}.${ext}`;
+}
+
+/** used 에 이미 있는 이름이면 확장자 앞에 -2, -3… 을 붙인다. (used 에 추가하지는 않는다) */
+export function uniqueImageFileName(name: string, used: Iterable<string>): string {
+  const set = used instanceof Set ? used : new Set(used);
+  if (!set.has(name)) return name;
+  const dot = name.lastIndexOf(".");
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : "";
+  for (let i = 2; ; i++) {
+    const c = `${base}-${i}${ext}`;
+    if (!set.has(c)) return c;
+  }
+}

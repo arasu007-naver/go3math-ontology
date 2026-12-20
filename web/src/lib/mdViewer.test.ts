@@ -1,3 +1,4 @@
+import { isQoollaStorageUrl, collectImageRefs, rewriteImageRefs, directMdImageKeyOf, uniqueImageFileName, imageFileNameFromUrl } from "./mdViewer.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DIRECT_MD_PREFIX, directMdKeyOf, normalizeDirectMdFileName, paginateDirectMdObjects } from "./mdViewer.ts";
@@ -166,4 +167,50 @@ test("normalizeDirectMdFileName", () => {
   assert.equal(normalizeDirectMdFileName(".hidden.md"), null);
   assert.equal(normalizeDirectMdFileName("a/"), null);
   assert.equal(normalizeDirectMdFileName("a\0b.md"), null);
+});
+
+const QB = ["https://s3.qoolla.com/qoollastorage"];
+
+test("directMdImageKeyOf", () => {
+  assert.equal(directMdImageKeyOf("노트.md", "a.png"), "direct-md-files/노트/a.png");
+  assert.equal(directMdImageKeyOf("x/y.MD", "b.jpg"), "direct-md-files/y/b.jpg");
+  assert.equal(directMdImageKeyOf("note.txt", "c.png"), "direct-md-files/note.txt/c.png");
+});
+
+test("isQoollaStorageUrl", () => {
+  assert.equal(isQoollaStorageUrl("https://s3.qoolla.com/qoollastorage/image-source/a.png", QB), true);
+  assert.equal(isQoollaStorageUrl("https://example.com/a.png", QB), false);
+  assert.equal(isQoollaStorageUrl("https://s3.qoolla.com/otherbucket/a.png", QB), false);
+});
+
+test("collectImageRefs", () => {
+  const md = [
+    "![a](https://e.com/1.png)",
+    "<img src='https://e.com/2.png' width=3>",
+    "![q](https://s3.qoolla.com/qoollastorage/x.png)",
+    "![d](data:image/png;base64,AAA)",
+    "![r](img/p.png)",
+    "![a](https://e.com/1.png)",
+  ].join("\n");
+  assert.deepEqual(collectImageRefs(md, { bases: QB }), ["https://e.com/1.png", "https://e.com/2.png"]);
+  assert.deepEqual(
+    collectImageRefs("![r](img/p.png)", { bases: QB, sourceUrl: "https://raw.githubusercontent.com/u/r/main/docs/a.md" }),
+    ["https://raw.githubusercontent.com/u/r/main/docs/img/p.png"],
+  );
+});
+
+test("rewriteImageRefs", () => {
+  const md = '![a](<https://e.com/1.png> "t")\n<img alt="x" src=\'https://e.com/2.png\' width="3">\n[t](https://e.com/1.png)';
+  const out = rewriteImageRefs(md, { "https://e.com/1.png": "N1", "https://e.com/2.png": "N2" });
+  assert.equal(out, '![a](<N1> "t")\n<img alt="x" src=\'N2\' width="3">\n[t](https://e.com/1.png)');
+  assert.equal(out.split("\n").length, md.split("\n").length);
+});
+
+test("image file names", () => {
+  const used = new Set<string>();
+  const a = uniqueImageFileName(imageFileNameFromUrl("https://a.com/x/p.png", "image/png"), used);
+  used.add(a);
+  const b = uniqueImageFileName(imageFileNameFromUrl("https://b.com/y/p.png", "image/png"), used);
+  assert.deepEqual([a, b], ["p.png", "p-2.png"]);
+  assert.equal(imageFileNameFromUrl("https://a.com/img?id=1", "image/jpeg"), "img.jpg");
 });
