@@ -18,8 +18,8 @@ export async function migrateDirectMdImages(args: {
   sourceUrl?: string;
 }): Promise<DirectMdImagesResult> {
   return migrateImagesCore(args, {
-    fetchImage: fetchBoardImage as never,
-    putImage: (key, bytes, mime) => putBytes(key, bytes as never, mime),
+    fetchImage: (url) => fetchBoardImage(url),
+    putImage: (key, bytes, mime) => putBytes(key, bytes, mime),
     urlOf: imageUrlOf,
     bases: [IMAGE_PUBLIC_BASE, publicBase()],
     concurrency: DIRECT_MD_IMAGE_CONCURRENCY,

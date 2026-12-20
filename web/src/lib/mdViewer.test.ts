@@ -1,4 +1,4 @@
-import { isQoollaStorageUrl, collectImageRefs, rewriteImageRefs, directMdImageKeyOf, uniqueImageFileName, imageFileNameFromUrl } from "./mdViewer.ts";
+import { isQoollaStorageUrl, collectImageRefs, rewriteImageRefs, directMdImageKeyOf, uniqueImageFileName, imageFileNameFromUrl, migrateImagesCore, type MigrateImagesDeps } from "./mdViewer.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DIRECT_MD_PREFIX, directMdKeyOf, normalizeDirectMdFileName, paginateDirectMdObjects } from "./mdViewer.ts";
@@ -215,9 +215,8 @@ test("image file names", () => {
   assert.equal(imageFileNameFromUrl("https://a.com/img?id=1", "image/jpeg"), "img.jpg");
 });
 
-import { migrateImagesCore } from "./mdViewer.ts";
 const PB = "https://s3.qoolla.com/qoollastorage";
-function mkDeps(fetchImpl: (u: string) => Promise<any>) {
+function mkDeps(fetchImpl: (u: string) => ReturnType<MigrateImagesDeps["fetchImage"]>) {
   const calls: string[] = [];
   const puts: { key: string; mime: string }[] = [];
   return {
