@@ -536,7 +536,7 @@ function ConceptInspectorView({
     <div className="space-y-3.5">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="px-2 py-0.5 rounded border border-white/15 bg-white/5 text-[10px] font-mono text-gray-300">
-          원본 #{c.sourceId}
+          {c.sourceId > 0 ? `원본 #${c.sourceId}` : "교과서"}
         </span>
         {c.mergedSourceIds.length > 0 && (
           <span className="px-2 py-0.5 rounded border border-orange-500/40 bg-orange-500/10 text-[10px] text-orange-300">
@@ -569,13 +569,15 @@ function ConceptInspectorView({
           <Plus className="w-3.5 h-3.5" />
           <span>연결 단원·선수개념 펼치기</span>
         </button>
-        <Link
-          href={`/legacy2ontology?focus=${c.sourceId}`}
-          className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-white/15 text-gray-300 text-[11px] hover:bg-white/10"
-        >
-          <span>Legacy→KG에서 보기</span>
-          <ExternalLink className="w-3 h-3" />
-        </Link>
+        {c.sourceId > 0 && (
+          <Link
+            href={`/legacy2ontology?focus=${c.sourceId}`}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-white/15 text-gray-300 text-[11px] hover:bg-white/10"
+          >
+            <span>Legacy→KG에서 보기</span>
+            <ExternalLink className="w-3 h-3" />
+          </Link>
+        )}
       </div>
 
       {/* 수식 본문 뷰어 */}

@@ -1,5 +1,6 @@
 import type pg from "pg";
 import { KG } from "../schema-names.ts";
+import { TEXTBOOK_WRITER } from "../../textbookSource.ts";
 
 // legacy 원본(MariaDB math_concepts)의 수정(admin-web concept-form)을 KG 사본(kg.math_concepts)에 반영한다. 원본은 SELECT 만.
 export type LegacyConceptRaw = {
@@ -26,12 +27,13 @@ const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null) || (a != nu
 export async function syncConceptFromLegacy(db: pg.Pool, conceptId: number, read: LegacyReader = defaultReader): Promise<SyncResult> {
   try {
     const c = await db.query(
-      `SELECT source_id, title, statement, html_title, html_statement, concept_type, math_field, difficulty_level, img_path FROM ${KG.concepts} WHERE id = $1`,
+      `SELECT source_id, title, statement, html_title, html_statement, concept_type, math_field, difficulty_level, img_path, written_by FROM ${KG.concepts} WHERE id = $1`,
       [conceptId],
     );
     const row = c.rows[0];
     const sourceId = row?.source_id == null ? 0 : Number(row.source_id);
     if (!row || !(sourceId > 0)) return { updated: false };
+    if (row.written_by === TEXTBOOK_WRITER) return { updated: false }; // 교과서 문답으로 덮어쓴 개념은 원본으로 되돌리지 않는다
     const raw = (await read([sourceId]))[0];
     if (!raw) return { updated: false };
     const pairs: [unknown, unknown][] = [

@@ -3,6 +3,7 @@ import { getRawConceptsByIds } from "./legacyDb";
 import { pool } from "./l2oPool";
 import { writeWorkLog } from "./workLog";
 import { actorOfJudgedBy } from "@/lib/l2o/workLogUtil";
+import { TEXTBOOK_WRITER } from "@/lib/textbookSource";
 
 // 그룹 1개 → KG 기록 (specs/math_concepts2ontology.md 4.6·5.5). 한 트랜잭션에서:
 // 1) kg.math_concepts: source_id = 대표 legacy id, merged_source_ids = 나머지 멤버. 이미 기록된 그룹이면 같은 노드를 갱신.
@@ -64,6 +65,9 @@ export async function writeGroupToKg(w: KgWrite): Promise<KgWriteResult> {
       );
       conceptId = Number(ins.rows[0].id);
       created = true;
+    } else if ((await client.query(`SELECT 1 FROM kg.math_concepts WHERE id = $1 AND written_by = $2`, [conceptId, TEXTBOOK_WRITER])).rows[0]) {
+      // 교과서 문답으로 덮어쓴 개념: 원본 연결 정보만 맞추고 제목·본문은 그대로 둔다
+      await client.query(`UPDATE kg.math_concepts SET source_id = $1, merged_source_ids = $2, merge_notes = $3, updated_at = now() WHERE id = $4`, [rep, others, JSON.stringify(notes), conceptId]);
     } else {
       await client.query(
         `UPDATE kg.math_concepts SET source_id = $1, merged_source_ids = $2, title = $3, statement = $4, html_title = $5, html_statement = $6,
