@@ -13,6 +13,7 @@ import { loadConfig } from "@/lib/c2w/server/store";
 import { createLogger } from "@/lib/c2w/mask";
 import type { TextModel } from "@/lib/c2w/types";
 import type { ComicKind } from "@/lib/comicPrompts";
+import { evictJobs, needsCostConfirm, prefixStorage } from "@/lib/md2cartoonJobs";
 import { callScriptWriter, mockScript } from "@/lib/md2cartoonScript";
 import { imageMode, perImageEstimate, webRenderBudget, webStorage, type ImageMode } from "@/lib/server/c2wImageService";
 import { runMode } from "@/lib/server/c2wService";
@@ -59,27 +60,13 @@ const g = globalThis as unknown as { __m2cJobs?: Map<string, M2cJob>; __m2cSeq?:
 const jobs = () => (g.__m2cJobs ??= new Map<string, M2cJob>());
 const nextConceptId = () => -(g.__m2cSeq = (g.__m2cSeq ?? 0) + 1) - 1_000_000;
 
-export const prefixedStorage = (inner: ObjectStorage, jobId: string): ObjectStorage => {
-  const p = `md2cartoon/${jobId}/`;
-  return {
-    put: (k, b, c) => inner.put(p + k, b, c),
-    get: (k) => (inner.get ? inner.get(p + k) : Promise.resolve(null)),
-    delete: (k) => (inner.delete ? inner.delete(p + k) : Promise.resolve()),
-  };
-};
+export const prefixedStorage = (inner: ObjectStorage, jobId: string): ObjectStorage => prefixStorage(inner, jobId);
 
 export const toView = (j: M2cJob): M2cJobView => ({
   jobId: j.jobId, title: j.title, status: j.status, c2wStatus: j.c2wStatus, mode: j.mode, running: j.running, plan: j.plan, result: j.result, costUsd: j.costUsd, error: j.error, createdAt: j.createdAt,
 });
 
-function evict() {
-  const m = jobs();
-  while (m.size > MAX_JOBS) {
-    const old = [...m.values()].filter((j) => !j.running).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
-    if (!old) break;
-    m.delete(old.jobId);
-  }
-}
+const evict = () => evictJobs(jobs(), MAX_JOBS);
 
 export const getM2cJob = (jobId: string) => jobs().get(jobId) ?? null;
 export const getM2cView = (jobId: string) => { const j = getM2cJob(jobId); return j ? toView(j) : null; };
@@ -163,7 +150,7 @@ export async function startM2cRender(jobId: string, opts: { confirmedUsd?: numbe
   const plan = await computePlan(j, env);
   j.plan = plan;
   if (!plan.allowed) throw new GateError(plan.reason ?? "실행할 수 없습니다.", 409);
-  if (plan.mode === "models" && !(opts.confirmedUsd != null && opts.confirmedUsd >= plan.estimateUsd)) {
+  if (needsCostConfirm(plan, opts.confirmedUsd)) {
     throw new GateError(`예상 비용 $${plan.estimateUsd.toFixed(2)} 을 확인해야 시작합니다.`, 400);
   }
   j.running = true;
