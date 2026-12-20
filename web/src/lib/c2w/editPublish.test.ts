@@ -147,3 +147,13 @@ test("unreferencedEditKeys: 어느 게시본·초안도 가리키지 않는 edit
   assert.deepEqual(unreferencedEditKeys(7, keys, manifests, draft, "dev"), [u(5)]);
   assert.deepEqual(unreferencedEditKeys(7, keys, manifests, null, "dev"), [u(3), u(4), u(5)]);
 });
+
+test("publishDraft: editsRoot 를 주면 게시 키가 {editsRoot}v{N}/ 로 시작한다", async () => {
+  const { store, storage, m, v1 } = await setup();
+  const d = insertPanel(draftFromManifest(m, v1.version, null), null, note);
+  const root = "md2cartoon/cartoons/9/edits/";
+  const { manifest, webtoon } = await publishDraft({ store, storage, rasterizer: sharpRasterizer(), env: "dev", draft: d, actor: "b@x", scriptId: 6, bibleVersion: 2, editsRoot: root });
+  assert.ok(webtoon.manifestKey.startsWith(`${root}v2/`));
+  assert.ok(manifest.thumbnailKey!.startsWith(`${root}v2/`));
+  assert.ok(manifest.episodes.flatMap((e) => e.segments).every((s) => s.key.startsWith(`${root}v2/`)));
+});

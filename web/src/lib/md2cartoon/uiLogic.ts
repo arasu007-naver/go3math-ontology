@@ -42,3 +42,23 @@ export const costConfirmMessage = (p: { toRender: number; boards: number; estima
   `패널 ${p.toRender}장(판서 ${p.boards}장 제외 유료) 예상 비용 $${p.estimateUsd} (예산 $${p.budgetUsd}). 렌더할까요?`;
 
 export { needsCostConfirm };
+
+// 게시: 작업이 끝났고 결과가 있고 이 jobId 를 아직 게시하지 않았고 요청 중이 아닐 때
+export const canPublish = (s: { job: { jobId: string; status: UiJob["status"]; result?: unknown } | null; publishedJobId: string | null; publishing: boolean }) =>
+  s.job?.status === "done" && !!s.job.result && s.publishedJobId !== s.job.jobId && !s.publishing;
+
+// /cartoon-views URL 상태. 숫자가 아니거나 1 보다 작으면 page=1, id=null
+export function cartoonViewsState(sp: { page?: string | null; id?: string | null; edit?: string | null }): { page: number; id: number | null; edit: boolean } {
+  const n = (v: string | null | undefined) => (v != null && /^\d+$/.test(v) && Number(v) >= 1 ? Number(v) : null);
+  const page = n(sp.page);
+  const id = n(sp.id);
+  return { page: page ?? 1, id: page == null && sp.page != null ? null : id, edit: sp.edit === "1" && id != null };
+}
+
+// 최대 10개 창(현재 페이지가 가운데 오도록)
+export function pageButtons(current: number, totalPages: number, windowSize = 10): number[] {
+  if (totalPages < 1) return [];
+  const size = Math.min(windowSize, totalPages);
+  const start = Math.min(Math.max(1, current - Math.floor(size / 2)), totalPages - size + 1);
+  return Array.from({ length: size }, (_, i) => start + i);
+}

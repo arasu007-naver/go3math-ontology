@@ -30,7 +30,7 @@ function editState(p: DraftPanel): { edit?: PanelEditState } {
   return { edit: drop({ source: p.source, canvas: p.canvas }) };
 }
 
-export async function publishDraft(x: { store: C2wStore; storage: ObjectStorage; rasterizer: Rasterizer; env: string; draft: Draft; actor: string; scriptId: number; bibleVersion: number }): Promise<{ webtoon: WebtoonRow; manifest: Manifest }> {
+export async function publishDraft(x: { store: C2wStore; storage: ObjectStorage; rasterizer: Rasterizer; env: string; draft: Draft; actor: string; scriptId: number; bibleVersion: number; editsRoot?: string }): Promise<{ webtoon: WebtoonRow; manifest: Manifest }> {
   const { store, storage, rasterizer, draft: d } = x;
   const rows = await store.listWebtoons(d.conceptId);
   const active = rows.find((r) => r.isActive);
@@ -39,7 +39,7 @@ export async function publishDraft(x: { store: C2wStore; storage: ObjectStorage;
   if (!storage.get) throw new Error("저장소에서 그림을 읽을 수 없습니다.");
 
   const version = Math.max(0, ...rows.map((r) => r.version)) + 1;
-  const base = `${editsBase(x.env, d.conceptId)}v${version}/`;
+  const base = `${x.editsRoot ?? editsBase(x.env, d.conceptId)}v${version}/`;
   const save = async (kind: AssetKind, panelId: string | null, key: string, bytes: Uint8Array, mime: string, width: number | null, height: number | null) => {
     await storage.put(key, bytes, mime);
     await store.saveAsset({ conceptId: d.conceptId, scriptId: x.scriptId, kind, panelId, storageKey: key, sha256: createHash("sha256").update(Buffer.from(bytes).toString("base64")).digest("hex"), width, height, bytes: bytes.length, panelHash: null, stale: false });

@@ -6,6 +6,7 @@ import { memoryStore } from "../c2w/memoryStore.ts";
 import type { Rasterizer } from "../c2w/raster.ts";
 import { reviewScript, runCompose, runRender, runScriptStage, type Manifest, type ObjectStorage, type RunCtx } from "../c2w/runner.ts";
 import type { ImageModel, TextDetector, TextModel } from "../c2w/types.ts";
+import { copyManifestTo, publishRowOf, type CartoonMeta, type MdCartoonRepo } from "./publish.ts";
 import { evictJobs, isSafeAssetKey, needsCostConfirm, prefixStorage } from "../md2cartoonJobs.ts";
 
 // md2cartoon 개념 없는 웹툰 작업(메모리). DB·환경·모델은 M2cDeps 로 주입받는다.
@@ -40,7 +41,7 @@ export type M2cPlan = { allowed: boolean; reason: string | null; mode: ImageMode
 export type M2cResultData = { segments: { episodeNo: number; no: number; key: string; width: number; height: number }[]; thumbnailKey: string | null; panelCount: number };
 export type M2cJobView = {
   jobId: string; title: string; status: M2cStatus; c2wStatus: string | null; mode: "mock" | "models"; running: boolean;
-  plan: M2cPlan | null; result: M2cResultData | null; costUsd: number; error: string | null; createdAt: string;
+  plan: M2cPlan | null; result: M2cResultData | null; costUsd: number; error: string | null; createdAt: string; publishedCartoonId: number | null;
 };
 type M2cJob = M2cJobView & { conceptId: number; store: ReturnType<typeof memoryStore>; manifest: Manifest | null; done: Promise<void> };
 
@@ -50,7 +51,7 @@ const nextConceptId = () => -(g.__m2cSeq = (g.__m2cSeq ?? 0) + 1) - 1_000_000;
 export const resetJobsForTest = () => { jobs().clear(); };
 
 export const toView = (j: M2cJob): M2cJobView => ({
-  jobId: j.jobId, title: j.title, status: j.status, c2wStatus: j.c2wStatus, mode: j.mode, running: j.running, plan: j.plan, result: j.result, costUsd: j.costUsd, error: j.error, createdAt: j.createdAt,
+  jobId: j.jobId, title: j.title, status: j.status, c2wStatus: j.c2wStatus, mode: j.mode, running: j.running, plan: j.plan, result: j.result, costUsd: j.costUsd, error: j.error, createdAt: j.createdAt, publishedCartoonId: j.publishedCartoonId,
 });
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export const waitIdle = async (id: string): Promise<void> => { await jobs().get(id)?.done; };
@@ -83,7 +84,7 @@ export function createJob(deps: M2cDeps, input: { title: string; md: string; scr
   if (deps.mode === "dry_run") return { status: 409, body: { error: DRY_RUN_MSG } };
   const jobId = (deps.newId ?? randomUUID)();
   const j: M2cJob = {
-    jobId, title: input.title, status: "scripting", c2wStatus: null, mode: deps.mode, running: true, plan: null, result: null, costUsd: 0, error: null,
+    jobId, title: input.title, status: "scripting", c2wStatus: null, mode: deps.mode, running: true, plan: null, result: null, costUsd: 0, error: null, publishedCartoonId: null,
     createdAt: (deps.now ?? (() => new Date()))().toISOString(), conceptId: nextConceptId(), store: memoryStore(), manifest: null, done: Promise.resolve(),
   };
   jobs().set(jobId, j);
@@ -214,4 +215,30 @@ export async function readAsset(deps: M2cDeps, id: string, key: string): Promise
   const bytes = await prefixStorage(deps.storage, id).get(key);
   if (!bytes) return { status: 404, body: { error: "파일이 없습니다." } };
   return { status: 200, body: { bytes, contentType: key.endsWith(".png") ? "image/png" : "image/webp" } };
+}
+
+// 게시: 작업 접두사의 결과 파일을 md2cartoon/cartoons/{id}/v1/ 로 복사하고 version 1 을 넣는다.
+export type PublishMeta = Omit<CartoonMeta, "jobId" | "createdBy"> & { actor: string };
+export async function publishJob(deps: M2cDeps, repo: MdCartoonRepo, id: string, meta: PublishMeta): Promise<M2cResp<{ cartoonId: number; version: number }>> {
+  const j = jobs().get(id);
+  if (!j) return { status: 404, body: { error: "작업이 없습니다." } };
+  if (j.status !== "done" || !j.manifest) return { status: 409, body: { error: "게시할 수 있는 웹툰 결과가 없습니다." } };
+  if (j.publishedCartoonId != null) return { status: 409, body: { error: "이미 게시한 작업입니다." } };
+  if (j.running) return { status: 409, body: { error: "실행 중입니다." } };
+  j.running = true;
+  let cartoonId: number | null = null;
+  try {
+    const { actor, ...rest } = meta;
+    cartoonId = await repo.createCartoon({ ...rest, jobId: id, createdBy: actor });
+    const { manifest, manifestKey } = await copyManifestTo(prefixStorage(deps.storage, id), deps.storage, cartoonId, j.manifest);
+    await repo.publish(publishRowOf(cartoonId, meta.title, manifestKey, manifest, actor), { expectActiveVersion: null });
+    j.publishedCartoonId = cartoonId;
+    return { status: 201, body: { cartoonId, version: 1 } };
+  } catch (e) {
+    if (cartoonId != null) await repo.discardCartoon(cartoonId).catch(() => undefined);
+    const status = (e as { status?: number }).status;
+    return { status: typeof status === "number" ? status : 500, body: { error: msg(e).slice(0, 300) } };
+  } finally {
+    j.running = false;
+  }
 }
