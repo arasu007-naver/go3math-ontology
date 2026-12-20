@@ -10,7 +10,7 @@ test("prefixStorage: 모든 키에 md2cartoon/{jobId}/ 접두사", async () => {
     delete: async (k: string) => { keys.push(k); },
   };
   const s = prefixStorage(inner, "abc");
-  await s.put("a.webp", new Uint8Array());
+  await s.put("a.webp", new Uint8Array(), "image/webp");
   await s.get("b");
   await s.delete("c");
   assert.deepEqual(keys, ["md2cartoon/abc/a.webp", "md2cartoon/abc/b", "md2cartoon/abc/c"]);

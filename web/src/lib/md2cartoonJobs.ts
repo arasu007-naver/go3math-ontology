@@ -1,6 +1,6 @@
 // md2cartoon 작업 관리의 순수 부분(DB·모델 없이 테스트 가능).
 export type StorageLike = {
-  put: (k: string, b: Uint8Array, c?: string) => Promise<unknown>;
+  put: (k: string, b: Uint8Array | string, c: string) => Promise<void>;
   get?: (k: string) => Promise<Uint8Array | null>;
   delete?: (k: string) => Promise<void>;
 };
@@ -10,7 +10,7 @@ export const jobPrefix = (jobId: string) => `md2cartoon/${jobId}/`;
 export function prefixStorage<T extends StorageLike>(inner: T, jobId: string) {
   const p = jobPrefix(jobId);
   return {
-    put: (k: string, b: Uint8Array, c?: string) => inner.put(p + k, b, c),
+    put: (k: string, b: Uint8Array | string, c: string) => inner.put(p + k, b, c),
     get: (k: string) => (inner.get ? inner.get(p + k) : Promise.resolve(null)),
     delete: (k: string) => (inner.delete ? inner.delete(p + k) : Promise.resolve()),
   };
