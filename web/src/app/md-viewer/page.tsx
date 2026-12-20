@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState, useRef, useMemo, useEffect, useCallback, useDeferredValue } from "react";
+import { useState, useRef, useMemo, useEffect, useCallback, useDeferredValue } from "react";
 import AppHeader from "@/components/AppHeader";
 import {
   FolderOpen,
@@ -13,157 +13,21 @@ import {
   AlertCircle,
   Loader2,
   Upload,
-  ChevronLeft,
-  ChevronRight,
   HelpCircle,
   Image as ImageIcon,
 } from "lucide-react";
-import ReactMarkdown, { type Components } from "react-markdown";
-import type { PluggableList } from "unified";
-import remarkMath from "remark-math";
-import remarkGfm from "remark-gfm";
-import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import TocBuilder, { type PickTarget, type TocData } from "@/components/md-viewer/TocBuilder";
 import MDFileGenModal from "@/components/md-viewer/MDFileGenModal";
+import { DocListBar, DirectFilesBar, type DocEntry, type DirectEntry } from "@/components/md-viewer/DocBars";
+import { SAMPLE_MD_MATH } from "@/components/md-viewer/sampleMd";
+import { MdRenderedView, MD_MOUNT_BATCH, initialMountCount } from "@/components/md-viewer/MdRender";
 import ImageSourceModal from "@/components/md-viewer/ImageSourceModal";
-import { baseMdComponents } from "@/components/md-viewer/mdComponents";
 import { COMIC_KIND_LABELS, defaultMdFileName } from "@/lib/comicPrompts";
 import { commentaryList, stripExt } from "@/lib/toc";
-import { lineStartOffset, sliceLines, stripImageLinkPaths, extractRemoteImageUrls, splitMdChunks, type MdChunk } from "@/lib/mdViewer";
+import { lineStartOffset, sliceLines, stripImageLinkPaths, extractRemoteImageUrls, splitMdChunks } from "@/lib/mdViewer";
 
-type HastNode = {
-  type: string;
-  tagName?: string;
-  properties?: Record<string, unknown>;
-  children?: HastNode[];
-  position?: { start: { line: number }; end: { line: number } };
-};
 
-// root 의 최상위 element 를 원문 라인 범위가 담긴 div 로 감싼다 (position 없는 노드는 직전 블록에 붙인다)
-function rehypeLineBlocks(options?: { offset?: number }) {
-  const offset = options?.offset ?? 0;
-  return (tree: HastNode) => {
-    const out: HastNode[] = [];
-    let last: HastNode | null = null;
-    for (const child of tree.children ?? []) {
-      if (child.type !== "element") {
-        out.push(child);
-        continue;
-      }
-      if (!child.position) {
-        if (last) {
-          last.children!.push(child);
-        } else {
-          out.push(child);
-        }
-        continue;
-      }
-      last = {
-        type: "element",
-        tagName: "div",
-        properties: {
-          className: ["md-line-block"],
-          dataLineStart: child.position.start.line + offset,
-          dataLineEnd: child.position.end.line + offset,
-        },
-        children: [child],
-      };
-      out.push(last);
-    }
-    tree.children = out;
-  };
-}
-
-function LineDiv(props: React.HTMLAttributes<HTMLDivElement>) {
-  const { children, ...restProps } = props;
-  const rest = restProps as Record<string, unknown>;
-  delete rest.node;
-  const startAttr = rest["data-line-start"];
-  if (startAttr === undefined) return <div {...restProps}>{children}</div>;
-  const start = Number(startAttr);
-  const end = Number(rest["data-line-end"]);
-  return (
-    <div className="md-line-block flex gap-3 items-start" data-line-start={start} data-line-end={end}>
-      <button
-        type="button"
-        data-testid="md-line-number"
-        data-line-start={start}
-        data-line-end={end}
-        title={`${start}–${end}행`}
-        className="shrink-0 w-10 text-right font-mono text-[10px] pt-1 select-none cursor-pointer transition-colors text-gray-500 hover:text-orange-400 data-[anchor=true]:text-emerald-300 data-[anchor=true]:bg-emerald-500/20 data-[anchor=true]:rounded"
-      >
-        {start}
-      </button>
-      <div className="flex-1 min-w-0">{children}</div>
-    </div>
-  );
-}
-
-const mdComponents: Components = {
-  div: LineDiv,
-  ...baseMdComponents,
-};
-
-const remarkPlugins: PluggableList = [remarkMath, remarkGfm];
-
-const MD_INITIAL_RENDER_LINES = 400;
-const MD_MOUNT_BATCH = 3;
-
-function initialMountCount(chunks: MdChunk[]): number {
-  if (chunks.length === 0) return 0;
-  for (let i = 0; i < chunks.length; i++) {
-    if (chunks[i].endLine >= MD_INITIAL_RENDER_LINES) return i + 1;
-  }
-  return chunks.length;
-}
-
-const MdChunkView = memo(function MdChunkView({ text, startLine }: { text: string; startLine: number }) {
-  const rehypePlugins = useMemo<PluggableList>(
-    () => [rehypeKatex, [rehypeLineBlocks, { offset: startLine - 1 }]],
-    [startLine],
-  );
-  const lineCount = text.split("\n").length;
-  return (
-    <div
-      data-testid="md-chunk"
-      data-chunk-start={startLine}
-      data-chunk-end={startLine + lineCount - 1}
-      style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${lineCount * 24}px` }}
-    >
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={mdComponents}>
-        {text}
-      </ReactMarkdown>
-    </div>
-  );
-});
-
-const MdRenderedView = memo(function MdRenderedView({
-  chunks,
-  mountedCount,
-  totalLines,
-}: {
-  chunks: MdChunk[];
-  mountedCount: number;
-  totalLines: number;
-}) {
-  const mountedLines = mountedCount > 0 ? chunks[mountedCount - 1].endLine : 0;
-  return (
-    <>
-      {chunks.slice(0, mountedCount).map((c, i) => (
-        <MdChunkView key={i} text={c.text} startLine={c.startLine} />
-      ))}
-      {mountedCount < chunks.length && (
-        <div data-testid="md-render-progress" className="flex items-center gap-2 text-xs text-gray-400 py-3">
-          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          렌더링 중… {mountedLines}/{totalLines}행
-        </div>
-      )}
-    </>
-  );
-});
-
-type DocEntry = { id: string; name: string; main_stem: string; status: string };
 
 const DOC_PAGE_SIZE = 10;
 const EMPTY_TOC: TocData = { bookTitle: "", chapters: [] };
@@ -210,64 +74,6 @@ function localLineToc(fileName: string, content: string): TocData {
   };
 }
 
-const SAMPLE_MD_MATH = `# 고등수학 & LaTeX 수식 뷰어 샘플
-
-이 페이지는 **Markdown** 문서와 **LaTeX 수식**을 실시간으로 렌더링하는 뷰어입니다.
-
----
-
-## 1. 기본 대수 및 이차방정식
-근의 공식(Quadratic Formula)은 다음과 같습니다:
-$$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$
-
-인라인 수식 예시: 판별식 $D = b^2 - 4ac > 0$ 이면 서로 다른 두 실근을 갖습니다.
-
----
-
-## 2. 미적분학 (Calculus)
-함수 $f(x)$에 대한 정적분과 미적분학의 기본정리:
-$$\\int_{a}^{b} f(x) \\, dx = F(b) - F(a) = \\left[ F(x) \\right]_{a}^{b}$$
-
-극한과 도함수의 정의:
-$$f'(x) = \\lim_{h \\to 0} \\frac{f(x+h) - f(x)}{h}$$
-
-다변수 함수의 편미분 및 가우스 적분:
-$$\\int_{-\\infty}^{\\infty} e^{-x^2} \\, dx = \\sqrt{\\pi}$$
-
----
-
-## 3. 행렬과 선형대수학 (Linear Algebra)
-$2 \\times 2$ 행렬의 역행렬:
-$$A = \\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}, \\quad A^{-1} = \\frac{1}{ad - bc} \\begin{pmatrix} d & -b \\\\ -c & a \\end{pmatrix}$$
-
-고유값 방정식:
-$$\\det(A - \\lambda I) = 0$$
-
----
-
-## 4. 시그마 수열과 무한급수
-$$\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}, \\quad \\sum_{k=1}^{n} k^2 = \\frac{n(n+1)(2n+1)}{6}$$
-
-오일러 공식 (Euler's Identity):
-$$e^{i\\pi} + 1 = 0$$
-
----
-
-## 5. 표(Table) 및 체크리스트 예시
-
-| 수식 종류 | LaTeX 표현 | 설명 |
-| :--- | :--- | :--- |
-| 분수 | \`\\frac{a}{b}\` | 분자와 분모 표현 |
-| 제곱근 | \`\\sqrt[n]{x}\` | n제곱근 표현 |
-| 적분 | \`\\int_{a}^{b} f(x) dx\` | 정적분 기호 |
-| 시그마 | \`\\sum_{i=1}^{n} x_i\` | 수열의 합 기호 |
-
-- [x] '파일 선택'으로 로컬 .md 파일 불러오기
-- [x] 'Load'로 원격 URL .md 파일 다운로드
-- [x] 24줄 편집기에서 실시간 수정 및 동기화
-- [x] LaTeX inline ($...$) 및 block ($$...$$) 수식 렌더링
-`;
-
 export default function MdViewerPage() {
   const [mdContent, setMdContent] = useState<string>(SAMPLE_MD_MATH);
   const [urlInput, setUrlInput] = useState<string>("");
@@ -275,7 +81,6 @@ export default function MdViewerPage() {
   const [loadedFileName, setLoadedFileName] = useState<string>("sample-math.md");
   const [isImageModalOpen, setIsImageModalOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" | "info" } | null>(null);
-  type DirectEntry = { key: string; name: string; updated_at: string; size_bytes: number };
   const [directEntries, setDirectEntries] = useState<DirectEntry[]>([]);
   const [directLoading, setDirectLoading] = useState<boolean>(true);
   const [directPage, setDirectPage] = useState<number>(1);
@@ -952,161 +757,15 @@ export default function MdViewerPage() {
 
       <main className="flex-1 flex flex-col p-4 md:p-6 gap-4 overflow-hidden">
         {/* 상단 문서 Pagination 버튼 그룹 */}
-        <header className="glass px-4 py-3 rounded-2xl border border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shrink-0 shadow-lg">
-          <div className="flex flex-col gap-2 max-w-[70%]">
-          <div className="flex flex-wrap items-center gap-2">
-            {docsLoading ? (
-              <div className="flex items-center gap-2 text-gray-400 text-xs py-1">
-                <Loader2 size={14} className="animate-spin" />
-                로딩 중...
-              </div>
-            ) : entries.length === 0 ? (
-              <div className="text-gray-400 text-xs py-1">등록된 문서가 없습니다.</div>
-            ) : (
-              entries.map((entry) => {
-                const active = selectedEntry?.id === entry.id;
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => handleSelectEntry(entry)}
-                    className={`flex items-center gap-1 text-xs font-semibold border rounded-full px-3 py-1 shadow-sm transition-colors ${
-                      active
-                        ? "border-orange-500 bg-orange-500/20 text-orange-300 font-bold"
-                        : "border-white/10 bg-white/5 text-gray-300 hover:border-white/30 hover:text-orange-400"
-                    }`}
-                    title={entry.name}
-                  >
-                    {chipLoadingId === entry.id && <Loader2 size={12} className="animate-spin shrink-0" />}
-                    {entry.main_stem || entry.name}
-                  </button>
-                );
-              })
-            )}
-          </div>
-          {selectedEntry && (
-            <div className="flex flex-wrap items-center gap-2">
-              {(
-                [
-                  ["main", "본문 문서"],
-                  ["commentary", "해설 문서"],
-                ] as const
-              ).map(([kind, label]) => {
-                const active = docKind === kind;
-                return (
-                  <button
-                    key={kind}
-                    type="button"
-                    data-testid={`md-doc-kind-${kind}`}
-                    aria-pressed={active}
-                    disabled={!!chipLoadingId || !!kindLoading}
-                    onClick={() => handleSelectKind(kind)}
-                    className={`flex items-center gap-1 text-xs font-semibold border rounded-full px-3 py-1 shadow-sm transition-colors disabled:opacity-60 ${
-                      active
-                        ? "border-orange-500 bg-orange-500/20 text-orange-300 font-bold"
-                        : "border-white/10 bg-white/5 text-gray-300 hover:border-white/30 hover:text-orange-400"
-                    }`}
-                  >
-                    {kindLoading === kind && <Loader2 size={12} className="animate-spin shrink-0" />}
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          </div>
-
-          <div className="flex items-center gap-4 self-end sm:self-auto shrink-0">
-            <span className="text-xs text-gray-400 font-medium">
-              전체 {totalItems}개 ({currentPage}/{totalPages || 1} 페이지)
-            </span>
-            <div className="flex items-center border-2 border-white/30 rounded-lg overflow-hidden">
-              <button
-                type="button"
-                onClick={() => currentPage > 1 && loadDocPage(currentPage - 1)}
-                disabled={currentPage <= 1 || docsLoading}
-                className="p-1.5 hover:bg-white/10 transition-colors disabled:opacity-40 border-r border-white/30 text-blue-400"
-                title="이전 페이지"
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <button
-                type="button"
-                onClick={() => currentPage < totalPages && loadDocPage(currentPage + 1)}
-                disabled={currentPage >= totalPages || docsLoading}
-                className="p-1.5 hover:bg-white/10 transition-colors disabled:opacity-40 text-blue-400"
-                title="다음 페이지"
-              >
-                <ChevronRight size={16} />
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <div data-testid="md-direct-files" className="glass px-4 py-3 rounded-2xl border border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shrink-0 shadow-lg">
-          <div className="flex flex-wrap items-center gap-2 max-w-[70%]">
-            <span className="text-[11px] text-gray-400 font-semibold">직접 로드한 파일</span>
-            {directLoading ? (
-              <div className="flex items-center gap-2 text-gray-400 text-xs py-1">
-                <Loader2 size={14} className="animate-spin" />
-                로딩 중...
-              </div>
-            ) : directEntries.length === 0 ? (
-              <div className="text-gray-400 text-xs py-1">직접 로드한 파일이 없습니다.</div>
-            ) : (
-              directEntries.map((entry) => {
-                const active = selectedDirectKey === entry.key;
-                return (
-                  <button
-                    key={entry.key}
-                    type="button"
-                    data-testid="md-direct-file-chip"
-                    data-key={entry.key}
-                    aria-pressed={active}
-                    onClick={() => handleSelectDirect(entry)}
-                    className={`flex items-center gap-1 text-xs font-semibold border rounded-full px-3 py-1 shadow-sm transition-colors ${
-                      active
-                        ? "border-orange-500 bg-orange-500/20 text-orange-300 font-bold"
-                        : "border-white/10 bg-white/5 text-gray-300 hover:border-white/30 hover:text-orange-400"
-                    }`}
-                    title={`${entry.name} · ${new Date(entry.updated_at).toLocaleString()}`}
-                  >
-                    {directChipLoadingKey === entry.key && <Loader2 size={12} className="animate-spin shrink-0" />}
-                    {entry.name}
-                  </button>
-                );
-              })
-            )}
-          </div>
-          <div className="flex items-center gap-4 self-end sm:self-auto shrink-0">
-            <span data-testid="md-direct-files-pageinfo" className="text-xs text-gray-400 font-medium">
-              전체 {directTotal}개 ({directPage}/{directTotalPages || 1} 페이지)
-            </span>
-            <div className="flex items-center border-2 border-white/30 rounded-lg overflow-hidden">
-              <button
-                type="button"
-                data-testid="md-direct-files-prev"
-                onClick={() => directPage > 1 && loadDirectPage(directPage - 1)}
-                disabled={directPage <= 1 || directLoading}
-                className="p-1.5 hover:bg-white/10 transition-colors disabled:opacity-40 border-r border-white/30 text-blue-400"
-                title="이전 페이지"
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <button
-                type="button"
-                data-testid="md-direct-files-next"
-                onClick={() => directPage < directTotalPages && loadDirectPage(directPage + 1)}
-                disabled={directPage >= directTotalPages || directLoading}
-                className="p-1.5 hover:bg-white/10 transition-colors disabled:opacity-40 text-blue-400"
-                title="다음 페이지"
-              >
-                <ChevronRight size={16} />
-              </button>
-            </div>
-          </div>
-        </div>
+        <DocListBar
+          entries={entries} loading={docsLoading} selectedId={selectedEntry?.id ?? null} chipLoadingId={chipLoadingId} onSelect={handleSelectEntry}
+          showKinds={!!selectedEntry} docKind={docKind} kindLoading={kindLoading} onSelectKind={handleSelectKind}
+          totalItems={totalItems} currentPage={currentPage} totalPages={totalPages} onPage={loadDocPage}
+        />
+        <DirectFilesBar
+          entries={directEntries} loading={directLoading} selectedKey={selectedDirectKey} chipLoadingKey={directChipLoadingKey} onSelect={handleSelectDirect}
+          total={directTotal} page={directPage} totalPages={directTotalPages} onPage={loadDirectPage}
+        />
 
         {/* ======================================================== */}
         {/* 1. 상위 한 줄: [파일 선택] (md file url text input) [Load] */}

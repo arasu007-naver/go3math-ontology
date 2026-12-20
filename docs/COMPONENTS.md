@@ -30,6 +30,7 @@
 - **WebtoonViewPage**: `web/src/app/concept2webtoon/view/[conceptId]/page.tsx` (별칭: 웹툰 뷰어, 게시된 웹툰 보기)
 - **LoginPage**: `web/src/app/login/page.tsx`
 - **MdViewerPage**: `web/src/app/md-viewer/page.tsx`
+- **Md2CartoonPage**: `web/src/app/md2cartoon/page.tsx` (별칭: MD 카툰 페이지)
 - **NetworkPage**: `web/src/app/network/page.tsx`
 - **NodePage**: `web/src/app/node/page.tsx`
 - **QuizViewerPage**: `web/src/app/quiz-viewer/page.tsx`
@@ -45,6 +46,10 @@
 - **GraphForm**: `web/src/components/GraphForm.tsx`
 - **MathView**: `web/src/components/MathView.tsx`
 - **ImageSourceModal**: `web/src/components/md-viewer/ImageSourceModal.tsx` (별칭: 이미지 소스 모달)
+- **Md2CartoonClient**: `web/src/components/md2cartoon/Md2CartoonClient.tsx`
+- **WebtoonResultModal**: `web/src/components/md2cartoon/WebtoonResultModal.tsx` (별칭: md2cartoon 웹툰 결과 모달)
+- **DocListBar / DirectFilesBar**: `web/src/components/md-viewer/DocBars.tsx` (별칭: 문서 목록 Pagination, 직접 로드한 파일 Pagination)
+- **MdRenderedView**: `web/src/components/md-viewer/MdRender.tsx`
 - **MDFileGenModal**: `web/src/components/md-viewer/MDFileGenModal.tsx` (별칭: md 파일 생성 모달, PDF 파일 생성 모달, 콘티 프롬프트 모달, NotebookLM 모달)
 - **NetworkView**: `web/src/components/NetworkView.tsx`
 - **NodeCard**: `web/src/components/NodeCard.tsx`
@@ -237,6 +242,8 @@
 - **c2wViewer**: `web/src/lib/c2w/viewer.ts` (별칭: viewerEpisodes)
 - **c2wViewerService**: `web/src/lib/server/c2wViewerService.ts` (별칭: publishedWebtoonView, webtoonVersions, 이전 버전 보기, rollbackWebtoon)
 - **c2wImageService**: `web/src/lib/server/c2wImageService.ts` (별칭: 웹 렌더·합성 버튼, planStep, startStep, publishNow, 웹 게시)
+- **md2cartoonService**: `web/src/lib/server/md2cartoonService.ts` (별칭: 카툰 스크립트 작성, 개념 없는 웹툰 작업)
+- **md2cartoonApiRoutes**: `web/src/app/api/md2cartoon` (script, jobs, jobs/[jobId], jobs/[jobId]/render, jobs/[jobId]/asset)
 - **c2wApiRoutes**: `web/src/app/api/c2w`
 - **c2wBibleGenerateRoute**: `web/src/app/api/c2w/bible/generate/route.ts` (별칭: 웹 바이블 시트 생성)
 - **c2wManuscriptsRoute**: `web/src/app/api/c2w/manuscripts/route.ts`
