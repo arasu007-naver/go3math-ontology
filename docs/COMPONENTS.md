@@ -242,7 +242,12 @@
 - **c2wViewer**: `web/src/lib/c2w/viewer.ts` (별칭: viewerEpisodes)
 - **c2wViewerService**: `web/src/lib/server/c2wViewerService.ts` (별칭: publishedWebtoonView, webtoonVersions, 이전 버전 보기, rollbackWebtoon)
 - **c2wImageService**: `web/src/lib/server/c2wImageService.ts` (별칭: 웹 렌더·합성 버튼, planStep, startStep, publishNow, 웹 게시)
-- **md2cartoonService**: `web/src/lib/server/md2cartoonService.ts` (별칭: 카툰 스크립트 작성, 개념 없는 웹툰 작업)
+- **md2cartoonService**: `web/src/lib/server/md2cartoonService.ts` (별칭: 실제 의존성을 조립하는 얇은 계층)
+- **jobRunner**: `web/src/lib/md2cartoon/jobRunner.ts` (별칭: 개념 없는 웹툰 작업 러너, M2cDeps 주입, DB·`@/` 없음)
+- **scriptWriter**: `web/src/lib/md2cartoon/scriptWriter.ts` (별칭: 카툰 스크립트 작성, DirectMdCartoonRepo 인터페이스)
+- **uiLogic**: `web/src/lib/md2cartoon/uiLogic.ts` (별칭: md2cartoon 화면 판단 순수 함수)
+- **directMdCartoonRepo**: `web/src/lib/server/directMdCartoonRepo.ts` (별칭: kg.direct_md_cartoons PG 저장소; 테이블은 처음 쓸 때 CREATE TABLE IF NOT EXISTS)
+- **kg.direct_md_cartoons**: 테이블. '카툰 스크립트 작성' 기록(file_name, range_title, line_from/to, kind, source_md, script, model, cost_usd, status writing/written/failed)
 - **md2cartoonApiRoutes**: `web/src/app/api/md2cartoon` (script, jobs, jobs/[jobId], jobs/[jobId]/render, jobs/[jobId]/asset)
 - **c2wApiRoutes**: `web/src/app/api/c2w`
 - **c2wBibleGenerateRoute**: `web/src/app/api/c2w/bible/generate/route.ts` (별칭: 웹 바이블 시트 생성)

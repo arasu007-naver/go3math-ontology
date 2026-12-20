@@ -10,6 +10,7 @@ import WebtoonResultModal, { type M2cResult } from "@/components/md2cartoon/Webt
 import { COMIC_KIND_LABELS, fileStem, type ComicKind } from "@/lib/comicPrompts";
 import { commentaryList, stripExt } from "@/lib/toc";
 import { sliceLines, splitMdChunks } from "@/lib/mdViewer";
+import { canStartWebtoon, canWriteScript, completeRange, costConfirmMessage, DEFAULT_KIND, rangeTitle, webtoonNextAction } from "@/lib/md2cartoon/uiLogic";
 
 const DOC_PAGE_SIZE = 10;
 const POLL_MS = 2000;
@@ -55,7 +56,7 @@ export default function Md2CartoonClient() {
   const [rangeMode, setRangeMode] = useState(false);
   const [anchorState, setAnchorState] = useState<{ start: number; end: number; content: string } | null>(null);
   const [selection, setSelection] = useState<{ md: string; from: number; to: number } | null>(null);
-  const [promptKind, setPromptKind] = useState<ComicKind>("concept");
+  const [promptKind, setPromptKind] = useState<ComicKind>(DEFAULT_KIND);
   const [script, setScript] = useState("");
   const [lastGenerated, setLastGenerated] = useState("");
   const [writing, setWriting] = useState(false);
@@ -258,8 +259,7 @@ export default function Md2CartoonClient() {
       showToast(`시작 ${start}행 선택 — 끝 라인을 클릭하세요`, "info");
       return;
     }
-    const l1 = Math.min(anchor.start, start);
-    const l2 = Math.max(anchor.end, end);
+    const { from: l1, to: l2 } = completeRange(anchor, { start, end });
     setAnchorState(null);
     setSelection({ md: sliceLines(viewerText, l1, l2), from: l1, to: l2 });
     showToast(`범위 선택: L${l1} ~ L${l2}`, "success");
@@ -270,11 +270,11 @@ export default function Md2CartoonClient() {
   };
 
   const writeScript = async () => {
-    if (!selection || writing) return;
+    if (!selection || !canWriteScript({ selectionMd: selection.md, writing })) return;
     if (script.trim() && script !== lastGenerated && !window.confirm("카툰 스크립트를 새로 쓸까요? 지금 내용은 사라집니다.")) return;
     setWriting(true);
     try {
-      const r = await api<{ script: string }>("/api/md2cartoon/script", post({ kind: promptKind, fileName: loadedFileName, md: selection.md }));
+      const r = await api<{ script: string }>("/api/md2cartoon/script", post({ kind: promptKind, fileName: loadedFileName, md: selection.md, range: { from: selection.from, to: selection.to }, rangeTitle: rangeTitle(selection.md, selection.from, selection.to) }));
       setScript(r.script);
       setLastGenerated(r.script);
     } catch (err) {
@@ -288,12 +288,13 @@ export default function Md2CartoonClient() {
 
   // Webtoon: 작업 생성 → 폴링 → (비용 확인) 렌더 → 폴링 → 결과 모달
   const runWebtoon = async () => {
-    if (!selection || !script.trim() || webtoonBusy) return;
+    if (!selection || !canStartWebtoon({ selectionMd: selection.md, script, jobRunning: webtoonBusy })) return;
     setWebtoonBusy(true);
     try {
       let cur: JobView | null = null;
       const prev = jobRef.current;
-      if (prev && prev.md === selection.md && prev.script === script && job?.jobId === prev.jobId && job.status === "ready_to_render" && (job.plan?.toRender ?? 0) > 0) {
+      const first = webtoonNextAction({ job: job?.jobId === prev?.jobId ? job : null, lastMd: prev?.md ?? null, lastScript: prev?.script ?? null, md: selection.md, script });
+      if (prev && job && first !== "create" && job.status === "ready_to_render" && (job.plan?.toRender ?? 0) > 0) {
         cur = job;
       } else {
         const title = `${fileStem(loadedFileName)} L${selection.from}-L${selection.to}`;
@@ -306,25 +307,25 @@ export default function Md2CartoonClient() {
       let rendering = false;
       for (;;) {
         if (!aliveRef.current) return;
-        if (cur.status === "failed") {
+        const action = webtoonNextAction({ job: cur, lastMd: selection.md, lastScript: script, md: selection.md, script });
+        if (action === "show_error") {
           showToast(cur.error ?? "웹툰 작업이 실패했습니다.", "error");
           return;
         }
-        if (cur.status === "done") {
+        if (action === "show_result") {
           setResultOpen(true);
           return;
         }
-        if (cur.status === "ready_to_render") {
+        if (action === "blocked") {
+          showToast(cur.plan?.reason ?? "렌더할 수 없습니다.", "error");
+          return;
+        }
+        if (action === "render" || action === "confirm_render") {
           if (rendering) return; // 예산에 막혀 남은 패널이 있다
-          const plan = cur.plan;
-          if (!plan || !plan.allowed) {
-            showToast(plan?.reason ?? "렌더할 수 없습니다.", "error");
-            return;
-          }
+          const plan = cur.plan!;
           let confirmedUsd: number | undefined;
-          if (plan.mode === "models" && plan.estimateUsd > 0) {
-            const ok = window.confirm(`패널 ${plan.toRender}장(판서 ${plan.boards}장 제외 유료) 예상 비용 $${plan.estimateUsd} (예산 $${plan.budgetUsd}). 렌더할까요?`);
-            if (!ok) return;
+          if (action === "confirm_render") {
+            if (!window.confirm(costConfirmMessage(plan))) return;
             confirmedUsd = plan.estimateUsd;
           }
           await api(`/api/md2cartoon/jobs/${jobId}/render`, post(confirmedUsd != null ? { confirmedUsd } : {}));
@@ -437,7 +438,7 @@ export default function Md2CartoonClient() {
               <button
                 type="button"
                 data-testid="m2c-write"
-                disabled={!selection || writing}
+                disabled={!canWriteScript({ selectionMd: selection?.md, writing })}
                 onClick={writeScript}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 text-white font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
               >
@@ -464,7 +465,7 @@ export default function Md2CartoonClient() {
               <button
                 type="button"
                 data-testid="m2c-webtoon"
-                disabled={!selection || !script.trim() || webtoonBusy}
+                disabled={!canStartWebtoon({ selectionMd: selection?.md, script, jobRunning: webtoonBusy })}
                 onClick={runWebtoon}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 text-white font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
               >

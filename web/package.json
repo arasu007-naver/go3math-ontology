@@ -18,7 +18,7 @@
     "test:e2c": "node --experimental-strip-types --test \"src/lib/e2c/**/*.test.ts\"",
     "test:p2c": "node --experimental-strip-types --test \"src/lib/p2c/**/*.test.ts\"",
     "test:i2c": "node --experimental-strip-types --test \"src/lib/i2c/**/*.test.ts\"",
-    "test:md2cartoon": "node --experimental-strip-types --test \"src/lib/md2cartoonScript.test.ts\" \"src/lib/md2cartoonJobs.test.ts\"",
+    "test:md2cartoon": "node --experimental-strip-types --test \"src/lib/md2cartoon/*.test.ts\" \"src/lib/md2cartoonScript.test.ts\" \"src/lib/md2cartoonJobs.test.ts\"",
     "test:c2w": "node --experimental-strip-types --test \"src/lib/c2w/**/*.test.ts\"",
     "i2c": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/i2c.ts",
     "p2c": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/p2c.ts",
