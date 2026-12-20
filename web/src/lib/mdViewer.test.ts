@@ -214,3 +214,61 @@ test("image file names", () => {
   assert.deepEqual([a, b], ["p.png", "p-2.png"]);
   assert.equal(imageFileNameFromUrl("https://a.com/img?id=1", "image/jpeg"), "img.jpg");
 });
+
+import { migrateImagesCore } from "./mdViewer.ts";
+const PB = "https://s3.qoolla.com/qoollastorage";
+function mkDeps(fetchImpl: (u: string) => Promise<any>) {
+  const calls: string[] = [];
+  const puts: { key: string; mime: string }[] = [];
+  return {
+    calls,
+    puts,
+    deps: {
+      fetchImage: async (u: string) => { calls.push(u); return fetchImpl(u); },
+      putImage: async (key: string, _b: Uint8Array, mime: string) => { puts.push({ key, mime }); },
+      urlOf: (k: string) => `${PB}/` + k.split("/").map(encodeURIComponent).join("/"),
+      bases: [PB],
+    },
+  };
+}
+const png = { bytes: new Uint8Array([1]), mime: "image/png" };
+test("migrate: 외부 PNG 저장 및 치환", async () => {
+  const m = mkDeps(async () => png);
+  const r = await migrateImagesCore({ fileName: "노트.md", content: "![a](https://example.com/i/p.png)" }, m.deps);
+  assert.deepEqual(m.puts, [{ key: "direct-md-files/노트/p.png", mime: "image/png" }]);
+  assert.equal(r.content, `![a](${PB}/direct-md-files/%EB%85%B8%ED%8A%B8/p.png)`);
+  assert.deepEqual(r.images, { total: 1, migrated: 1, failed: [] });
+});
+test("migrate: 대상 없으면 fetch/put 없음", async () => {
+  const m = mkDeps(async () => png);
+  const c = `![a](${PB}/x/a.png)\n![b](data:image/png;base64,AAA)\n![c](./a.png)`;
+  const r = await migrateImagesCore({ fileName: "a.md", content: c }, m.deps);
+  assert.equal(m.calls.length, 0);
+  assert.equal(m.puts.length, 0);
+  assert.equal(r.content, c);
+});
+test("migrate: 실패는 원래 URL 유지", async () => {
+  const m = mkDeps(async (u) => (u.includes("ok") ? png : { error: "http:404" }));
+  const c = "![a](https://x.com/bad.png) ![b](http://127.0.0.1/a.png) ![c](https://x.com/ok.png)";
+  const r = await migrateImagesCore({ fileName: "a.md", content: c }, m.deps);
+  assert.equal(r.images.total, 3);
+  assert.equal(r.images.migrated, 1);
+  assert.deepEqual(r.images.failed.map((f) => f.url), ["https://x.com/bad.png", "http://127.0.0.1/a.png"]);
+  assert.ok(r.content.includes("https://x.com/bad.png"));
+  assert.ok(r.content.includes("http://127.0.0.1/a.png"));
+  assert.ok(!r.content.includes("https://x.com/ok.png"));
+});
+test("migrate: 중복 URL은 fetch 한 번", async () => {
+  const m = mkDeps(async () => png);
+  const r = await migrateImagesCore({ fileName: "a.md", content: "![a](https://x.com/p.png)\n![b](https://x.com/p.png)" }, m.deps);
+  assert.equal(m.calls.length, 1);
+  assert.equal(r.content.split(`${PB}/direct-md-files/a/p.png`).length, 3);
+});
+test("migrate: 이름 충돌 -2는 문서 순서", async () => {
+  const m = mkDeps(async (u) => {
+    if (u.includes("a.com")) await new Promise((r) => setTimeout(r, 30));
+    return png;
+  });
+  await migrateImagesCore({ fileName: "a.md", content: "![](https://a.com/x/p.png) ![](https://b.com/y/p.png)" }, m.deps);
+  assert.deepEqual(m.puts.map((p) => p.key), ["direct-md-files/a/p.png", "direct-md-files/a/p-2.png"]);
+});

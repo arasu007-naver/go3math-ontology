@@ -342,7 +342,9 @@ export default function MdViewerPage() {
   }, [anchor, mountedCount]);
 
   const mdContentRef = useRef(mdContent);
-  mdContentRef.current = mdContent;
+  useEffect(() => {
+    mdContentRef.current = mdContent;
+  }, [mdContent]);
 
   const replaceDoc = (content: string) => {
     setMdContent(content);

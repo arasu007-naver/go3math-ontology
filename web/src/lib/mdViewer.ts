@@ -319,3 +319,70 @@ export function uniqueImageFileName(name: string, used: Iterable<string>): strin
     if (!set.has(c)) return c;
   }
 }
+
+export type MigrateImagesDeps = {
+  fetchImage: (url: string) => Promise<{ bytes: Uint8Array; mime: string } | { error: string }>;
+  putImage: (key: string, bytes: Uint8Array, mime: string) => Promise<unknown>;
+  urlOf: (key: string) => string;
+  bases: string[];
+  concurrency?: number;
+  max?: number;
+};
+
+export async function migrateImagesCore(
+  args: { fileName: string; content: string; sourceUrl?: string },
+  deps: MigrateImagesDeps,
+) {
+  const { fileName, content, sourceUrl } = args;
+  const opts = { bases: deps.bases, sourceUrl };
+  const urls = collectImageRefs(content, opts);
+  const failed: { url: string; error: string }[] = [];
+  if (urls.length === 0) return { content, images: { total: 0, migrated: 0, failed } };
+  const max = deps.max ?? 200;
+  const targets = urls.slice(0, max);
+  for (const u of urls.slice(max)) failed.push({ url: u, error: "limit" });
+
+  const fetched = new Map<string, { bytes: Uint8Array; mime: string }>();
+  const errors = new Map<string, string>();
+  let next = 0;
+  const worker = async () => {
+    while (next < targets.length) {
+      const url = targets[next++];
+      try {
+        const r = await deps.fetchImage(url);
+        if ("error" in r) errors.set(url, r.error);
+        else fetched.set(url, r);
+      } catch (e) {
+        errors.set(url, e instanceof Error ? e.message : "fetch failed");
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(deps.concurrency ?? 4, targets.length) }, worker));
+
+  // 이름은 내려받기 완료 순서와 무관하게 문서 순서로 배정한다.
+  const used = new Set<string>();
+  const newUrls = new Map<string, string>();
+  for (const url of targets) {
+    const r = fetched.get(url);
+    if (!r) {
+      failed.push({ url, error: errors.get(url) ?? "fetch failed" });
+      continue;
+    }
+    const name = uniqueImageFileName(imageFileNameFromUrl(url, r.mime), used);
+    used.add(name);
+    const key = directMdImageKeyOf(fileName, name);
+    try {
+      await deps.putImage(key, r.bytes, r.mime);
+      newUrls.set(url, deps.urlOf(key));
+    } catch (e) {
+      failed.push({ url, error: e instanceof Error ? e.message : "save failed" });
+    }
+  }
+  const map = new Map<string, string>();
+  for (const t of collectImageTargets(content, opts)) {
+    const n = newUrls.get(t.url);
+    if (n) map.set(t.dest, n);
+  }
+  failed.sort((a, b) => urls.indexOf(a.url) - urls.indexOf(b.url));
+  return { content: rewriteImageRefs(content, map), images: { total: urls.length, migrated: newUrls.size, failed } };
+}
