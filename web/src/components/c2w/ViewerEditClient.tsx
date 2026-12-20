@@ -9,17 +9,30 @@ import PanelEditModal, { type PanelEditResult, type RenderReq, type RenderRes } 
 import { api } from "@/lib/api";
 import { EDIT_LIMITS } from "@/lib/c2w/editLimits";
 import type { DraftPanel } from "@/lib/c2w/editDraft";
-import type { DraftView } from "@/lib/server/c2wEditService";
+import type { DraftView as C2wDraftView } from "@/lib/server/c2wEditService";
+
+// md 카툰은 그림을 저장 키(string)로, c2w 는 자산 id(number)로 가리킨다
+type Ref = number | string | null;
+type DraftView = Omit<C2wDraftView, "images"> & { images: Record<string, { image: Ref; raw: Ref; base: Ref }> };
 
 type Modal = { kind: "board" | "note"; afterId: string | null } | { kind: "edit"; id: string } | { kind: "redraw"; id: string } | null;
 
 const SOURCE_LABEL: Record<DraftPanel["source"], string | null> = { published: null, board: "판서", note: "노트", edited: "편집됨" };
 const rowBtn = "rounded border border-white/15 px-2 py-0.5 text-xs text-gray-200 hover:bg-white/10 disabled:opacity-40";
 
-export default function ViewerEditClient({ conceptId, conceptTitle }: { conceptId: number; conceptTitle: string }) {
+type Props = {
+  conceptId: number;
+  conceptTitle: string;
+  draftBase?: string; // 기본 /api/c2w/webtoons/{id}/draft
+  viewerUrl?: string; // 기본 /concept2webtoon/view/{id}
+  assetSrc?: (ref: number | string) => string; // 기본 /api/c2w/assets/{ref}
+};
+const defaultAssetSrc = (ref: number | string) => `/api/c2w/assets/${ref}`;
+
+export default function ViewerEditClient({ conceptId, conceptTitle, draftBase, viewerUrl: viewerUrlProp, assetSrc = defaultAssetSrc }: Props) {
   const router = useRouter();
-  const base = `/api/c2w/webtoons/${conceptId}/draft`;
-  const viewerUrl = `/concept2webtoon/view/${conceptId}`;
+  const base = draftBase ?? `/api/c2w/webtoons/${conceptId}/draft`;
+  const viewerUrl = viewerUrlProp ?? `/concept2webtoon/view/${conceptId}`;
   const [view, setView] = useState<DraftView | null>(null);
   const [title, setTitle] = useState("");
   const [modal, setModal] = useState<Modal>(null);
@@ -176,7 +189,7 @@ export default function ViewerEditClient({ conceptId, conceptTitle }: { conceptI
             <figure className="relative m-0">
               {img?.image ? (
                 // eslint-disable-next-line @next/next/no-img-element -- 로그인 쿠키로 읽는 비공개 이미지
-                <img src={`/api/c2w/assets/${img.image}`} alt={p.altText} width={p.width} height={p.height} className="block h-auto w-full" />
+                <img src={assetSrc(img.image)} alt={p.altText} width={p.width} height={p.height} className="block h-auto w-full" />
               ) : (
                 <div className="flex items-center justify-center bg-white/5 text-sm text-gray-400" style={{ aspectRatio: `${p.width} / ${p.height}` }}>이미지를 찾을 수 없습니다</div>
               )}
@@ -225,8 +238,8 @@ export default function ViewerEditClient({ conceptId, conceptTitle }: { conceptI
         <PanelEditModal
           width={d.width}
           panel={panel(modal.id)}
-          rawUrl={view.images[modal.id]?.raw ? `/api/c2w/assets/${view.images[modal.id].raw}` : null}
-          baseUrl={`/api/c2w/assets/${view.images[modal.id]?.base}`}
+          rawUrl={view.images[modal.id]?.raw != null ? assetSrc(view.images[modal.id].raw as number | string) : null}
+          baseUrl={assetSrc(view.images[modal.id]?.base as number | string)}
           render={async (req: RenderReq) => {
             const res = await api(`${base}/render`, json("POST", req));
             const b = (await res.json().catch(() => null)) as (RenderRes & { error?: string }) | null;

@@ -8,6 +8,8 @@ import { loadConfig } from "@/lib/c2w/server/store";
 import { imageMode, perImageEstimate, webRenderBudget, webStorage } from "@/lib/server/c2wImageService";
 import { runMode } from "@/lib/server/c2wService";
 import { pgDirectMdCartoonRepo } from "@/lib/server/directMdCartoonRepo";
+import { pgMdCartoonRepo } from "@/lib/server/mdCartoonRepo";
+import { clampPageSize, parseManifest, readCartoonAsset } from "@/lib/md2cartoon/publish";
 import * as runner from "@/lib/md2cartoon/jobRunner";
 import { writeCartoonScript as writeScript, type ScriptInput } from "@/lib/md2cartoon/scriptWriter";
 
@@ -64,3 +66,24 @@ export async function startM2cRender(id: string, opts: { confirmedUsd?: number }
 export async function readM2cAsset(id: string, key: string, env: Env = process.env) {
   return runner.readAsset(jobDeps(env, true), id, key);
 }
+
+// 게시 카툰(kg.md_cartoons*): 게시·목록·상세·asset
+export const publishM2cJob = (id: string, meta: runner.PublishMeta, env: Env = process.env) => runner.publishJob(jobDeps(env, true), pgMdCartoonRepo(), id, meta);
+export async function listCartoons(page: number, pageSize: number) {
+  const size = clampPageSize(pageSize);
+  const pg = Math.max(1, Math.floor(page) || 1);
+  const { entries, total } = await pgMdCartoonRepo().page(pg, size);
+  return { entries, page: pg, total, total_pages: Math.ceil(total / size) };
+}
+export async function cartoonDetail(id: number, env: Env = process.env) {
+  const d = await pgMdCartoonRepo().detail(id);
+  if (!d) return null;
+  const b = await webStorage(env).get?.(d.active.manifestKey);
+  if (!b) throw new Error(`매니페스트를 읽지 못했습니다: ${d.active.manifestKey}`);
+  const m = parseManifest(b);
+  return {
+    id, title: d.title, fileName: d.fileName, rangeTitle: d.rangeTitle, version: d.active.version, panelCount: d.active.panelCount, publishedAt: d.active.publishedAt, width: m.width,
+    episodes: m.episodes.map((e) => ({ no: e.no, segments: e.segments.map((s) => ({ no: s.no, key: s.key, width: m.width, height: s.height })) })),
+  };
+}
+export const readCartoonAssetBytes = (id: number, key: string, env: Env = process.env) => readCartoonAsset(webStorage(env), id, key);

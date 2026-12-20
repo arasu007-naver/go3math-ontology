@@ -31,6 +31,7 @@
 - **LoginPage**: `web/src/app/login/page.tsx`
 - **MdViewerPage**: `web/src/app/md-viewer/page.tsx`
 - **Md2CartoonPage**: `web/src/app/md2cartoon/page.tsx` (별칭: MD 카툰 페이지)
+- **CartoonViewsPage**: `web/src/app/cartoon-views/page.tsx` (별칭: 게시 카툰 목록·보기·수정 페이지)
 - **NetworkPage**: `web/src/app/network/page.tsx`
 - **NodePage**: `web/src/app/node/page.tsx`
 - **QuizViewerPage**: `web/src/app/quiz-viewer/page.tsx`
@@ -47,6 +48,7 @@
 - **MathView**: `web/src/components/MathView.tsx`
 - **ImageSourceModal**: `web/src/components/md-viewer/ImageSourceModal.tsx` (별칭: 이미지 소스 모달)
 - **Md2CartoonClient**: `web/src/components/md2cartoon/Md2CartoonClient.tsx`
+- **CartoonViewsClient**: `web/src/components/md2cartoon/CartoonViewsClient.tsx` (별칭: 카툰 목록 클라이언트, /cartoon-views)
 - **WebtoonResultModal**: `web/src/components/md2cartoon/WebtoonResultModal.tsx` (별칭: md2cartoon 웹툰 결과 모달)
 - **DocListBar / DirectFilesBar**: `web/src/components/md-viewer/DocBars.tsx` (별칭: 문서 목록 Pagination, 직접 로드한 파일 Pagination)
 - **MdRenderedView**: `web/src/components/md-viewer/MdRender.tsx`
@@ -248,7 +250,12 @@
 - **uiLogic**: `web/src/lib/md2cartoon/uiLogic.ts` (별칭: md2cartoon 화면 판단 순수 함수)
 - **directMdCartoonRepo**: `web/src/lib/server/directMdCartoonRepo.ts` (별칭: kg.direct_md_cartoons PG 저장소; 테이블은 처음 쓸 때 CREATE TABLE IF NOT EXISTS)
 - **kg.direct_md_cartoons**: 테이블. '카툰 스크립트 작성' 기록(file_name, range_title, line_from/to, kind, source_md, script, model, cost_usd, status writing/written/failed)
-- **md2cartoonApiRoutes**: `web/src/app/api/md2cartoon` (script, jobs, jobs/[jobId], jobs/[jobId]/render, jobs/[jobId]/asset)
+- **md2cartoonApiRoutes**: `web/src/app/api/md2cartoon` (script, jobs, jobs/[jobId], jobs/[jobId]/render, jobs/[jobId]/asset, jobs/[jobId]/publish)
+- **md2cartoonCartoonsApiRoutes**: `web/src/app/api/md2cartoon/cartoons` (목록, [id] 상세, [id]/asset, [id]/draft, [id]/draft/panels, [id]/draft/render, [id]/draft/publish) (별칭: md2cartoon cartoons API 라우트)
+- **md2cartoonPublish**: `web/src/lib/md2cartoon/publish.ts` (별칭: md 카툰 게시 순수 모듈, MdCartoonRepo 인터페이스, memoryMdCartoonRepo, readCartoonAsset)
+- **mdCartoonRepo**: `web/src/lib/server/mdCartoonRepo.ts` (별칭: md 카툰 PG 저장소; 테이블은 처음 쓸 때 CREATE TABLE IF NOT EXISTS)
+- **mdCartoonEditService**: `web/src/lib/server/mdCartoonEditService.ts` (별칭: md 카툰 뷰어 편집 서비스, c2wEditService 와 같은 규칙)
+- **kg.md_cartoons / kg.md_cartoon_versions / kg.md_cartoon_drafts**: 테이블. 게시한 md 카툰 / 게시 버전(활성 1개) / 편집 초안(카툰당 1행)
 - **c2wApiRoutes**: `web/src/app/api/c2w`
 - **c2wBibleGenerateRoute**: `web/src/app/api/c2w/bible/generate/route.ts` (별칭: 웹 바이블 시트 생성)
 - **c2wManuscriptsRoute**: `web/src/app/api/c2w/manuscripts/route.ts`

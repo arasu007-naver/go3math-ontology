@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, useRef, useMemo, useEffect, useCallback, useDeferredValue } from "react";
 import { Check, AlertCircle, HelpCircle, Loader2, Sparkles, FileText } from "lucide-react";
 import AppHeader from "@/components/AppHeader";
@@ -10,7 +11,7 @@ import WebtoonResultModal, { type M2cResult } from "@/components/md2cartoon/Webt
 import { COMIC_KIND_LABELS, fileStem, type ComicKind } from "@/lib/comicPrompts";
 import { commentaryList, stripExt } from "@/lib/toc";
 import { sliceLines, splitMdChunks } from "@/lib/mdViewer";
-import { canStartWebtoon, canWriteScript, completeRange, costConfirmMessage, DEFAULT_KIND, rangeTitle, webtoonNextAction } from "@/lib/md2cartoon/uiLogic";
+import { canPublish, canStartWebtoon, canWriteScript, completeRange, costConfirmMessage, DEFAULT_KIND, rangeTitle, webtoonNextAction } from "@/lib/md2cartoon/uiLogic";
 
 const DOC_PAGE_SIZE = 10;
 const POLL_MS = 2000;
@@ -31,6 +32,7 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 const post = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export default function Md2CartoonClient() {
+  const router = useRouter();
   const [mdContent, setMdContent] = useState<string>(SAMPLE_MD_MATH);
   const [docVersion, setDocVersion] = useState(0);
   const [loadedFileName, setLoadedFileName] = useState("sample-math.md");
@@ -63,6 +65,8 @@ export default function Md2CartoonClient() {
   const [job, setJob] = useState<JobView | null>(null);
   const [webtoonBusy, setWebtoonBusy] = useState(false);
   const [resultOpen, setResultOpen] = useState(false);
+  const [publishedJobId, setPublishedJobId] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
   const jobRef = useRef<{ jobId: string; md: string; script: string } | null>(null);
   const aliveRef = useRef(true);
   useEffect(() => {
@@ -284,6 +288,29 @@ export default function Md2CartoonClient() {
     }
   };
 
+  const runPublish = async () => {
+    const ref = jobRef.current;
+    if (!job || !selection || !ref || ref.jobId !== job.jobId || !canPublish({ job, publishedJobId, publishing })) return;
+    setPublishing(true);
+    try {
+      const r = await api<{ cartoonId: number }>(`/api/md2cartoon/jobs/${job.jobId}/publish`, post({
+        title: `${fileStem(loadedFileName)} L${selection.from}-L${selection.to}`,
+        fileName: loadedFileName,
+        rangeTitle: rangeTitle(selection.md, selection.from, selection.to),
+        range: { from: selection.from, to: selection.to },
+        kind: promptKind,
+        sourceMd: ref.md,
+        script: ref.script,
+      }));
+      setPublishedJobId(job.jobId);
+      showToast(`게시했습니다(#${r.cartoonId}). '목록'에서 볼 수 있습니다.`, "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "게시 실패", "error");
+    } finally {
+      if (aliveRef.current) setPublishing(false);
+    }
+  };
+
   const fetchJob = async (jobId: string) => (await api<{ job: JobView }>(`/api/md2cartoon/jobs/${jobId}`)).job;
 
   // Webtoon: 작업 생성 → 폴링 → (비용 확인) 렌더 → 폴링 → 결과 모달
@@ -450,8 +477,11 @@ export default function Md2CartoonClient() {
 
           {/* 오른쪽: 카툰 스크립트 */}
           <section data-testid="m2c-script" className="glass rounded-2xl border border-white/10 flex flex-col overflow-hidden shadow-xl min-h-0 min-w-0">
-            <div className="px-4 py-2 bg-white/5 border-b border-white/5 shrink-0">
+            <div className="px-4 py-2 bg-white/5 border-b border-white/5 shrink-0 flex items-center justify-between">
               <span className="text-xs font-bold text-gray-200">카툰 스크립트</span>
+              <button type="button" data-testid="m2c-list" onClick={() => router.push("/cartoon-views")} className="rounded px-2 py-0.5 text-[11px] font-semibold bg-gray-700 text-gray-200">
+                목록
+              </button>
             </div>
             <textarea
               value={script}
@@ -462,16 +492,28 @@ export default function Md2CartoonClient() {
             />
             <div className="px-3 py-2 border-t border-white/10 flex items-center justify-between gap-2 shrink-0">
               <span data-testid="m2c-status" className="text-xs text-gray-400 truncate">{statusText}</span>
-              <button
-                type="button"
-                data-testid="m2c-webtoon"
-                disabled={!canStartWebtoon({ selectionMd: selection?.md, script, jobRunning: webtoonBusy })}
-                onClick={runWebtoon}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 text-white font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {webtoonBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Webtoon
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="m2c-webtoon"
+                  disabled={!canStartWebtoon({ selectionMd: selection?.md, script, jobRunning: webtoonBusy })}
+                  onClick={runWebtoon}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 text-white font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {webtoonBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Webtoon
+                </button>
+                <button
+                  type="button"
+                  data-testid="m2c-publish"
+                  disabled={!canPublish({ job, publishedJobId, publishing })}
+                  onClick={runPublish}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-700 text-gray-100 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {publishing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {job && publishedJobId === job.jobId ? "게시됨" : "Publish"}
+                </button>
+              </div>
             </div>
           </section>
         </div>
