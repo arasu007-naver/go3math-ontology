@@ -28,6 +28,7 @@ export type FabricCanvasHandle = {
   canUndo(): boolean;
   markChanged(): void; // 객체 속성만 바꾼 뒤(색·말풍선 종류) 실행 취소 기록을 남긴다
   resetHistory(): void; // 지금 상태를 실행 취소의 시작점으로(처음에 올린 객체가 실행 취소로 사라지지 않게)
+  setBackgroundUrl(url: string): Promise<void>; // 바탕 그림을 바꾸고 다 올라오면 끝난다(객체는 그대로)
   toJSON(): unknown; // 바탕은 빼고 객체만
   toPNG(o?: { transparent?: boolean; hide?: (o: FabricObject) => boolean }): string;
 };
@@ -201,6 +202,11 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
 
   useImperativeHandle(ref, () => {
     const c = () => st.current?.canvas ?? null;
+    const setBackgroundUrl = (url: string) => new Promise<void>((res) => {
+      const x = st.current;
+      if (!x) return res();
+      applyBackground(x.f, x.canvas, { kind: "image", url }, res);
+    });
     const add = (o: FabricObject) => {
       const cv = c();
       if (!cv) return;
@@ -325,6 +331,7 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
       },
       canUndo: () => history.current.length > 1,
       markChanged: () => snapshot(),
+      setBackgroundUrl,
       resetHistory() {
         const cv = c();
         if (cv) history.current = [JSON.stringify({ objects: editObjects(cv) })];

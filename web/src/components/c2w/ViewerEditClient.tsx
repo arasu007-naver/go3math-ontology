@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import BoardNoteModal, { type BoardNoteResult } from "@/components/c2w/editor/BoardNoteModal";
-import PanelEditModal, { type PanelEditResult, type RenderReq, type RenderRes } from "@/components/c2w/editor/PanelEditModal";
+import PanelEditModal, { type BoardRes, type PanelEditResult, type RenderReq, type RenderRes } from "@/components/c2w/editor/PanelEditModal";
 import { api } from "@/lib/api";
 import { EDIT_LIMITS } from "@/lib/c2w/editLimits";
 import type { DraftPanel } from "@/lib/c2w/editDraft";
@@ -243,6 +243,12 @@ export default function ViewerEditClient({ conceptId, conceptTitle, draftBase, v
           render={async (req: RenderReq) => {
             const res = await api(`${base}/render`, json("POST", req));
             const b = (await res.json().catch(() => null)) as (RenderRes & { error?: string }) | null;
+            if (!res.ok || !b) throw new Error(b?.error ?? `HTTP ${res.status}`);
+            return b;
+          }}
+          renderBoard={async (lines: string[]) => {
+            const res = await api(`${base}/board`, json("POST", { id: modal.id, lines }));
+            const b = (await res.json().catch(() => null)) as (BoardRes & { error?: string }) | null;
             if (!res.ok || !b) throw new Error(b?.error ?? `HTTP ${res.status}`);
             return b;
           }}

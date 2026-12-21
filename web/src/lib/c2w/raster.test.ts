@@ -219,3 +219,22 @@ test("합성 SVG: 수식 상자가 내레이션 상자와 겹치지 않는다(e1
   const b = layer.bubbles[0].rect;
   assert.ok(!(f.x < b.x + b.w && b.x < f.x + f.w && f.y < b.y + b.h && b.y < f.y + f.h), JSON.stringify(f));
 });
+
+test("runCompose: 글 판서 패널은 매니페스트에 board 를 남기고 일반 패널은 남기지 않는다", async () => {
+  const store = memoryStore();
+  const raw = await solid(1024, 768, { r: 200, g: 220, b: 180 });
+  const ctx = ctxOf(store, fakeText("gemini"), fakeText("claude"), { image: fakeImage(() => ({ png: raw })), storage: memoryStorage(), rasterizer: sharpRasterizer() });
+  await runScriptStage(ctx, rawConcept());
+  await reviewScript(store, 101, "approve", "tester@x");
+  store.scripts[0].storyboard.episodes[0].panels[0].board = { kind: "text", lines: ["1단계 x+1", "2단계 $x^2$"] };
+  await runRender(ctx, 101);
+  const c = await runCompose(ctx, 101);
+  const panels = store.scripts[0].storyboard.episodes.flatMap((e) => e.panels);
+  assert.ok(panels.length > 1);
+  for (const p of panels) {
+    const mp = c.manifest!.panels.find((q) => q.id === p.id)!;
+    if (p.board) assert.deepEqual(mp.board, p.board);
+    else assert.equal("board" in mp, false);
+  }
+  assert.equal(c.manifest!.panels.filter((q) => q.board).length, 1);
+});

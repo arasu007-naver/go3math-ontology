@@ -142,3 +142,24 @@ test("cropLayer drop: 잘림선에 걸친 말풍선은 옮기지 않고 뺀다(�
   const c = cropLayer(l, { top: 50, bottom: 50 }, 600, "drop");
   assert.deepEqual(c.bubbles.map((b) => [b.text, b.rect.y]), [["안쪽", 150]]);
 });
+
+test("draftFromManifest: 글 판서는 board.lines, 이미지 판서·일반 패널은 board 없음", () => {
+  const m = manifest();
+  m.panels[0].board = { kind: "text", lines: ["1단계", "$x^2$"] };
+  m.panels[1].board = { kind: "image", caption: "그림" };
+  const d = draftFromManifest(m, 3, null);
+  assert.deepEqual(d.panels[0].board, { lines: ["1단계", "$x^2$"] });
+  assert.equal(d.panels[1].board, undefined);
+  assert.equal(d.panels[2].board, undefined);
+});
+
+test("draftFromManifest: edited 패널은 edit.board 우선", () => {
+  const m = manifest();
+  m.panels[0].board = { kind: "text", lines: ["고침"] };
+  m.panels[0].edit = { source: "edited", rawKey: "raw/new", baseKey: "c/old", board: { lines: ["고침"] } };
+  m.panels[1].board = { kind: "text", lines: ["원래"] };
+  m.panels[1].edit = { source: "edited", rawKey: "raw/e1p02", baseKey: "c/old2" };
+  const d = draftFromManifest(m, 3, null);
+  assert.deepEqual(d.panels[0].board, { lines: ["고침"] });
+  assert.deepEqual(d.panels[1].board, { lines: ["원래"] });
+});

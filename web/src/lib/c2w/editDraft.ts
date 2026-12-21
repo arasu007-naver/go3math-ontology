@@ -22,6 +22,7 @@ export type DraftPanel = {
   overlay?: unknown; // edited: 덧그림 층 fabric JSON
   crop?: { top: number; bottom: number }; // edited: 원본에서 잘라낸 위·아래 px
   canvas?: unknown; // board·note: 캔버스 전체 fabric JSON
+  board?: { lines: string[] }; // 글 판서 패널(published·edited)의 칠판 글
 };
 export type Draft = { conceptId: number; baseVersion: number; title: string | null; width: number; panels: DraftPanel[] };
 
@@ -31,11 +32,14 @@ export function draftFromManifest(m: Manifest, baseVersion: number, title: strin
     .filter((p) => p.composedKey)
     .map((p) => {
       const base: DraftPanel = { id: p.id, source: "published", episodeNo: p.episodeNo, key: p.composedKey!, rawKey: p.rawKey, width: p.width, height: p.height, altText: p.altText, textLayer: structuredClone(layers.get(p.id) ?? null) };
+      if (p.board?.kind === "text" && p.board.lines) base.board = { lines: [...p.board.lines] };
       if (!p.edit) return base;
       // 앞선 편집 게시의 편집 상태를 되살린다(다시 편집할 수 있게)
       const e = structuredClone(p.edit);
-      if (e.source === "edited") return { ...base, source: "edited", rawKey: e.rawKey ?? null, baseKey: e.baseKey, editLayer: e.editLayer, overlay: e.overlay, crop: e.crop };
-      return { ...base, source: e.source, rawKey: null, textLayer: null, canvas: e.canvas };
+      if (e.source === "edited") return { ...base, source: "edited", rawKey: e.rawKey ?? null, baseKey: e.baseKey, editLayer: e.editLayer, overlay: e.overlay, crop: e.crop, ...(e.board ? { board: e.board } : {}) };
+      const rest = { ...base };
+      delete rest.board;
+      return { ...rest, source: e.source, rawKey: null, textLayer: null, canvas: e.canvas };
     });
   return { conceptId: m.conceptId, baseVersion, title, width: m.width, panels };
 }

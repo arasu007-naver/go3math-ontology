@@ -251,3 +251,24 @@ test("Bubble zod: 올바른 tail 통과, 범위 밖·side 오류는 거절, tail
   assert.ok(!Bubble.safeParse({ ...ok, tail: { ...ok.tail, dy: 0 } }).success);
   assert.ok(!Bubble.safeParse({ ...ok, tail: { ...ok.tail, side: "left" } }).success);
 });
+
+test("칠판 글: 줄 검사·크기 규칙·같은 줄이면 같은 PNG, board 없는 패널·없는 패널·빈 줄은 거절", async () => {
+  const { checkBoardLines, drawBoardLines, boardSizeFor, previewBoard } = await import("./editRaster.ts");
+  assert.deepEqual(checkBoardLines([" a ", "", "b"]), { lines: ["a", "b"] });
+  assert.ok("error" in checkBoardLines(["", " "]));
+  assert.ok("error" in checkBoardLines(Array(31).fill("x")));
+  assert.ok("error" in checkBoardLines(["x".repeat(201)]));
+  const p = { id: "e1p01", width: 800, height: 600, textLayer: { height: 500 }, editLayer: { height: 450 }, board: { lines: ["옛"] } };
+  assert.deepEqual(boardSizeFor(p, 800), { width: 1600, height: 900 });
+  assert.equal(boardSizeFor({ ...p, editLayer: undefined }, 800).height, 1000);
+  const a = await drawBoardLines(p, 800, ["1단계 x+1", "2단계 $x^2$"]);
+  const b = await drawBoardLines(p, 800, ["1단계 x+1", "2단계 $x^2$"]);
+  assert.deepEqual(Buffer.from(a.png), Buffer.from(b.png));
+  const d = { width: 800, panels: [p, { ...p, id: "e1p02", board: undefined }] };
+  const r = await previewBoard(d, { id: "e1p01", lines: ["1단계 x+1", "2단계 $x^2$"] });
+  assert.ok(r.url.startsWith("data:image/png;base64,"));
+  assert.equal(r.height, 900);
+  await assert.rejects(previewBoard(d, { id: "e1p02", lines: ["a"] }), { status: 400 });
+  await assert.rejects(previewBoard(d, { id: "zz", lines: ["a"] }), { status: 404 });
+  await assert.rejects(previewBoard(d, { id: "e1p01", lines: [] }), { status: 400 });
+});

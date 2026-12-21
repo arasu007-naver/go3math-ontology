@@ -26,9 +26,12 @@ export function unreferencedEditKeys(conceptId: number, keys: string[], manifest
 function editState(p: DraftPanel): { edit?: PanelEditState } {
   if (p.source === "published") return {};
   const drop = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-  if (p.source === "edited") return { edit: drop({ source: "edited" as const, rawKey: p.rawKey, baseKey: p.baseKey, editLayer: p.editLayer, overlay: p.overlay, crop: p.crop }) };
+  if (p.source === "edited") return { edit: drop({ source: "edited" as const, rawKey: p.rawKey, baseKey: p.baseKey, editLayer: p.editLayer, overlay: p.overlay, crop: p.crop, board: p.board }) };
   return { edit: drop({ source: p.source, canvas: p.canvas }) };
 }
+
+// 게시 매니페스트 패널의 board: 고친 줄을 반영(글 판서 패널만)
+const boardOf = (p: DraftPanel) => (p.board && p.source !== "board" && p.source !== "note" ? { board: { kind: "text" as const, lines: p.board.lines } } : {});
 
 export async function publishDraft(x: { store: C2wStore; storage: ObjectStorage; rasterizer: Rasterizer; env: string; draft: Draft; actor: string; scriptId: number; bibleVersion: number; editsRoot?: string }): Promise<{ webtoon: WebtoonRow; manifest: Manifest }> {
   const { store, storage, rasterizer, draft: d } = x;
@@ -79,7 +82,7 @@ export async function publishDraft(x: { store: C2wStore; storage: ObjectStorage;
   const manifest: Manifest = {
     conceptId: d.conceptId, version, scriptId: x.scriptId, bibleVersion: x.bibleVersion, composeVersion: COMPOSE_VERSION, rasterVersion: RASTER_VERSION, width: d.width,
     episodes,
-    panels: d.panels.map((p) => ({ id: p.id, episodeNo: p.episodeNo, top: tops.get(p.id)!, width: p.width, height: p.height, rawKey: p.source === "published" ? p.rawKey : null, composedKey: p.key, altText: p.altText, ...editState(p) })),
+    panels: d.panels.map((p) => ({ id: p.id, episodeNo: p.episodeNo, top: tops.get(p.id)!, width: p.width, height: p.height, rawKey: p.source === "published" ? p.rawKey : null, composedKey: p.key, altText: p.altText, ...boardOf(p), ...editState(p) })),
     textLayer,
     thumbnailKey,
   };

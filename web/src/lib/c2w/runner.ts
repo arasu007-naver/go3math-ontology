@@ -523,7 +523,7 @@ const layoutWidth = () => Number(process.env.C2W_WIDTH) || LAYOUT.width; // D7: 
 export type Manifest = {
   conceptId: number; version: number; scriptId: number; bibleVersion: number; composeVersion: string; rasterVersion: string | null; width: number;
   episodes: { no: number; height: number; stripKey: string | null; segments: { no: number; top: number; height: number; panelIds: string[]; key: string; bytes: number | null; format: string }[] }[];
-  panels: { id: string; episodeNo: number; top: number; width: number; height: number; rawKey: string | null; composedKey: string | null; altText: string; edit?: PanelEditState }[];
+  panels: { id: string; episodeNo: number; top: number; width: number; height: number; rawKey: string | null; composedKey: string | null; altText: string; board?: { kind: "text" | "image"; lines?: string[]; caption?: string }; edit?: PanelEditState }[];
   textLayer: Layout["panels"];
   thumbnailKey: string | null;
 };
@@ -533,6 +533,7 @@ export type PanelEditState = {
   source: "board" | "note" | "edited";
   rawKey?: string | null; baseKey?: string; editLayer?: Layout["panels"][number]; overlay?: unknown; crop?: { top: number; bottom: number }; // edited
   canvas?: unknown; // board·note
+  board?: { lines: string[] }; // edited: 글 판서 패널의 고친 칠판 글
 };
 
 const MIME = { webp: "image/webp", png: "image/png" } as const;
@@ -557,6 +558,7 @@ export async function runCompose(ctx: RunCtx, conceptId: number): Promise<Outcom
     raws.set(a.panelId, bytes);
     if (!dims.has(a.panelId)) dims.set(a.panelId, await raster.probe(bytes));
   }
+  const boards = new Map(script.storyboard.episodes.flatMap((e) => e.panels).filter((p) => p.board).map((p) => [p.id, structuredClone(p.board!)] as const));
   const layout = layoutStoryboard(script.storyboard, (id) => dims.get(id) ?? null, layoutWidth());
   const qa = [...layout.qa, ...textLayerCovers(script.storyboard, layout)];
   const base = storageBase(ctx.env, conceptId, script.version);
@@ -621,7 +623,7 @@ export async function runCompose(ctx: RunCtx, conceptId: number): Promise<Outcom
         return { no: s.no, top: s.top, height: s.height, panelIds: s.panelIds, key: info?.key ?? `${base}episodes/${e.no}/seg-${s.no}.webp`, bytes: info?.bytes ?? null, format: info?.format ?? "webp" };
       }),
     })),
-    panels: layout.panels.map((p) => ({ id: p.panelId, episodeNo: p.episodeNo, top: p.top, width: p.width, height: p.height, rawKey: byPanel.get(p.panelId)?.storageKey ?? null, composedKey: composedKey.get(p.panelId) ?? null, altText: p.altText })),
+    panels: layout.panels.map((p) => ({ id: p.panelId, episodeNo: p.episodeNo, top: p.top, width: p.width, height: p.height, rawKey: byPanel.get(p.panelId)?.storageKey ?? null, composedKey: composedKey.get(p.panelId) ?? null, altText: p.altText, ...(boards.get(p.panelId) ? { board: boards.get(p.panelId) } : {}) })),
     textLayer: layout.panels,
     thumbnailKey: raster ? thumbnailKey : `${base}thumbnail.webp`,
   };

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { kgPool } from "@/lib/p2c/server/db";
 import { changeCount, deletePanel, draftFromManifest, insertEpisode, insertPanel, newPanelId, replacePanel, type Draft, type EditBubble } from "@/lib/c2w/editDraft";
 import { editsBase, publishDraft, unreferencedEditKeys } from "@/lib/c2w/editPublish";
-import { checkUploadPng, jsonTooBig, renderEditObjects, snapshotPanel, toPlaced } from "@/lib/c2w/editRaster";
+import { checkBoardLines, checkUploadPng, drawBoardLines, jsonTooBig, previewBoard, renderEditObjects, snapshotPanel, toPlaced } from "@/lib/c2w/editRaster";
 import type { PanelLayer } from "@/lib/c2w/layout";
 import { sharpRasterizer } from "@/lib/c2w/raster";
 import { GateError, type Manifest, type WebtoonRow } from "@/lib/c2w/runner";
@@ -95,7 +95,19 @@ export async function openDraft(conceptId: number, actor: string): Promise<Draft
   guard(conceptId);
   if (!(await loadDraft(conceptId))) {
     const a = await activeRow(conceptId);
-    await (await drafts()).create(draftFromManifest(await readManifest(a.manifestKey), a.version, a.title ?? null), actor);
+    const m = await readManifest(a.manifestKey);
+    const d = draftFromManifest(m, a.version, a.title ?? null);
+    // 판서 정보가 없는 기존 매니페스트: 스크립트 storyboard 의 글 판서 줄로 보충(못 읽으면 그대로)
+    if (!m.panels.some((p) => p.board)) {
+      try {
+        const sb = (await pgStore(db()).getScript(m.scriptId))?.storyboard;
+        const texts = new Map((sb?.episodes ?? []).flatMap((e) => e.panels).filter((p) => p.board?.kind === "text" && p.board.lines?.length).map((p) => [p.id, p.board!.lines!] as const));
+        for (const p of d.panels) if (p.source === "published" && texts.has(p.id)) p.board = { lines: [...texts.get(p.id)!] };
+      } catch (e) {
+        console.warn(`[c2w-edit] 판서 줄 보충 실패(개념 ${conceptId}):`, e instanceof Error ? e.message : e);
+      }
+    }
+    await (await drafts()).create(d, actor);
   }
   return view(conceptId);
 }
@@ -156,7 +168,7 @@ export async function replaceDraftPanel(conceptId: number, x: { id: string; png:
 // 패널 편집(게시·편집 패널): 편집기 '확인' 때의 캔버스 스냅숏(바탕 + 말풍선 + 덧그림, 잘라내기 전 크기)을 저장소에 두고 패널 그림을 그것으로 바꾼다.
 // 다시 편집할 수 있게 편집 상태(말풍선 층·덧그림 JSON·잘라내기)도 남긴다. 바탕은 원본(raw)이 있으면 원본, 없으면 편집 전 게시 그림(baseKey).
 // withBubbles: 편집기가 원본 위에서 말풍선을 객체로 고쳤는가(아니면 말풍선은 바탕 그림에 구워진 그대로이고 층도 그대로).
-export async function editDraftPanel(conceptId: number, x: { id: string; withBubbles: boolean; bubbles: EditBubble[]; formulas: PanelLayer["formulas"]; snapshot: Uint8Array; overlayJson: unknown; crop: { top: number; bottom: number } }, actor: string): Promise<DraftView> {
+export async function editDraftPanel(conceptId: number, x: { id: string; withBubbles: boolean; bubbles: EditBubble[]; formulas: PanelLayer["formulas"]; snapshot: Uint8Array; overlayJson: unknown; crop: { top: number; bottom: number }; boardLines?: string[] }, actor: string): Promise<DraftView> {
   guard(conceptId);
   tooBig(x.overlayJson, "덧그림");
   const row = await mustDraft(conceptId);
@@ -164,7 +176,15 @@ export async function editDraftPanel(conceptId: number, x: { id: string; withBub
   const p = d.panels.find((q) => q.id === x.id);
   if (!p) throw new GateError(`패널 ${x.id} 이(가) 초안에 없습니다.`, 404);
   if (p.source !== "published" && p.source !== "edited") throw new GateError("판서·노트 패널은 판서·노트 편집기로 고칩니다.", 400);
-  const withBubbles = x.withBubbles && !!p.rawKey;
+  let board: { rawKey: string; board: { lines: string[] } } | null = null;
+  if (x.boardLines) {
+    if (!p.board) throw new GateError("칠판 글이 있는 패널만 칠판 글을 고칠 수 있습니다.", 400);
+    const c = checkBoardLines(x.boardLines);
+    if ("error" in c) throw new GateError(c.error, 400);
+    const b = await drawBoardLines(p, d.width, c.lines);
+    board = { rawKey: await putEditImage(conceptId, b.png, b.width, b.height), board: { lines: c.lines } };
+  }
+  const withBubbles = x.withBubbles && !!(board?.rawKey ?? p.rawKey);
   const prior: PanelLayer = p.editLayer ?? p.textLayer ?? { panelId: p.id, episodeNo: p.episodeNo, width: p.width, height: p.height, top: 0, bubbles: [], formulas: [], altText: p.altText };
   let r: Awaited<ReturnType<typeof snapshotPanel>>;
   try {
@@ -174,7 +194,7 @@ export async function editDraftPanel(conceptId: number, x: { id: string; withBub
   }
   const editLayer: PanelLayer = withBubbles ? { ...prior, bubbles: x.bubbles.map(toPlaced), formulas: x.formulas } : prior;
   const key = await putEditImage(conceptId, r.png, d.width, r.height);
-  await saveDraft(row, replacePanel(d, x.id, { source: "edited", key, baseKey: p.baseKey ?? p.key, height: r.height, textLayer: r.layer, editLayer, overlay: x.overlayJson, crop: x.crop }), actor);
+  await saveDraft(row, replacePanel(d, x.id, { source: "edited", key, baseKey: p.baseKey ?? p.key, height: r.height, textLayer: r.layer, editLayer, overlay: x.overlayJson, crop: x.crop, ...board }), actor);
   return view(conceptId);
 }
 
@@ -186,6 +206,12 @@ export async function renderDraftObjects(x: { width: number; height: number; bub
     bubbles: r.bubbles.map(({ png, ...b }) => ({ ...b, url: url(png) })),
     formulas: r.formulas.map(({ png, ...f }) => ({ ...f, url: url(png) })),
   };
+}
+
+// 칠판 미리 그리기(상태 없음): 패널의 칠판 글을 서버 칠판 그림으로
+export async function previewDraftBoard(conceptId: number, x: { id: string; lines: string[] }) {
+  guard(conceptId);
+  return previewBoard((await mustDraft(conceptId)).draft, x);
 }
 
 export async function deleteDraftPanel(conceptId: number, id: string, actor: string): Promise<DraftView> {

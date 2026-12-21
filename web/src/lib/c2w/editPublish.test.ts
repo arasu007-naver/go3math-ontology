@@ -157,3 +157,16 @@ test("publishDraft: editsRoot 를 주면 게시 키가 {editsRoot}v{N}/ 로 시�
   assert.ok(manifest.thumbnailKey!.startsWith(`${root}v2/`));
   assert.ok(manifest.episodes.flatMap((e) => e.segments).every((s) => s.key.startsWith(`${root}v2/`)));
 });
+
+test("publishDraft: 고친 칠판 글은 edit.board 와 board 에 남고 다시 열면 되살아난다", async () => {
+  const { store, storage, m, v1 } = await setup();
+  m.panels[0].board = { kind: "text", lines: ["옛 글"] };
+  let d = draftFromManifest(m, v1.version, null);
+  d = replacePanel(d, "e1p01", { source: "edited", rawKey: "edits/new-raw.png", baseKey: "v/panels/e1p01.png", board: { lines: ["고친 글", "$x^2$"] } });
+  const { manifest } = await publishDraft({ store, storage, rasterizer: sharpRasterizer(), env: "dev", draft: d, actor: "b@x", scriptId: 6, bibleVersion: 2 });
+  const p = manifest.panels.find((q) => q.id === "e1p01")!;
+  assert.deepEqual(p.edit?.board, { lines: ["고친 글", "$x^2$"] });
+  assert.deepEqual(p.board, { kind: "text", lines: ["고친 글", "$x^2$"] });
+  assert.equal("board" in manifest.panels[1], false);
+  assert.deepEqual(draftFromManifest(manifest, 2, null).panels[0].board, { lines: ["고친 글", "$x^2$"] });
+});
