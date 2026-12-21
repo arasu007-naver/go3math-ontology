@@ -44,6 +44,9 @@ type Props = {
   className?: string;
 };
 
+// 말풍선 꼬리 핸들은 편집 상태가 아니다: 기록·JSON·스냅숏에 넣지 않는다
+export const isHandleRole = (role?: string) => role === "tail-base" || role === "tail-tip";
+const editObjects = (cv: { toJSON(p?: string[]): { objects: unknown[] } }) => (cv.toJSON(EXTRA).objects as { role?: string }[]).filter((o) => !isHandleRole(o.role));
 const EXTRA = ["id", "role", "data", "selectable", "evented"]; // JSON 에 남길 사용자 속성
 
 // 노트 바탕: 흰 종이, 파란 가로줄(40px), 빨간 세로 여백선
@@ -84,10 +87,10 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
   const cb = useRef({ onReady, onChange, fontFamily });
   cb.current = { onReady, onChange, fontFamily };
 
-  const snapshot = () => {
+  const snapshot = (e?: { target?: FabricObject }) => {
     const c = st.current?.canvas;
-    if (!c || restoring.current) return;
-    history.current.push(JSON.stringify({ objects: c.toJSON(EXTRA).objects }));
+    if (!c || restoring.current || isHandleRole(e?.target?.role)) return;
+    history.current.push(JSON.stringify({ objects: editObjects(c) }));
     if (history.current.length > 60) history.current.shift();
     cb.current.onChange?.();
   };
@@ -159,7 +162,7 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
       canvas.on("object:modified", snapshot);
       canvas.on("object:removed", snapshot);
       const finish = () => {
-        history.current = [JSON.stringify({ objects: canvas!.toJSON(EXTRA).objects })];
+        history.current = [JSON.stringify({ objects: editObjects(canvas!) })];
         cb.current.onReady?.();
       };
       const loadObjects = () => {
@@ -324,11 +327,11 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
       markChanged: () => snapshot(),
       resetHistory() {
         const cv = c();
-        if (cv) history.current = [JSON.stringify({ objects: cv.toJSON(EXTRA).objects })];
+        if (cv) history.current = [JSON.stringify({ objects: editObjects(cv) })];
       },
       toJSON() {
         const cv = c();
-        return cv ? { objects: cv.toJSON(EXTRA).objects } : { objects: [] };
+        return cv ? { objects: editObjects(cv) } : { objects: [] };
       },
       toPNG(o = {}) {
         const cv = c();
@@ -336,7 +339,7 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
         cv.discardActiveObject();
         const bgImg = cv.backgroundImage ?? null;
         const bgColor = cv.backgroundColor ?? "";
-        const hidden = o.hide ? cv.getObjects().filter((x) => x.visible !== false && o.hide!(x)) : [];
+        const hidden = cv.getObjects().filter((x) => x.visible !== false && (isHandleRole(x.role) || o.hide?.(x)));
         for (const x of hidden) x.set({ visible: false });
         if (o.transparent) {
           cv.setBackgroundImage(null);

@@ -14,6 +14,8 @@ export interface FabricObject {
   selectable?: boolean;
   evented?: boolean;
   text?: string;
+  originX?: string;
+  originY?: string;
   role?: string; // c2w: "bubble"(패널 편집의 말풍선·내레이션 그림), "formula"(수식 상자 그림)
   data?: Record<string, unknown>;
   set(options: Opts): FabricObject;

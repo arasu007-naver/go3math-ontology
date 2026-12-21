@@ -8,9 +8,10 @@
 import { useCallback, useRef, useState } from "react";
 import type { DraftPanel, EditBubble } from "@/lib/c2w/editDraft";
 import { AlignCenter, AlignLeft, AlignRight } from "lucide-react";
-import type { PanelLayer, PlacedBubble, TextAlign } from "@/lib/c2w/layout";
+import { type BubbleTail, type PanelLayer, type PlacedBubble, type TextAlign } from "@/lib/c2w/layout";
+import { tailDir, tailDirLabel, tailFromHandles, tailOf, tailPoints, snapBase, withTailDir } from "@/lib/c2w/tailEdit";
 import type { BubbleKind } from "@/lib/c2w/types";
-import FabricCanvasView, { type FabricCanvasHandle } from "./FabricCanvas";
+import FabricCanvasView, { isHandleRole, type FabricCanvasHandle } from "./FabricCanvas";
 import type { FabricObject } from "./fabricTypes";
 import { EditorModal, EditorToolbar, PRIMARY, SECONDARY } from "./EditorParts";
 import MathInput from "./MathInput";
@@ -43,7 +44,7 @@ const ALIGNS: { align: TextAlign; label: string; Icon: typeof AlignLeft }[] = [
 ];
 const MIN_H = 200;
 
-type Sel = { text: string; kind: BubbleKind; align: TextAlign } | null;
+type Sel = { text: string; kind: BubbleKind; align: TextAlign; tail?: BubbleTail } | null; // tail: speech·thought 의 지금 꼬리(없으면 기본값)
 
 export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, onCancel, onSave }: {
   width: number;
@@ -86,6 +87,43 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
     return o;
   };
 
+  // 꼬리 핸들(밑동·끝): 선택한 speech·thought 말풍선 위에 올리는 편집 도구. 편집 상태가 아니라 기록·저장·스냅숏에 들어가지 않는다.
+  const tailTarget = useRef<FabricObject | null>(null);
+  const clearHandles = () => {
+    const s = fab();
+    if (!s) return;
+    for (const h of s.canvas.getObjects().filter((x) => isHandleRole(x.role))) s.canvas.remove(h);
+    tailTarget.current = null;
+  };
+  const hasTail = (p: PlacedBubble) => p.kind === "speech" || p.kind === "thought";
+  const tailPos = (o: FabricObject) => tailPoints(rectOf(o), tailOf(rectOf(o), placedOf(o).tail, height));
+  const showHandles = (o: FabricObject) => {
+    const s = fab();
+    clearHandles();
+    if (!s || !hasTail(placedOf(o))) return;
+    const { base, tip } = tailPos(o);
+    const mk = (role: string, at: { x: number; y: number }, fill: string) =>
+      new s.f.Circle({ radius: 7, left: at.x, top: at.y, originX: "center", originY: "center", fill, stroke: "#ffffff", strokeWidth: 2, hasControls: false, hasBorders: false, lockRotation: true, lockScalingX: true, lockScalingY: true, role, selectable: true, evented: true });
+    s.canvas.add(mk("tail-base", base, "#1e4fd8"), mk("tail-tip", tip, "#e53935"));
+    tailTarget.current = o;
+    s.canvas.requestRenderAll();
+  };
+  const placeHandles = (o: FabricObject, visible: boolean) => {
+    const s = fab();
+    if (!s) return;
+    const { base, tip } = tailPos(o);
+    for (const h of s.canvas.getObjects()) {
+      if (h.role === "tail-base") h.set({ left: base.x, top: base.y, visible });
+      if (h.role === "tail-tip") h.set({ left: tip.x, top: tip.y, visible });
+      if (isHandleRole(h.role)) h.setCoords();
+    }
+    s.canvas.requestRenderAll();
+  };
+  const handleCenter = (role: string) => {
+    const h = fab()?.canvas.getObjects().find((x) => x.role === role);
+    return { x: h?.left ?? 0, y: h?.top ?? 0 };
+  };
+
   // 말풍선 객체를 서버가 새로 그린 것으로 바꾼다(같은 겹침 순서, 선택 유지)
   const rerender = async (o: FabricObject, b: EditBubble) => {
     const s = fab();
@@ -95,13 +133,14 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
     try {
       const r = await render({ width, height, bubbles: [b], formulas: [] });
       const n = await bubbleObj(r.bubbles[0]);
+      clearHandles();
       const at = s.canvas.getObjects().indexOf(o);
       s.canvas.remove(o);
       s.canvas.insertAt(n, Math.max(at, 0));
       s.canvas.setActiveObject(n);
       s.canvas.requestRenderAll();
       ref.current?.markChanged();
-      setSel({ text: b.text, kind: b.kind, align: b.align ?? "center" });
+      setSel(selOf(n));
     } catch (e) {
       setErr(`말풍선을 다시 그리지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -109,9 +148,20 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
     }
   };
 
+  const selOf = (o: FabricObject): NonNullable<Sel> => {
+    const p = placedOf(o);
+    return { text: p.text, kind: p.kind, align: p.align ?? "center", ...(hasTail(p) ? { tail: tailOf(p.rect, p.tail, height) } : {}) };
+  };
   const syncSel = () => {
     const o = fab()?.canvas.getActiveObject();
-    setSel(o?.role === "bubble" ? { text: placedOf(o).text, kind: placedOf(o).kind, align: placedOf(o).align ?? "center" } : null);
+    if (o && isHandleRole(o.role)) return; // 핸들을 잡아도 말풍선 선택은 그대로
+    if (o?.role === "bubble") {
+      setSel(selOf(o));
+      showHandles(o);
+    } else {
+      clearHandles();
+      setSel(null);
+    }
   };
 
   // 캔버스가 준비되면 층의 말풍선·내레이션·수식을 서버 그림 객체로 올린다(덧그림 JSON 은 initialJson 으로 먼저 올라와 있다)
@@ -127,16 +177,39 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
       }
       s.canvas.on("selection:created", () => syncSel());
       s.canvas.on("selection:updated", () => syncSel());
-      s.canvas.on("selection:cleared", () => setSel(null));
+      s.canvas.on("selection:cleared", () => {
+        clearHandles();
+        setSel(null);
+      });
+      s.canvas.on("object:moving", (e) => {
+        const o = e.target;
+        if (o?.role === "bubble") placeHandles(o, false);
+        else if (o?.role === "tail-base" && tailTarget.current) {
+          const q = snapBase(rectOf(tailTarget.current), { x: o.left ?? 0, y: o.top ?? 0 });
+          o.set({ left: q.x, top: q.y });
+        }
+      });
+      s.canvas.on("object:scaling", (e) => {
+        if (e.target?.role === "bubble") placeHandles(e.target, false);
+      });
       s.canvas.on("mouse:dblclick", (e) => {
         if (e.target?.role === "bubble") textRef.current?.focus();
       });
       // 모서리로 크기를 바꾸면 그 칸에 맞춰 글을 다시 놓아 그린다(늘어난 그림 대신)
       s.canvas.on("object:modified", (e) => {
         const o = e.target;
-        if (o?.role !== "bubble" || ((o.scaleX ?? 1) === 1 && (o.scaleY ?? 1) === 1)) return;
+        if (o && isHandleRole(o.role) && tailTarget.current) {
+          const b = tailTarget.current;
+          const tail = tailFromHandles(rectOf(b), handleCenter("tail-base"), handleCenter("tail-tip"));
+          const p = placedOf(b);
+          void rerender(b, { speaker: p.speaker, kind: p.kind, text: p.text, rect: rectOf(b), align: p.align, fontSize: p.fontSize, tail });
+          return;
+        }
+        if (o?.role !== "bubble") return;
+        if ((o.scaleX ?? 1) === 1 && (o.scaleY ?? 1) === 1) return placeHandles(o, true); // 옮기기만 했으면 핸들을 새 자리에
         const p = placedOf(o);
-        void rerender(o, { speaker: p.speaker, kind: p.kind, text: p.text, rect: rectOf(o), align: p.align });
+        // 글자 크기(fontSize)는 그대로 두고 그 글꼴로 줄만 다시 감는다(lines 는 보내지 않는다)
+        void rerender(o, { speaker: p.speaker, kind: p.kind, text: p.text, rect: rectOf(o), align: p.align, fontSize: p.fontSize, tail: p.tail });
       });
       s.canvas.renderAll();
     }
@@ -173,7 +246,16 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
     const text = (next.text ?? sel.text).replace(/\s+$/, "").replace(/^\s*\n/, "");
     if (!text.trim()) return setErr("말풍선 글이 비었습니다. 지우려면 지우기를 누르세요.");
     const align = next.align ?? sel.align;
-    void rerender(o, { speaker: p.speaker, kind: next.kind ?? sel.kind, text, rect: rectOf(o), ...(align === "center" ? {} : { align }) });
+    void rerender(o, { speaker: p.speaker, kind: next.kind ?? sel.kind, text, rect: rectOf(o), ...(align === "center" ? {} : { align }), fontSize: p.fontSize, tail: p.tail });
+  };
+
+  // 꼬리 방향(왼쪽/오른쪽): dx 부호만 뒤집는다
+  const applyTailDir = (dir: "left" | "right") => {
+    const o = fab()?.canvas.getActiveObject();
+    if (!o || o.role !== "bubble") return;
+    const p = placedOf(o);
+    const rect = rectOf(o);
+    void rerender(o, { speaker: p.speaker, kind: p.kind, text: p.text, rect, align: p.align, fontSize: p.fontSize, tail: withTailDir(tailOf(rect, p.tail, height), dir) });
   };
 
   const maxCrop = height - MIN_H;
@@ -196,7 +278,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
         ? objs.filter((o) => o.role === "formula").map((o) => ({ latex: String(o.data?.latex ?? ""), x: Math.round((o.left ?? 0) + o.getScaledWidth() / 2), y: Math.round((o.top ?? 0) + o.getScaledHeight() / 2) })).filter((f) => f.latex)
         : [];
       const json = c.toJSON() as { objects: { role?: string }[] };
-      const overlayJson = { objects: json.objects.filter((o) => o.role !== "bubble" && o.role !== "formula") }; // 말풍선·수식은 층에서 다시 올린다
+      const overlayJson = { objects: json.objects.filter((o) => o.role !== "bubble" && o.role !== "formula" && !isHandleRole(o.role)) }; // 말풍선·수식은 층에서 다시 올린다
       const snapshot = c.toPNG(); // 보이는 그대로(선택 표시는 빼고)
       await onSave({ snapshot, bubbles, formulas, overlayJson, crop });
     } catch (e) {
@@ -231,7 +313,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
       />
       <p className="text-xs text-gray-500">
         {withBubbles
-          ? "말풍선·내레이션·수식 상자는 끌어 옮기고, 말풍선은 모서리로 크기를 바꿉니다. 말풍선을 고르면(두 번 누르면 글 칸으로) 오른쪽에서 글·종류를 고칩니다($…$ 는 수식). '확인'을 누르면 보이는 그대로 패널 그림이 됩니다."
+          ? "말풍선·내레이션·수식 상자는 끌어 옮기고, 말풍선은 모서리로 크기를 바꿉니다. 말풍선을 고르면 꼬리 밑동(테두리 위)과 끝을 끌어 옮기고, 오른쪽에서 꼬리 방향을 고릅니다. 크기를 바꿔도 글자 크기는 그대로입니다. 말풍선을 고르면(두 번 누르면 글 칸으로) 오른쪽에서 글·종류를 고칩니다($…$ 는 수식). '확인'을 누르면 보이는 그대로 패널 그림이 됩니다."
           : "이 패널은 말풍선 없는 원본이 없어 덧그림과 잘라내기만 할 수 있습니다. '확인'을 누르면 보이는 그대로 패널 그림이 됩니다."}
       </p>
       <div className="flex items-start gap-3">
@@ -268,6 +350,25 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
                       </button>
                     ))}
                   </div>
+                  {sel.tail && (
+                    <div className="flex flex-col gap-1">
+                      <span>꼬리 방향</span>
+                      <div className="flex items-center gap-1" role="group" aria-label="꼬리 방향">
+                        {(["left", "right"] as const).map((dir) => (
+                          <button
+                            key={dir}
+                            type="button"
+                            aria-label={dir === "left" ? "꼬리 왼쪽" : "꼬리 오른쪽"}
+                            aria-pressed={tailDir(sel.tail!) === dir}
+                            className={`rounded border px-2 py-1 text-xs ${tailDir(sel.tail!) === dir ? "border-gray-800 bg-gray-800 text-white" : "border-gray-300 bg-white text-gray-700 hover:bg-gray-100"}`}
+                            onClick={() => applyTailDir(dir)}
+                          >
+                            {tailDirLabel(sel.tail!, dir)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <label className="flex flex-col gap-1">글 <span className="text-xs font-normal text-gray-500">Enter 로 줄바꿈</span>
                     <textarea ref={textRef} aria-label="말풍선 글" className="min-h-[96px] rounded border border-gray-300 p-1 text-sm" value={sel.text} onChange={(e) => setSel({ ...sel, text: e.target.value })} />
                   </label>
