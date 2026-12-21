@@ -70,6 +70,7 @@ export default function Md2CartoonClient() {
   const [publishing, setPublishing] = useState(false);
   const jobRef = useRef<{ jobId: string; md: string; script: string } | null>(null);
   const aliveRef = useRef(true);
+  const publishGuardRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     aliveRef.current = true;
     return () => {
@@ -292,12 +293,16 @@ export default function Md2CartoonClient() {
     }
   };
 
-  const runPublish = async () => {
+  const runPublish = async (target: JobView) => {
     const ref = jobRef.current;
-    if (!job || !selection || !ref || ref.jobId !== job.jobId || !canPublish({ job, publishedJobId, publishing })) return;
+    if (!selection || !ref || ref.jobId !== target.jobId || !canPublish({ job: target, publishedJobId, publishing })) return;
+    // 같은 이벤트 루프 안의 연속 호출도 막는 동기 가드(요청 중이거나 이미 게시한 jobId)
+    if (publishGuardRef.current.has(target.jobId)) return;
+    publishGuardRef.current.add(target.jobId);
     setPublishing(true);
+    let ok = false;
     try {
-      const r = await api<{ cartoonId: number }>(`/api/md2cartoon/jobs/${job.jobId}/publish`, post({
+      const r = await api<{ cartoonId: number }>(`/api/md2cartoon/jobs/${target.jobId}/publish`, post({
         title: `${fileStem(loadedFileName)} L${selection.from}-L${selection.to}`,
         fileName: loadedFileName,
         rangeTitle: rangeTitle(selection.md, selection.from, selection.to),
@@ -306,11 +311,13 @@ export default function Md2CartoonClient() {
         sourceMd: ref.md,
         script: ref.script,
       }));
-      setPublishedJobId(job.jobId);
+      ok = true;
+      setPublishedJobId(target.jobId);
       showToast(`게시했습니다(#${r.cartoonId}). '목록'에서 볼 수 있습니다.`, "success");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "게시 실패", "error");
     } finally {
+      if (!ok) publishGuardRef.current.delete(target.jobId);
       if (aliveRef.current) setPublishing(false);
     }
   };
@@ -345,6 +352,7 @@ export default function Md2CartoonClient() {
         }
         if (action === "show_result") {
           setResultOpen(true);
+          if (aliveRef.current) void runPublish(cur);
           return;
         }
         if (action === "blocked") {
@@ -524,7 +532,7 @@ export default function Md2CartoonClient() {
                   type="button"
                   data-testid="m2c-publish"
                   disabled={!canPublish({ job, publishedJobId, publishing })}
-                  onClick={runPublish}
+                  onClick={() => { if (job) void runPublish(job); }}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-700 text-gray-100 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {publishing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
