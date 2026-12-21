@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { BOARD_WIDTH, LAYOUT, placeFormulaBox, textWidth, wrapText, RASTER_VERSION, SEGMENT_MAX_BYTES, type PanelLayer, type PlacedBubble, type QaIssue, type Rect } from "./layout.ts";
+import { BOARD_WIDTH, LAYOUT, defaultTail, placeFormulaBox, textWidth, wrapText, RASTER_VERSION, SEGMENT_MAX_BYTES, type PanelLayer, type BubbleTail, type PlacedBubble, type QaIssue, type Rect } from "./layout.ts";
 import { mathToSvg } from "./mathSvg.ts";
 
 // §10~§11 합성 래스터화(sharp). 원본 패널 그림 위에 말풍선·내레이션·수식 SVG 를 얹고, 화 스트립·세그먼트·썸네일을 만든다.
@@ -31,26 +31,29 @@ export function bubbleShape(b: PlacedBubble, panelH: number): string {
     }
     return `<polygon points="${pts.join(" ")}" ${attrs}/>`;
   }
-  const down = y + h + 34 <= panelH; // 꼬리는 아래로, 공간이 없으면 위로
-  const cx = x + w * 0.3;
+  const t = b.tail ?? defaultTail(b.rect, panelH);
+  const down = t.side === "bottom";
+  const cx = Math.max(x + 14, Math.min(x + w - 14, x + w * t.at));
   if (b.kind === "thought") {
     const r = h / 2;
     const base = down ? y + h : y;
-    const tail = `<circle cx="${n(cx - 6)}" cy="${n(down ? base + 14 : base - 14)}" r="8" ${attrs}/><circle cx="${n(cx - 18)}" cy="${n(down ? base + 30 : base - 30)}" r="5" ${attrs}/>`;
+    const sg = down ? 1 : -1;
+    const tail = `<circle cx="${n(cx + t.dx * 0.25)}" cy="${n(base + sg * t.dy * 14 / 30)}" r="8" ${attrs}/><circle cx="${n(cx + t.dx * 0.75)}" cy="${n(base + sg * t.dy)}" r="5" ${attrs}/>`;
     return `${tail}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${n(r)}" ry="${n(r)}" ${attrs}/>`;
   }
-  return `<path d="${speechPath(b.rect, cx, down)}" ${attrs}/>`;
+  return `<path d="${speechPath(b.rect, cx, t)}" ${attrs}/>`;
 }
 
 // speech 말풍선: 둥근 몸통과 꼬리를 한 윤곽선으로(꼬리가 붙는 자리에 테두리선이 생기지 않게).
-// 꼬리 밑변은 cx±14, 끝은 (cx-24, 밑변±30). 모서리 반지름은 꼬리 밑변이 곧은 변 위에 오도록 줄인다.
-function speechPath({ x, y, w, h }: Rect, cx: number, down: boolean): string {
+// 꼬리 밑변은 cx±14, 끝은 (cx+dx, 변±dy). 모서리 반지름은 꼬리 밑변이 곧은 변 위에 오도록 줄인다.
+function speechPath({ x, y, w, h }: Rect, cx: number, t: BubbleTail): string {
+  const down = t.side === "bottom";
   const r = Math.max(0, Math.min(28, h / 2, cx - 14 - x, x + w - (cx + 14)));
-  const tl = cx - 14, tr = cx + 14, tx = cx - 24;
+  const tl = cx - 14, tr = cx + 14, tx = cx + t.dx, dy = t.dy;
   const p = (a: number, c: number) => `${n(a)} ${n(c)}`;
   const arc = (a: number, c: number) => `A ${n(r)} ${n(r)} 0 0 1 ${p(a, c)}`;
-  const topEdge = down ? `L ${p(x + w - r, y)}` : `L ${p(tl, y)} L ${p(tx, y - 30)} L ${p(tr, y)} L ${p(x + w - r, y)}`;
-  const bottomEdge = down ? `L ${p(tr, y + h)} L ${p(tx, y + h + 30)} L ${p(tl, y + h)} L ${p(x + r, y + h)}` : `L ${p(x + r, y + h)}`;
+  const topEdge = down ? `L ${p(x + w - r, y)}` : `L ${p(tl, y)} L ${p(tx, y - dy)} L ${p(tr, y)} L ${p(x + w - r, y)}`;
+  const bottomEdge = down ? `L ${p(tr, y + h)} L ${p(tx, y + h + dy)} L ${p(tl, y + h)} L ${p(x + r, y + h)}` : `L ${p(x + r, y + h)}`;
   return [
     `M ${p(x + r, y)}`, topEdge, arc(x + w, y + r),
     `L ${p(x + w, y + h - r)}`, arc(x + w - r, y + h),

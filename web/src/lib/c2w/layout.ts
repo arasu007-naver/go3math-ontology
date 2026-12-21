@@ -21,7 +21,10 @@ export const SEGMENT_MAX_BYTES = 1.5 * 1024 * 1024; // §11 세그먼트당 1.5M
 export type Rect = { x: number; y: number; w: number; h: number };
 export type TextAlign = "left" | "center" | "right";
 // align: 칸 안 글 정렬(뷰어 편집기에서 정한 것만 있음, 없으면 가운데)
-export type PlacedBubble = { speaker: string | null; kind: BubbleKind; text: string; latex: string[]; rect: Rect; lines: string[]; fontSize: number; align?: TextAlign };
+// speech·thought 꼬리: side 변에 붙고, at = rect.x 부터 rect.w 에 대한 밑동 중심 비율(0~1), dx = 밑동 중심에서 끝까지 가로(px), dy = 변에서 바깥쪽 길이(px)
+export type BubbleTail = { side: "top" | "bottom"; at: number; dx: number; dy: number };
+export const defaultTail = (rect: Rect, panelH: number): BubbleTail => ({ side: rect.y + rect.h + 34 <= panelH ? "bottom" : "top", at: 0.3, dx: -24, dy: 30 });
+export type PlacedBubble = { speaker: string | null; kind: BubbleKind; text: string; latex: string[]; rect: Rect; lines: string[]; fontSize: number; align?: TextAlign; tail?: BubbleTail };
 export type PanelLayer = {
   panelId: string;
   episodeNo: number;

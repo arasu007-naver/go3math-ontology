@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 import { EDIT_LIMITS, boardBackgroundPng, checkUploadPng, formulaImages, jsonTooBig, placeEditBubble, renderEditObjects, snapshotPanel, toPlaced } from "./editRaster.ts";
 import { sharpRasterizer } from "./raster.ts";
+import { LAYOUT } from "./layout.ts";
 import type { PanelLayer } from "./layout.ts";
 
 const solid = async (w: number, h: number, color = "#3366cc", format: "png" | "jpeg" = "png") =>
@@ -175,4 +176,78 @@ test("renderEditObjects: 왼쪽·가운데·오른쪽 정렬로 글을 칸 안�
   assert.ok(l[0] >= 16 && l[0] < 40, `left ${l}`);
   assert.ok(Math.abs((c[0] + c[1]) / 2 - 300) < 12, `center ${c}`);
   assert.ok(rt[1] <= 600 - 16 && rt[1] > 560, `right ${rt}`);
+});
+
+// ---- #305 꼬리·글꼴 고정 ----
+import { bubbleShape } from "./raster.ts";
+import { defaultTail, type PlacedBubble } from "./layout.ts";
+import { TailSchema } from "./tailSchema.ts";
+const Bubble = { safeParse: (v: object & { tail?: unknown }) => (v.tail === undefined ? { success: true } : TailSchema.safeParse(v.tail)) };
+
+const tb = (over: object = {}) => ({ speaker: null, kind: "speech" as const, text: "안녕하세요", rect: { x: 100, y: 100, w: 300, h: 80 }, ...over });
+const opaqueIn = async (png: Uint8Array, x0: number, y0: number, x1: number, y1: number) => {
+  const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (data[(y * info.width + x) * 4 + 3] > 200) return true;
+  return false;
+};
+
+test("bubbleShape: tail 없음 = defaultTail 명시와 같은 문자열", () => {
+  for (const kind of ["speech", "thought"] as const) {
+    const b = { ...placeEditBubble(tb({ kind })) } as PlacedBubble;
+    assert.equal(bubbleShape(b, 600), bubbleShape({ ...b, tail: defaultTail(b.rect, 600) }, 600));
+  }
+});
+
+test("renderEditObjects: dx 부호가 꼬리 방향, dy 가 높이, top 은 위로", async () => {
+  const run = async (tail: object) => (await renderEditObjects({ width: 800, height: 600, bubbles: [tb({ tail })], formulas: [] })).bubbles[0];
+  const right = await run({ side: "bottom", at: 0.3, dx: 24, dy: 30 });
+  const left = await run({ side: "bottom", at: 0.3, dx: -24, dy: 30 });
+  const r = right.placed.rect, cx = r.x + r.w * 0.3;
+  const area = (o: typeof right) => [Math.round(cx + 8 - o.x), Math.round(r.y + r.h + 10 - o.y), Math.round(cx + 30 - o.x), Math.round(r.y + r.h + 25 - o.y)] as const;
+  assert.ok(await opaqueIn(right.png, ...area(right)));
+  assert.ok(!(await opaqueIn(left.png, ...area(left))));
+  const long = await run({ side: "bottom", at: 0.3, dx: 24, dy: 90 });
+  assert.ok(Math.abs(long.h - right.h - 60) <= 4);
+  const top = await run({ side: "top", at: 0.3, dx: 24, dy: 30 });
+  assert.ok(Math.abs(top.y - (top.placed.rect.y - 30)) <= 4);
+  assert.ok(top.y + top.h <= top.placed.rect.y + top.placed.rect.h + 4);
+  assert.deepEqual(top.placed.tail, { side: "top", at: 0.3, dx: 24, dy: 30 });
+});
+
+test("bubbleShape: at 은 밑동 중심 비율, 0·1 은 [x+14, x+w-14] 로 제한", () => {
+  const b = placeEditBubble(tb({ tail: { side: "bottom", at: 0.7, dx: 0, dy: 30 } }));
+  const tip = (bb: PlacedBubble) => Number(new RegExp(`L ([\\d.]+) ${bb.rect.y + bb.rect.h + 30}`).exec(bubbleShape(bb, 600))?.[1]);
+  const x = b.rect.x, w = b.rect.w;
+  assert.ok(Math.abs(tip(b) - (x + w * 0.7)) < 1);
+  assert.ok(Math.abs(tip({ ...b, tail: { ...b.tail!, at: 0 } }) - (x + 14)) < 1);
+  assert.ok(Math.abs(tip({ ...b, tail: { ...b.tail!, at: 1 } }) - (x + w - 14)) < 1);
+  const th = bubbleShape({ ...b, kind: "thought", tail: { side: "bottom", at: 0.5, dx: 40, dy: 30 } }, 600);
+  const cs = [...th.matchAll(/<circle cx="([\d.-]+)"/g)].map((m) => Number(m[1]));
+  assert.ok(cs[0] > x + w * 0.5 && cs[1] > cs[0]);
+});
+
+test("placeEditBubble: fontSize 고정은 줄이지 않고 rect.h 만 키운다, 폭 줄여도 글꼴 유지, 높이 하한", () => {
+  const text = "근의 공식은 이차방정식의 해를 구하는 아주 중요한 공식입니다 꼭 외워 두세요";
+  const a = placeEditBubble(tb({ text, fontSize: 28, rect: { x: 0, y: 0, w: 360, h: 40 } }));
+  const c = placeEditBubble(tb({ text, fontSize: 28, rect: { x: 0, y: 0, w: 240, h: 40 } }));
+  assert.equal(a.fontSize, 28);
+  assert.equal(c.fontSize, 28);
+  assert.ok(c.lines.length >= a.lines.length);
+  assert.equal(a.rect.h, Math.ceil(a.lines.length * 28 * LAYOUT.lineHeight + LAYOUT.pad * 2));
+  const tall = placeEditBubble(tb({ text: "짧은 글", fontSize: 28, rect: { x: 0, y: 0, w: 300, h: 500 } }));
+  assert.equal(tall.rect.h, 500); // 줄이는 것은 편집기가 상자를 줄인 값 그대로
+  assert.equal(placeEditBubble(tb({ fontSize: 28, rect: { x: 0, y: 0, w: 10, h: 80 } })).rect.w, 28 + LAYOUT.pad * 2);
+  const tail = { side: "top" as const, at: 0.5, dx: 10, dy: 20 };
+  assert.deepEqual(placeEditBubble(tb({ tail })).tail, tail);
+  assert.deepEqual(toPlaced(tb({ tail, lines: ["a"], fontSize: 24 })).tail, tail);
+  assert.equal(toPlaced(tb({ lines: ["a"], fontSize: 24 })).tail, undefined);
+});
+
+test("Bubble zod: 올바른 tail 통과, 범위 밖·side 오류는 거절, tail 없음 통과", () => {
+  const ok = { ...tb(), tail: { side: "top", at: 0.5, dx: -10, dy: 20 } };
+  assert.ok(Bubble.safeParse(ok).success);
+  assert.ok(Bubble.safeParse(tb()).success);
+  assert.ok(!Bubble.safeParse({ ...ok, tail: { ...ok.tail, at: 1.5 } }).success);
+  assert.ok(!Bubble.safeParse({ ...ok, tail: { ...ok.tail, dy: 0 } }).success);
+  assert.ok(!Bubble.safeParse({ ...ok, tail: { ...ok.tail, side: "left" } }).success);
 });
