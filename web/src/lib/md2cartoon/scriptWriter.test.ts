@@ -76,3 +76,11 @@ test("repo.insert 예외여도 200, recordId null", async () => {
     console.error = orig;
   }
 });
+
+test("title: rangeTitle 기록·mock 첫 줄", async () => {
+  const { d } = deps("mock");
+  const repo = memoryDirectMdCartoonRepo();
+  const r = await writeCartoonScript(d, repo, { ...input, kind: "concept", rangeTitle: "auto", title: "X" });
+  assert.equal(repo.rows[0].rangeTitle, "X");
+  assert.equal((r.body as { script: string }).script.split("\n")[0], "# X");
+});

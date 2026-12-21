@@ -57,6 +57,7 @@ export default function Md2CartoonClient() {
 
   const [rangeMode, setRangeMode] = useState(false);
   const [anchorState, setAnchorState] = useState<{ start: number; end: number; content: string } | null>(null);
+  const [cartoonTitle, setCartoonTitle] = useState("");
   const [selection, setSelection] = useState<{ md: string; from: number; to: number } | null>(null);
   const [promptKind, setPromptKind] = useState<ComicKind>(DEFAULT_KIND);
   const [script, setScript] = useState("");
@@ -121,6 +122,7 @@ export default function Md2CartoonClient() {
     setDocVersion((v) => v + 1);
     setAnchorState(null);
     setSelection(null);
+    setCartoonTitle("");
   };
 
   const loadDocPage = useCallback(
@@ -265,7 +267,9 @@ export default function Md2CartoonClient() {
     }
     const { from: l1, to: l2 } = completeRange(anchor, { start, end });
     setAnchorState(null);
-    setSelection({ md: sliceLines(viewerText, l1, l2), from: l1, to: l2 });
+    const selMd = sliceLines(viewerText, l1, l2);
+    setSelection({ md: selMd, from: l1, to: l2 });
+    setCartoonTitle(rangeTitle(selMd, l1, l2));
     showToast(`범위 선택: L${l1} ~ L${l2}`, "success");
   };
   const handleViewerClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -278,7 +282,7 @@ export default function Md2CartoonClient() {
     if (script.trim() && script !== lastGenerated && !window.confirm("카툰 스크립트를 새로 쓸까요? 지금 내용은 사라집니다.")) return;
     setWriting(true);
     try {
-      const r = await api<{ script: string }>("/api/md2cartoon/script", post({ kind: promptKind, fileName: loadedFileName, md: selection.md, range: { from: selection.from, to: selection.to }, rangeTitle: rangeTitle(selection.md, selection.from, selection.to) }));
+      const r = await api<{ script: string }>("/api/md2cartoon/script", post({ kind: promptKind, fileName: loadedFileName, md: selection.md, range: { from: selection.from, to: selection.to }, rangeTitle: rangeTitle(selection.md, selection.from, selection.to), title: cartoonTitle.trim() || undefined }));
       setScript(r.script);
       setLastGenerated(r.script);
     } catch (err) {
@@ -438,6 +442,19 @@ export default function Md2CartoonClient() {
               <span data-testid="m2c-selection-title" className="text-xs font-bold text-gray-200 truncate">
                 {selection ? `${loadedFileName} L${selection.from}-L${selection.to}` : "선택 md"}
               </span>
+            </div>
+            <div className="px-3 py-1.5 border-b border-white/5 shrink-0">
+              <input
+                type="text"
+                data-testid="m2c-title"
+                aria-label="카툰 제목"
+                placeholder="카툰 제목"
+                maxLength={300}
+                value={cartoonTitle}
+                onChange={(e) => setCartoonTitle(e.target.value)}
+                disabled={!selection}
+                className="w-full bg-[#090d16]/80 border border-white/10 rounded-lg text-xs text-gray-200 px-2 py-1 outline-none"
+              />
             </div>
             <div className="flex-1 overflow-y-auto p-4 bg-[#090d16]/80">
               {selection ? (

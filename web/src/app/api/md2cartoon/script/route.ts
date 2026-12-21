@@ -9,6 +9,7 @@ const Body = z.object({
   md: z.string().min(1).max(200000),
   range: z.object({ from: z.number().int().min(1), to: z.number().int().min(1) }).refine((r) => r.to >= r.from).optional(),
   rangeTitle: z.string().min(1).max(300).optional(),
+  title: z.string().trim().min(1).max(300).optional(),
 });
 
 // POST /api/md2cartoon/script { kind, fileName, md, range?, rangeTitle? } → 카툰 스크립트(콘티) 텍스트

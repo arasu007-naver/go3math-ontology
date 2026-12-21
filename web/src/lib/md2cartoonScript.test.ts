@@ -43,3 +43,20 @@ test("validate 와 모킹 콘티", () => {
   assert.ok(mockScript("sample.md", "x".repeat(300)).startsWith("# sample-콘티"));
   assert.ok(mockScript("sample.md", "x".repeat(300)).length < 260);
 });
+
+test("title: user 프롬프트에 제목 지시, promptVersion v2", async () => {
+  const seen: TextRequest[] = [];
+  const m: TextModel = { provider: "gemini", async generate(r: TextRequest) { seen.push(r); return { json: { script: "# X" }, model: "m", usage: { inputTokens: 1, outputTokens: 1 } } as never; } } as never;
+  await callScriptWriter(m, { kind: "concept", fileName: "a.md", md: "본문", title: "X" });
+  assert.ok(seen[0].user.includes("[카툰 제목: X]"));
+  assert.ok(seen[0].user.includes("# X"));
+  assert.equal(seen[0].promptVersion, "m2c-script-v2");
+  await callScriptWriter(m, { kind: "concept", fileName: "a.md", md: "본문" });
+  assert.ok(!seen[1].user.includes("[카툰 제목"));
+  assert.equal(seen[1].promptVersion, "m2c-script-v1");
+});
+
+test("mockScript 제목 줄", () => {
+  assert.ok(mockScript("a.md", "본문", "X").startsWith("# X\n"));
+  assert.ok(mockScript("a.md", "본문").startsWith("# a-콘티\n"));
+});

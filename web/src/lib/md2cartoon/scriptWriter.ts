@@ -39,7 +39,7 @@ export function memoryDirectMdCartoonRepo(): DirectMdCartoonRepo & { rows: Direc
 }
 
 export type ScriptDeps = { mode: ScriptMode; writer: () => TextModel; pricing: () => Promise<Record<string, Pricing>> | Record<string, Pricing> };
-export type ScriptInput = { kind: ComicKind; fileName: string; md: string; range?: { from: number; to: number }; rangeTitle?: string; actor?: string | null };
+export type ScriptInput = { kind: ComicKind; fileName: string; md: string; range?: { from: number; to: number }; rangeTitle?: string; title?: string; actor?: string | null };
 export type ScriptOk = { script: string; kind: ComicKind; model: string; mode: "mock" | "models"; costUsd: number; recordId: number | null };
 export type ScriptResp = { status: number; body: ScriptOk | { error: string } };
 
@@ -54,7 +54,7 @@ async function safe<T>(f: () => Promise<T>): Promise<T | null> {
 
 export async function writeCartoonScript(deps: ScriptDeps, repo: DirectMdCartoonRepo, input: ScriptInput): Promise<ScriptResp> {
   if (deps.mode === "dry_run") return { status: 409, body: { error: DRY_RUN_MSG } };
-  const title = input.rangeTitle ?? (input.range ? calcRangeTitle(input.md, input.range.from, input.range.to) : input.fileName);
+  const title = input.title ?? input.rangeTitle ?? (input.range ? calcRangeTitle(input.md, input.range.from, input.range.to) : input.fileName);
   const recordId = await safe(() =>
     repo.insert({ fileName: input.fileName, rangeTitle: title, lineFrom: input.range?.from ?? null, lineTo: input.range?.to ?? null, kind: input.kind, sourceMd: input.md, actor: input.actor ?? null }),
   );
@@ -62,7 +62,7 @@ export async function writeCartoonScript(deps: ScriptDeps, repo: DirectMdCartoon
     if (recordId != null) await safe(() => repo.complete(recordId, r));
   };
   if (deps.mode === "mock") {
-    const script = mockScript(input.fileName, input.md);
+    const script = mockScript(input.fileName, input.md, input.title);
     await done({ script, model: "mock", costUsd: 0 });
     return { status: 200, body: { script, kind: input.kind, model: "mock", mode: "mock", costUsd: 0, recordId } };
   }
