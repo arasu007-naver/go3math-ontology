@@ -86,10 +86,24 @@ test("GET is per user; DELETE removes only current user; logout-independent", as
 test("instagramLoginOf uses only the user's stored token", async () => {
   const s = memoryInstagramTokenStore();
   await saveUserInstagramToken("A", tok("a"), s);
-  const la = await instagramLoginOf("A", "v22.0", s);
+  const la = await instagramLoginOf("A", "v22.0", s, async () => []);
   assert.equal(la?.token.accessToken, "a");
   assert.equal(la?.graphVersion, "v22.0");
   assert.equal(await instagramLoginOf("B", "v22.0", s), null);
+});
+
+test("instagramLoginOf looks accounts up only when the stored token has none", async () => {
+  const s = memoryInstagramTokenStore();
+  const seen: string[] = [];
+  const lookup = async (t: string) => {
+    seen.push(t);
+    return [{ id: "ig2", username: "found" }];
+  };
+  await saveUserInstagramToken("A", { ...tok("a"), instagramAccounts: [] }, s);
+  await saveUserInstagramToken("B", { ...tok("b"), instagramAccounts: [{ id: "ig1" }] }, s);
+  assert.deepEqual((await instagramLoginOf("A", "v22.0", s, lookup))?.token.instagramAccounts, [{ id: "ig2", username: "found" }]);
+  assert.deepEqual((await instagramLoginOf("B", "v22.0", s, lookup))?.token.instagramAccounts, [{ id: "ig1" }]);
+  assert.deepEqual(seen, ["a"]);
 });
 
 test("posts credentials: A gets own accounts, B (no token) not configured, request cookie ignored", async () => {

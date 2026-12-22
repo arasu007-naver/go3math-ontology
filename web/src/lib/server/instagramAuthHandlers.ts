@@ -1,5 +1,6 @@
 import {
   exchangeInstagramCode,
+  fetchInstagramAccounts,
   getInstagramOAuthConfig,
   INSTAGRAM_STATE_COOKIE,
   INSTAGRAM_TOKEN_COOKIE,
@@ -77,7 +78,10 @@ export async function handleInstagramTokenDelete(p: { userId: string; store?: In
 }
 
 // 게시용 자격 증명: 요청 쿠키는 보지 않고 현재 사용자의 저장 토큰만 쓴다.
-export async function instagramLoginOf(userId: string, graphVersion: string, store?: InstagramTokenStore) {
+// 저장할 때 계정을 찾지 못한 토큰은 지금 다시 찾아본다(재로그인 없이 쓸 수 있게).
+export async function instagramLoginOf(userId: string, graphVersion: string, store?: InstagramTokenStore, lookup = fetchInstagramAccounts) {
   const token = await loadUserInstagramToken(userId, store);
-  return token && { token, graphVersion };
+  if (!token) return null;
+  const instagramAccounts = token.instagramAccounts?.length ? token.instagramAccounts : await lookup(token.accessToken, graphVersion);
+  return { token: { ...token, instagramAccounts }, graphVersion };
 }

@@ -187,6 +187,42 @@ export function tokenCookieOptions(expiresIn?: number | null) {
   return oauthCookieOptions(ttl);
 }
 
+// 토큰으로 게시할 수 있는 인스타그램 계정. Facebook 페이지에 연결된 계정과, 페이지 없이 토큰(비즈니스 통합 시스템 사용자)에 바로 배정된 계정을 합친다.
+// 조회에 실패한 쪽은 빈 목록으로 본다.
+export async function fetchInstagramAccounts(
+  accessToken: string,
+  graphVersion?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<InstagramAccountInfo[]> {
+  const version = normalizeGraphVersion(graphVersion);
+  const list = async <T>(path: string): Promise<T[]> => {
+    try {
+      const res = await fetchImpl(`https://graph.facebook.com/${version}/${path}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: "no-store",
+      });
+      if (!res.ok) return [];
+      return ((await res.json()) as { data?: T[] }).data ?? [];
+    } catch {
+      return [];
+    }
+  };
+  type Ig = { id?: string; username?: string; name?: string };
+  const [pages, assigned] = await Promise.all([
+    list<{ id?: string; name?: string; instagram_business_account?: Ig }>("me/accounts?fields=id,name,instagram_business_account{id,username,name}"),
+    list<Ig>("me/assigned_instagram_accounts?fields=id,username"),
+  ]);
+  const found = new Map<string, InstagramAccountInfo>();
+  for (const page of pages) {
+    const ig = page.instagram_business_account;
+    if (ig?.id) found.set(ig.id, { id: ig.id, username: ig.username, name: ig.name, pageId: page.id, pageName: page.name });
+  }
+  for (const ig of assigned) {
+    if (ig.id && !found.has(ig.id)) found.set(ig.id, { id: ig.id, username: ig.username });
+  }
+  return [...found.values()];
+}
+
 export async function exchangeInstagramCode(params: {
   code: string;
   redirectUri: string;
@@ -234,7 +270,6 @@ export async function exchangeInstagramCode(params: {
 
   // Best-effort lookup of Meta user and linked Instagram business accounts (never fails token exchange)
   let metaUser: { id: string; name?: string } | null = null;
-  const instagramAccounts: InstagramAccountInfo[] = [];
 
   try {
     const meRes = await doFetch(`https://graph.facebook.com/${version}/me?fields=id,name`, {
@@ -249,38 +284,7 @@ export async function exchangeInstagramCode(params: {
     // ignore metadata lookup failure
   }
 
-  try {
-    const accountsRes = await doFetch(
-      `https://graph.facebook.com/${version}/me/accounts?fields=id,name,instagram_business_account{id,username,name}`,
-      {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        cache: "no-store",
-      },
-    );
-    if (accountsRes.ok) {
-      const accountsData = (await accountsRes.json().catch(() => null)) as {
-        data?: Array<{
-          id?: string;
-          name?: string;
-          instagram_business_account?: { id?: string; username?: string; name?: string };
-        }>;
-      } | null;
-      for (const page of accountsData?.data ?? []) {
-        const ig = page.instagram_business_account;
-        if (ig?.id) {
-          instagramAccounts.push({
-            id: ig.id,
-            username: ig.username,
-            name: ig.name,
-            pageId: page.id,
-            pageName: page.name,
-          });
-        }
-      }
-    }
-  } catch {
-    // ignore metadata lookup failure
-  }
+  const instagramAccounts = await fetchInstagramAccounts(accessToken, version, doFetch);
 
   return {
     accessToken,

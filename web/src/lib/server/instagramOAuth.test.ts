@@ -6,6 +6,7 @@ import {
   DEFAULT_META_APP_ID,
   DEFAULT_META_INSTAGRAM_CONFIG_ID,
   exchangeInstagramCode,
+  fetchInstagramAccounts,
   getInstagramOAuthConfig,
   INSTAGRAM_CALLBACK_PATH,
   openInstagramToken,
@@ -141,6 +142,19 @@ test("exchangeInstagramCode exchanges code via POST and fetches optional account
   assert.equal(sent.get("code"), "auth-code-xyz");
   assert.equal(sent.get("redirect_uri"), "https://example.com/carton2instagram/callback");
   assert.equal(calls[1].auth, "Bearer SUAT_TOKEN_123");
+});
+
+test("fetchInstagramAccounts merges page-linked and directly assigned accounts, tolerating failures", async () => {
+  const mock = (pages: Response, assigned: Response) =>
+    (async (u: string) => (u.includes("/me/accounts") ? pages : assigned)) as unknown as typeof fetch;
+  const json = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
+  const page = { id: "p1", name: "P", instagram_business_account: { id: "1", username: "a" } };
+
+  assert.deepEqual(await fetchInstagramAccounts("T", "v22.0", mock(json([]), json([{ id: "2", username: "b" }]))), [{ id: "2", username: "b" }]);
+  const both = await fetchInstagramAccounts("T", "v22.0", mock(json([page]), json([{ id: "1", username: "a" }, { id: "2", username: "b" }])));
+  assert.deepEqual(both.map((a) => [a.id, a.pageId]), [["1", "p1"], ["2", undefined]]);
+  assert.deepEqual(await fetchInstagramAccounts("T", "v22.0", mock(json([page]), new Response("{}", { status: 400 }))).then((r) => r.length), 1);
+  assert.deepEqual(await fetchInstagramAccounts("T", "v22.0", (async () => { throw new Error("down"); }) as typeof fetch), []);
 });
 
 test("exchangeInstagramCode throws a clear error when appSecret is missing", async () => {
