@@ -37,6 +37,7 @@ export default function ChatAgentModal({ open, onClose }: { open: boolean; onClo
   const [showRawToken, setShowRawToken] = useState(false);
   const [copied, setCopied] = useState(false);
   const popupTimerRef = useRef<number | null>(null);
+  const popupRef = useRef<Window | null>(null);
 
   if (!open && searchOpen) setSearchOpen(false);
 
@@ -73,6 +74,8 @@ export default function ChatAgentModal({ open, onClose }: { open: boolean; onClo
       }
       setIgLoading(false);
       if (data.ok) {
+        if (popupRef.current && !popupRef.current.closed) popupRef.current.close();
+        popupRef.current = null;
         setIgToken(data.token);
         setIgError(null);
       } else {
@@ -94,6 +97,7 @@ export default function ChatAgentModal({ open, onClose }: { open: boolean; onClo
     setIgLoading(true);
     const startUrl = new URL("/api/instagram/auth/start", window.location.origin).toString();
     const popup = window.open(startUrl, "instagram-oauth", "width=600,height=760,scrollbars=yes,resizable=yes");
+    popupRef.current = popup;
     if (!popup) {
       window.location.assign(startUrl);
       return;

@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy } from "lucide-react";
 import { api } from "@/lib/api";
 import {
   INSTAGRAM_OAUTH_MESSAGE_TYPE,
@@ -12,9 +11,7 @@ import {
 export default function Carton2InstagramCallbackPage() {
   const router = useRouter();
   const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
-  const [token, setToken] = useState<InstagramTokenResult | null>(null);
   const [error, setError] = useState<string>("");
-  const [copied, setCopied] = useState(false);
   const [hasOpener, setHasOpener] = useState(false);
   const startedRef = useRef(false);
 
@@ -73,9 +70,9 @@ export default function Carton2InstagramCallbackPage() {
         if (!res.ok || !data.token) {
           throw new Error(data.error || `토큰 발급 실패 (HTTP ${res.status})`);
         }
-        setToken(data.token);
         setStatus("success");
         notifyOpener({ ok: true, token: data.token });
+        if (window.opener && !window.opener.closed) window.close();
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         setError(msg);
@@ -84,13 +81,6 @@ export default function Carton2InstagramCallbackPage() {
       }
     })();
   }, []);
-
-  async function copyToken() {
-    if (!token?.accessToken) return;
-    await navigator.clipboard.writeText(token.accessToken);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
-  }
 
   return (
     <main className="flex-1 flex items-center justify-center p-4 bg-[#0d0f14] text-gray-100">
@@ -134,66 +124,20 @@ export default function Carton2InstagramCallbackPage() {
           </div>
         )}
 
-        {status === "success" && token && (
+        {status === "success" && (
           <div className="space-y-3">
-            <p className="text-xs text-emerald-400 font-semibold">
-              Instagram 액세스 토큰을 성공적으로 발급받아 저장했습니다.
+            <p data-testid="instagram-callback-success" className="text-xs text-emerald-400 font-semibold">
+              {hasOpener ? "저장했습니다. 창을 닫는 중…" : "Instagram 토큰을 저장했습니다."}
             </p>
-
-            {token.instagramAccounts && token.instagramAccounts.length > 0 && (
-              <div className="rounded-lg border border-white/10 bg-black/30 p-2.5 text-xs space-y-1">
-                <p className="text-[11px] font-semibold text-gray-300">연결된 Instagram 계정</p>
-                {token.instagramAccounts.map((acc) => (
-                  <p key={acc.id} className="text-[11px] text-sky-300">
-                    {acc.username ? `@${acc.username}` : acc.name || acc.id} (ID: {acc.id})
-                  </p>
-                ))}
-              </div>
+            {!hasOpener && (
+              <button
+                type="button"
+                onClick={() => router.push("/")}
+                className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-xs font-semibold text-white"
+              >
+                홈으로 이동
+              </button>
             )}
-
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] text-gray-400">Access Token</span>
-                <button
-                  type="button"
-                  onClick={copyToken}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-white/15 text-[11px] text-gray-200 hover:bg-white/10"
-                >
-                  {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                  {copied ? "복사됨" : "복사"}
-                </button>
-              </div>
-              <textarea
-                readOnly
-                value={token.accessToken}
-                rows={3}
-                data-testid="instagram-callback-token"
-                className="w-full rounded-lg border border-white/10 bg-black/40 p-2 text-[11px] font-mono text-gray-200 break-all"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-gray-500">
-                {token.expiresIn ? `만료: 약 ${Math.round(token.expiresIn / 3600)}시간` : "만료: 시스템 사용자 토큰(장기/무기한)"}
-              </span>
-              {hasOpener ? (
-                <button
-                  type="button"
-                  onClick={() => window.close()}
-                  className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-xs font-semibold text-white"
-                >
-                  창 닫기
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => router.push("/")}
-                  className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-xs font-semibold text-white"
-                >
-                  홈으로 이동
-                </button>
-              )}
-            </div>
           </div>
         )}
       </div>

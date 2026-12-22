@@ -344,6 +344,8 @@
 - **auth**: `web/src/lib/server/auth.ts`
 - **session**: `web/src/lib/server/session.ts`
 - **instagramOAuth**: `web/src/lib/server/instagramOAuth.ts` (별칭: Instagram OAuth 서버 헬퍼)
+- **instagramTokenStore**: `web/src/lib/server/instagramTokenStore.ts` (별칭: Instagram 사용자별 토큰 저장소, saveUserInstagramToken)
+- **kg.instagram_user_tokens**: 사용자(user_id)별 암호화 Instagram 토큰 테이블(처음 쓸 때 instagramTokenStore가 만듦)
 - **instagramAuthStartRoute**: `web/src/app/api/instagram/auth/start/route.ts` (별칭: Instagram 로그인 시작 API)
 - **instagramAuthExchangeRoute**: `web/src/app/api/instagram/auth/exchange/route.ts` (별칭: Instagram 토큰 교환 API)
 - **instagramAuthTokenRoute**: `web/src/app/api/instagram/auth/token/route.ts` (별칭: Instagram 토큰 조회·삭제 API)

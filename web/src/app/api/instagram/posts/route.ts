@@ -1,18 +1,18 @@
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/server/auth";
 import { conceptIdParam, errorResponse } from "@/app/api/c2w/respond";
 import { IgHttpError, instagramState, startInstagramPost, type IgSource } from "@/lib/server/instagramService";
-import { getInstagramOAuthConfig, INSTAGRAM_TOKEN_COOKIE, openInstagramToken } from "@/lib/server/instagramOAuth";
+import { getInstagramOAuthConfig } from "@/lib/server/instagramOAuth";
+import { loadUserInstagramToken } from "@/lib/server/instagramTokenStore";
 import type { IgLogin } from "@/lib/instagram/credentials";
 
 const sourceOf = (v: unknown): IgSource | null => (v === "c2w" || v === "md2cartoon" ? v : null);
 const fail = (e: unknown) => (e instanceof IgHttpError ? NextResponse.json(e.body, { status: e.status }) : errorResponse(e));
 const bad = (m = "잘못된 요청입니다.") => NextResponse.json({ error: m }, { status: 400 });
 
-// Chat Agent 의 Instagram 로그인이 남긴 암호화 쿠키
-async function loginOf(req: Request): Promise<IgLogin | null> {
-  const token = openInstagramToken((await cookies()).get(INSTAGRAM_TOKEN_COOKIE)?.value);
+// Chat Agent 의 Instagram 로그인이 현재 사용자 몫으로 DB 에 남긴 토큰
+async function loginOf(req: Request, userId: string): Promise<IgLogin | null> {
+  const token = await loadUserInstagramToken(userId);
   return token && { token, graphVersion: getInstagramOAuthConfig(req).graphVersion };
 }
 
@@ -25,7 +25,7 @@ export async function GET(req: Request) {
   const id = conceptIdParam(u.searchParams.get("id") ?? "");
   if (!source || !id) return bad();
   try {
-    return NextResponse.json(await instagramState(source, id, await loginOf(req)));
+    return NextResponse.json(await instagramState(source, id, await loginOf(req, s.user.id)));
   } catch (e) {
     return fail(e);
   }
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
   if (b.accountId !== undefined && typeof b.accountId !== "string") return bad();
   if (b.licenseConfirmed !== true) return bad("라이선스 확인이 필요합니다.");
   try {
-    const post = await startInstagramPost({ source, itemId: id, caption: b.caption, allowRepost: b.allowRepost === true, actor: s.user.email || s.user.name || s.user.id, login: await loginOf(req), accountId: b.accountId });
+    const post = await startInstagramPost({ source, itemId: id, caption: b.caption, allowRepost: b.allowRepost === true, actor: s.user.email || s.user.name || s.user.id, login: await loginOf(req, s.user.id), accountId: b.accountId });
     return NextResponse.json({ post }, { status: 202 });
   } catch (e) {
     return fail(e);

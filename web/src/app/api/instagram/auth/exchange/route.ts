@@ -6,10 +6,9 @@ import {
   getInstagramOAuthConfig,
   INSTAGRAM_STATE_COOKIE,
   INSTAGRAM_TOKEN_COOKIE,
-  sealInstagramToken,
-  tokenCookieOptions,
   verifyOAuthState,
 } from "@/lib/server/instagramOAuth";
+import { saveUserInstagramToken } from "@/lib/server/instagramTokenStore";
 
 export async function POST(request: Request) {
   const s = await requireSession();
@@ -44,13 +43,22 @@ export async function POST(request: Request) {
       graphVersion: cfg.graphVersion,
     });
 
+    try {
+      await saveUserInstagramToken(s.user.id, token);
+    } catch (saveErr) {
+      console.error("instagram token save failed:", saveErr instanceof Error ? saveErr.name : "error");
+      const res = NextResponse.json({ error: "Instagram 토큰을 저장하지 못했습니다." }, { status: 502 });
+      res.cookies.delete(INSTAGRAM_STATE_COOKIE);
+      return res;
+    }
+
     const res = NextResponse.json({
       ok: true,
       token,
       redirectUri: verified.redirectUri,
     });
     res.cookies.delete(INSTAGRAM_STATE_COOKIE);
-    res.cookies.set(INSTAGRAM_TOKEN_COOKIE, sealInstagramToken(token), tokenCookieOptions(token.expiresIn));
+    res.cookies.delete(INSTAGRAM_TOKEN_COOKIE);
     return res;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
