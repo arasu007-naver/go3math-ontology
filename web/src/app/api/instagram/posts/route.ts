@@ -3,7 +3,7 @@ import { requireSession } from "@/lib/server/auth";
 import { conceptIdParam, errorResponse } from "@/app/api/c2w/respond";
 import { IgHttpError, instagramState, startInstagramPost, type IgSource } from "@/lib/server/instagramService";
 import { getInstagramOAuthConfig } from "@/lib/server/instagramOAuth";
-import { loadUserInstagramToken } from "@/lib/server/instagramTokenStore";
+import { instagramLoginOf } from "@/lib/server/instagramAuthHandlers";
 import type { IgLogin } from "@/lib/instagram/credentials";
 
 const sourceOf = (v: unknown): IgSource | null => (v === "c2w" || v === "md2cartoon" ? v : null);
@@ -12,8 +12,7 @@ const bad = (m = "잘못된 요청입니다.") => NextResponse.json({ error: m }
 
 // Chat Agent 의 Instagram 로그인이 현재 사용자 몫으로 DB 에 남긴 토큰
 async function loginOf(req: Request, userId: string): Promise<IgLogin | null> {
-  const token = await loadUserInstagramToken(userId);
-  return token && { token, graphVersion: getInstagramOAuthConfig(req).graphVersion };
+  return instagramLoginOf(userId, getInstagramOAuthConfig(req).graphVersion);
 }
 
 // GET /api/instagram/posts?source=c2w|md2cartoon&id=N → 게시 상태·기본 캡션·슬라이드 계획
