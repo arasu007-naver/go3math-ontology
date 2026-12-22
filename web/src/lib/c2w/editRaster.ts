@@ -7,13 +7,13 @@ import { inlineFormulas } from "./latex.ts";
 import { LAYOUT, placeFormulaBox, wrapText, type PanelLayer, type PlacedBubble, type Rect } from "./layout.ts";
 import { mathToSvg } from "./mathSvg.ts";
 import { boardFrameSvg, boardTextImage, bubbleSvg } from "./raster.ts";
-import { EDIT_LIMITS } from "./editLimits.ts";
+import { EDIT_LIMITS, panelHeightError, panelHeightRange } from "./editLimits.ts";
 import { GateError } from "./runner.ts";
 
 export { EDIT_LIMITS };
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-// 편집기에서 내보낸 패널 그림: PNG, 폭 = 웹툰 폭, 높이 200~2,000px, 5MB 이하
+// 편집기에서 내보낸 패널 그림: PNG, 폭 = 웹툰 폭, 높이 = 허용 비율(panelHeightRange), 5MB 이하
 export async function checkUploadPng(bytes: Uint8Array, width: number): Promise<{ height: number } | { error: string }> {
   if (bytes.length > EDIT_LIMITS.maxBytes) return { error: `그림이 ${EDIT_LIMITS.maxBytes / 1024 / 1024}MB 를 넘습니다.` };
   if (bytes.length < 8 || PNG_SIG.some((b, i) => bytes[i] !== b)) return { error: "PNG 그림이 아닙니다." };
@@ -25,7 +25,8 @@ export async function checkUploadPng(bytes: Uint8Array, width: number): Promise<
   }
   if (m.format !== "png" || !m.width || !m.height) return { error: "PNG 그림을 읽을 수 없습니다." };
   if (m.width !== width) return { error: `그림 폭 ${m.width}px 이 웹툰 폭 ${width}px 과 다릅니다.` };
-  if (m.height < EDIT_LIMITS.minHeight || m.height > EDIT_LIMITS.maxHeight) return { error: `그림 높이 ${m.height}px 이 ${EDIT_LIMITS.minHeight}~${EDIT_LIMITS.maxHeight}px 밖입니다.` };
+  const bad = panelHeightError(width, m.height);
+  if (bad) return { error: bad };
   return { height: m.height };
 }
 
@@ -61,7 +62,10 @@ export async function snapshotPanel(o: { png: Uint8Array; base: PanelLayer; bubb
   if (!m || m.format !== "png") throw new Error("편집 그림이 PNG 가 아닙니다.");
   if (m.width !== w || m.height !== h) throw new Error(`편집 그림 ${m.width}×${m.height} 이 패널 ${w}×${h} 와 다릅니다.`);
   const top = Math.round(o.crop.top), bottom = Math.round(o.crop.bottom);
-  if (top < 0 || bottom < 0 || h - top - bottom < EDIT_LIMITS.minHeight) throw new Error(`잘라낸 뒤 높이가 ${EDIT_LIMITS.minHeight}px 보다 작습니다.`);
+  if (top < 0 || bottom < 0) throw new Error("잘라내기 값이 0보다 작습니다.");
+  const kept = h - top - bottom;
+  const bad = panelHeightError(w, kept);
+  if (bad && !(kept === h && h < panelHeightRange(w).min)) throw new Error(bad); // 이미 너무 낮은 기존 패널은 자르지 않으면 그대로 고칠 수 있다
   const png = new Uint8Array(await sharp(o.png).extract({ left: 0, top, width: w, height: h - top - bottom }).png().toBuffer());
   const layer: PanelLayer = { ...o.base, ...(o.bubbles ? { bubbles: o.bubbles.map(toPlaced) } : {}), ...(o.formulas ? { formulas: o.formulas } : {}) };
   return { png, layer: cropLayer(layer, { top, bottom }, h, "drop"), height: h - top - bottom };

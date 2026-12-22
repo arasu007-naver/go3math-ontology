@@ -17,6 +17,7 @@ import FabricCanvasView, { isHandleRole, type FabricCanvasHandle } from "./Fabri
 import type { FabricObject } from "./fabricTypes";
 import { CHALKS, EditorModal, EditorToolbar, FontSizeInput, PRIMARY, SECONDARY } from "./EditorParts";
 import { EDITOR_FONTS, DEFAULT_EDITOR_FONT } from "@/lib/c2w/editorFonts";
+import { panelHeightError, panelHeightRange } from "@/lib/c2w/editLimits";
 import MathInput from "./MathInput";
 import { BOARD_TEXT, NEW_TEXT, useBoardTexts, type RenderBoardTexts } from "./useBoardTexts";
 
@@ -48,7 +49,6 @@ const ALIGNS: { align: TextAlign; label: string; Icon: typeof AlignLeft }[] = [
   { align: "center", label: "가운데 정렬", Icon: AlignCenter },
   { align: "right", label: "오른쪽 정렬", Icon: AlignRight },
 ];
-const MIN_H = 200;
 const BUBBLE_INK = "#111111"; // 글 색이 없는 말풍선의 기본 글자색(서버 INK)
 const BUBBLE_FONT = { min: 8, max: 80 } as const; // Bubble 스키마의 fontSize 범위
 // 다시 그릴 때 글꼴·글자색을 잃지 않게 함께 보낸다(없으면 보내지 않아 기본 그림)
@@ -313,7 +313,10 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
     }
   };
 
-  const maxCrop = height - MIN_H;
+  const range = panelHeightRange(width);
+  const maxCrop = Math.max(0, height - range.min);
+  // 이미 너무 낮은 기존 패널은 자르지 않으면 그대로 저장할 수 있다(서버 snapshotPanel 과 같은 규칙)
+  const heightErr = kept === height && height < range.min ? null : panelHeightError(width, kept);
   const setCropPart = (part: "top" | "bottom", v: number) =>
     setCrop((c) => {
       const other = part === "top" ? c.bottom : c.top;
@@ -324,6 +327,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
     const c = ref.current;
     const s = c?.fabric();
     if (!c || !s) return;
+    if (heightErr) return setErr(`${heightErr} 잘라내기를 조정해 주세요.`);
     setBusy(true);
     setErr(null);
     try {
@@ -489,7 +493,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
             <label className="flex flex-col gap-1">아래 {crop.bottom}px
               <input type="range" min={0} max={maxCrop} step={10} value={crop.bottom} onChange={(e) => setCropPart("bottom", Number(e.target.value))} />
             </label>
-            <span className="text-xs text-gray-500">남는 높이 {kept}px (최소 {MIN_H}px)</span>
+            <span className={`text-xs ${heightErr ? "text-red-600" : "text-gray-500"}`}>남는 높이 {kept}px (허용 {range.min}~{range.max}px)</span>
             {(crop.top > 0 || crop.bottom > 0) && <button type="button" className="self-start text-xs text-blue-700 underline" onClick={() => setCrop({ top: 0, bottom: 0 })}>되돌리기</button>}
           </fieldset>
         </div>

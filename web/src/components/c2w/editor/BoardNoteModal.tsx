@@ -8,6 +8,7 @@ import FabricCanvasView, { type CanvasBackground, type FabricCanvasHandle } from
 import { EditorModal, CHALKS, EditorToolbar, PRIMARY, SECONDARY, pngSize } from "./EditorParts";
 import MathInput from "./MathInput";
 import { altFromCanvas } from "@/lib/c2w/editorAlt";
+import { panelHeightError } from "@/lib/c2w/editLimits";
 
 export type BoardNoteResult = { png: string; canvas: unknown; altText: string };
 type Mode = "board" | "note";
@@ -36,11 +37,11 @@ const LOOK = {
   },
 } as const;
 
-// 새 패널 높이: 4:3 / 1:1 / 3:4 (폭 기준)
+// 새 패널 높이: 4:3 / 1:1 / 4:5 (폭 기준, 인스타그램 허용 비율)
 export const panelHeights = (w: number) => [
   { label: "가로 4:3", h: Math.round((w * 3) / 4) },
   { label: "정사각 1:1", h: w },
-  { label: "세로 3:4", h: Math.round((w * 4) / 3) },
+  { label: "세로 4:5", h: Math.floor((w * 5) / 4) },
 ];
 
 export default function BoardNoteModal({ mode, width, initial, onCancel, onSave }: {
@@ -62,6 +63,8 @@ export default function BoardNoteModal({ mode, width, initial, onCancel, onSave 
   const save = async () => {
     const c = ref.current;
     if (!c) return;
+    const bad = panelHeightError(width, height);
+    if (bad) return setErr(`${bad} 패널 비율을 바꿔 주세요.`);
     setBusy(true);
     setErr(null);
     try {

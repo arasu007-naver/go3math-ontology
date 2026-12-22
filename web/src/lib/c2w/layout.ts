@@ -1,4 +1,5 @@
 import { inlineFormulas } from "./latex.ts";
+import { panelHeightRange } from "./editLimits.ts";
 import type { BubbleKind, Panel, Storyboard } from "./types.ts";
 
 // §10 말풍선 배치·줄바꿈, §11 세로 스크롤 레이아웃. 순수 계산(이미지 합성은 이 결과를 따른다).
@@ -37,7 +38,7 @@ export type PanelLayer = {
 };
 export type Segment = { episodeNo: number; no: number; top: number; height: number; panelIds: string[] };
 export type QaIssue = { panelId: string | null; code:
-    | "bubble_overflow" | "bubble_overlap" | "font_min" | "panel_too_tall" | "segment_cut" | "width" | "alt_missing" | "text_layer_missing"
+    | "bubble_overflow" | "bubble_overlap" | "font_min" | "panel_too_tall" | "panel_ratio" | "segment_cut" | "width" | "alt_missing" | "text_layer_missing"
     | "formula_render_failed" | "formula_overlap" | "segment_too_large"; detail: string };
 export type Layout = { width: number; panels: PanelLayer[]; segments: Segment[]; episodeHeights: Record<number, number>; qa: QaIssue[] };
 
@@ -141,18 +142,21 @@ export function placeBubbles(p: Panel, width: number, height: number, qa: QaIssu
 }
 const round = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) });
 
-// 패널 크기: 실제 이미지가 있으면 그 비율, 없으면 aspect. 폭은 LAYOUT.width 에 맞춘다.
+// 패널 크기: 실제 이미지가 있으면 그 비율, 없으면 aspect. 폭은 LAYOUT.width, 높이는 허용 비율 범위에 맞춘다(넘는 부분은 합성 때 가운데를 남기고 잘린다).
 export function layoutStoryboard(sb: Storyboard, imageSize: (panelId: string) => { width: number; height: number } | null = () => null, width: number = LAYOUT.width): Layout {
   const qa: QaIssue[] = [];
   const panels: PanelLayer[] = [];
   const segments: Segment[] = [];
   const episodeHeights: Record<number, number> = {};
+  const range = panelHeightRange(width);
   for (const e of sb.episodes) {
     let y = 0;
     let seg: Segment | null = null;
     e.panels.forEach((p, i) => {
       const img = imageSize(p.id);
-      const h = Math.round(img ? (width * img.height) / img.width : width / ratio(p.aspect));
+      const want = Math.round(img ? (width * img.height) / img.width : width / ratio(p.aspect));
+      const h = Math.min(range.max, Math.max(range.min, want));
+      if (Math.abs(want - h) > h * 0.02) qa.push({ panelId: p.id, code: "panel_ratio", detail: `패널 높이 ${want}px 을 인스타그램 허용 범위(${range.min}~${range.max}px)에 맞춰 ${h}px 로 바꿨습니다` });
       const gap = i === 0 ? 0 : p.quizRole === "answer" ? LAYOUT.quizAnswerGap : LAYOUT.gap;
       const top = y + gap;
       if (h > LAYOUT.segmentMax) qa.push({ panelId: p.id, code: "panel_too_tall", detail: `패널 높이 ${h}px > ${LAYOUT.segmentMax}px` });

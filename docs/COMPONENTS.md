@@ -32,6 +32,7 @@
 - **MdViewerPage**: `web/src/app/md-viewer/page.tsx`
 - **Md2CartoonPage**: `web/src/app/md2cartoon/page.tsx` (별칭: MD 카툰 페이지)
 - **CartoonViewsPage**: `web/src/app/cartoon-views/page.tsx` (별칭: 게시 카툰 목록·보기·수정 페이지)
+- **Carton2InstagramCallbackPage**: `web/src/app/carton2instagram/callback/page.tsx` (별칭: Instagram OAuth 콜백 페이지, carton2instagram/callback)
 - **NetworkPage**: `web/src/app/network/page.tsx`
 - **NodePage**: `web/src/app/node/page.tsx`
 - **QuizViewerPage**: `web/src/app/quiz-viewer/page.tsx`
@@ -295,7 +296,7 @@
 - **c2wBoardText**: `web/src/lib/c2w/boardText.ts` (별칭: BoardText, defaultBoardTexts, 칠판 글 기본 배치·줄바꿈)
 - **altFromCanvas**: `web/src/lib/c2w/editorAlt.ts` (별칭: 판서·노트 대체 글)
 - **c2wEditPublish**: `web/src/lib/c2w/editPublish.ts` (별칭: publishDraft, 초안 게시, unreferencedEditKeys)
-- **EDIT_LIMITS**: `web/src/lib/c2w/editLimits.ts` (별칭: 뷰어 편집 상한)
+- **EDIT_LIMITS**: `web/src/lib/c2w/editLimits.ts` (별칭: 뷰어 편집 상한, PANEL_RATIO, panelHeightRange, 패널 비율·인스타그램 허용 범위)
 - **draftStore**: `web/src/lib/c2w/server/draftStore.ts` (별칭: 초안 저장소, 초안 판 확인)
 - **c2wBible**: `web/src/lib/c2w/bible.ts` (별칭: DEFAULT_BIBLE, 캐릭터 바이블, sheetSpecs, pickReferences)
 - **c2wBibleRunner**: `web/src/lib/c2w/bibleRunner.ts` (별칭: runBible, approveBible, loadBibleForRender, memoryBibleStore)
@@ -330,6 +331,10 @@
 - **serverConceptOrder**: `web/src/lib/server/conceptOrder.ts`
 - **auth**: `web/src/lib/server/auth.ts`
 - **session**: `web/src/lib/server/session.ts`
+- **instagramOAuth**: `web/src/lib/server/instagramOAuth.ts` (별칭: Instagram OAuth 서버 헬퍼)
+- **instagramAuthStartRoute**: `web/src/app/api/instagram/auth/start/route.ts` (별칭: Instagram 로그인 시작 API)
+- **instagramAuthExchangeRoute**: `web/src/app/api/instagram/auth/exchange/route.ts` (별칭: Instagram 토큰 교환 API)
+- **instagramAuthTokenRoute**: `web/src/app/api/instagram/auth/token/route.ts` (별칭: Instagram 토큰 조회·삭제 API)
 - **requestGuards**: `web/src/lib/server/requestGuards.ts`
 - **remoteText**: `web/src/lib/server/remoteText.ts`
 - **API 라우트 루트**: `web/src/app/api`
@@ -339,6 +344,7 @@
 - **c2wCartoonFonts**: `web/assets/c2w/fonts` (별칭: 서버 그림 글꼴 파일; `web/src/lib/c2w/fontEnv.ts` 가 fontconfig 에 등록)
 
 - **bookIndices**: `web/src/lib/bookIndices.ts`
+- **instagramOAuthTypes**: `web/src/lib/instagramOAuthTypes.ts` (별칭: Instagram OAuth 메시지·토큰 타입)
 - **imageSourceFormat**: `web/src/lib/imageSource.ts` (별칭: 이미지 복사 문자열)
 - **imageDownload**: `web/src/lib/imageDownload.ts` (별칭: 이미지 다운로드 핸들러, handleImageDownload, copyNameAndDownload)
 - **bookIndicesFile**: `web/src/lib/bookIndicesFile.ts`

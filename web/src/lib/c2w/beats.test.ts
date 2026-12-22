@@ -83,7 +83,7 @@ test("프롬프트: 템플릿별 지시문·스키마·버전", () => {
   assert.match(outlineRequest(b).system, /hook → intuition/);
   const o = outlineOf([["overview"], ["item", 1], ["item", 2], ["recap"]]) as unknown as Outline;
   const s = scriptRequest(b, o, LIST_MS);
-  assert.equal(s.promptVersion, "c2w-script-v3+ms+list");
+  assert.equal(s.promptVersion, "c2w-script-v4+ms+list");
   assert.ok(!s.system.includes("summary_quiz"));
 });
 

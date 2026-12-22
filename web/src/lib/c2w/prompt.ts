@@ -5,7 +5,7 @@ import { unitListText, type MsUnit, type UnitStoryboard } from "./msUnits.ts";
 import { BEATS, BUBBLE_KINDS, ISSUE_TYPES, SHOTS, type BeatKind, type ConceptBundle, type Issue, type Outline, type Storyboard, type TextRequest } from "./types.ts";
 
 // §5~§7 프롬프트. 버전을 바꾸면 멱등 키가 바뀌어 다시 만든다.
-export const PROMPT_VERSIONS = { outline: "c2w-outline-v3", script: "c2w-script-v3", verify: "c2w-verify-v1", revise: "c2w-revise-v3" } as const; // v2: 판서 패널·순서 situation, v3: 원고 내용을 바꾸지 않는다·원고 대사 그대로(단위 번호)
+export const PROMPT_VERSIONS = { outline: "c2w-outline-v3", script: "c2w-script-v4", verify: "c2w-verify-v1", revise: "c2w-revise-v4" } as const; // v2: 판서 패널·순서 situation, v3: 원고 내용을 바꾸지 않는다·원고 대사 그대로(단위 번호), v4: 패널 비율을 인스타그램 허용 범위로
 
 const AUDIENCE = `독자: 한국 고등학생(수능 준비). 휴대폰 세로 스크롤 웹툰. 말투는 친근하지만 정확하게.
 캐릭터(고정, D4): seoyeon(질문하는 학생), minjun(설명하는 학생), teacher(선생님).

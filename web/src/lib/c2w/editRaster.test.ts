@@ -69,14 +69,14 @@ test("snapshotPanel: 편집기 스냅숏을 그대로 잘라 패널 그림으로
 test("snapshotPanel: 스냅숏이 PNG 가 아니거나 패널 크기와 다르거나 잘라낸 뒤 너무 낮으면 오류", async () => {
   await assert.rejects(snapshotPanel({ png: await solid(800, 600, "#fff", "jpeg"), base: baseLayer(), bubbles: null, crop: { top: 0, bottom: 0 } }), /PNG/);
   await assert.rejects(snapshotPanel({ png: await solid(800, 500), base: baseLayer(), bubbles: null, crop: { top: 0, bottom: 0 } }), /800×600/);
-  await assert.rejects(snapshotPanel({ png: await solid(800, 600), base: baseLayer(), bubbles: null, crop: { top: 300, bottom: 150 } }), /200px/);
+  await assert.rejects(snapshotPanel({ png: await solid(800, 600), base: baseLayer(), bubbles: null, crop: { top: 300, bottom: 150 } }), /419~1000px/);
 });
 
 test("snapshotPanel: 텍스트 층 — 편집기 말풍선(있으면) 또는 기존 층을 잘라내기에 맞춰 옮기고, 잘림선에 걸친 것은 뺀다", async () => {
   const bubbles = [{ speaker: "t", kind: "speech" as const, text: "안쪽", rect: { x: 40, y: 200, w: 300, h: 90 } }, { speaker: "t", kind: "speech" as const, text: "걸침", rect: { x: 40, y: 480, w: 300, h: 90 } }];
-  const a = await snapshotPanel({ png: await solid(800, 600), base: baseLayer([placed(50, "옛 말풍선")]), bubbles, crop: { top: 100, bottom: 100 } });
+  const a = await snapshotPanel({ png: await solid(800, 600), base: baseLayer([placed(50, "옛 말풍선")]), bubbles, crop: { top: 100, bottom: 50 } });
   assert.deepEqual(a.layer.bubbles.map((b) => [b.text, b.rect.y]), [["안쪽", 100]]);
-  assert.equal(a.layer.height, 400);
+  assert.equal(a.layer.height, 450);
   const b = await snapshotPanel({ png: await solid(800, 600), base: baseLayer([placed(150, "구운 말풍선"), placed(20, "위 걸침")]), bubbles: null, crop: { top: 50, bottom: 0 } });
   assert.deepEqual(b.layer.bubbles.map((x) => [x.text, x.rect.y]), [["구운 말풍선", 100]]);
 });

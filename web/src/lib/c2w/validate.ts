@@ -7,7 +7,7 @@ export const PANEL_RANGE = { min: 12, max: 24 }; // D1: 1화 12~24컷
 export const MAX_EPISODES = 3;
 export const MAX_BUBBLES = 3;
 // §9.2 이미지 모델이 지원하는 비율
-export const ASPECTS = ["1:1", "4:3", "3:4", "2:3", "3:2", "16:9", "9:16", "1:4", "4:1"];
+export const ASPECTS = ["1:1", "4:3", "3:2", "16:9", "4:5"]; // 인스타그램 게시물 허용 범위(PANEL_RATIO) 안의 비율만
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === "string";
