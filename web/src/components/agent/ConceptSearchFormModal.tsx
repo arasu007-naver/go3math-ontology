@@ -118,7 +118,6 @@ export default function ConceptSearchFormModal({ open, onClose }: { open: boolea
                   </span>
                 </div>
                 <UnitChanger
-                  className="-mt-5"
                   conceptId={Number(it.id.replace(/^concept:/, ""))}
                   currentUnitId={it.unitId ?? null}
                   onChanged={() => search(lastQuery.current)}
