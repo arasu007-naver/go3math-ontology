@@ -10,6 +10,7 @@ import { pgMdCartoonRepo } from "@/lib/server/mdCartoonRepo";
 import { parseManifest } from "@/lib/md2cartoon/publish";
 import { defaultCaption, PlanError, planSlides, validateCaption, type PlanCode, type Slide } from "@/lib/instagram/carousel";
 import { composeSlide } from "@/lib/instagram/image";
+import { pickAccount, resolveInstagramAuth, type IgLogin } from "@/lib/instagram/credentials";
 import { createGraphClient, InstagramError, mockGraphClient, type GraphClient } from "@/lib/instagram/graph";
 
 type Env = Record<string, string | undefined>;
@@ -56,7 +57,6 @@ const db = async () => {
 };
 
 export const igMock = (env: Env = process.env) => env.INSTAGRAM_MOCK === "1";
-export const igConfigured = (env: Env = process.env) => igMock(env) || !!(env.INSTAGRAM_ACCESS_TOKEN && env.INSTAGRAM_USER_ID);
 const STALE_MS = 15 * 60 * 1000;
 
 type Source = { title: string; version: number; manifestKey: string; panels: Manifest["panels"]; storage: ObjectStorage };
@@ -112,7 +112,8 @@ async function expireStale(source: IgSource, itemId: number) {
   );
 }
 
-export async function instagramState(source: IgSource, itemId: number, env: Env = process.env) {
+export async function instagramState(source: IgSource, itemId: number, login: IgLogin | null, env: Env = process.env) {
+  const auth = resolveInstagramAuth(env, login);
   const src = await loadSource(source, itemId, env);
   await expireStale(source, itemId);
   let slideCount = 0, panelsPerSlide = 1, blocked: PlanCode | null = null, blockedMessage: string | null = null;
@@ -128,7 +129,9 @@ export async function instagramState(source: IgSource, itemId: number, env: Env 
   const rows = (await (await db()).query(`SELECT * FROM kg.instagram_posts WHERE source = $1 AND item_id = $2 ORDER BY id DESC`, [source, itemId])).rows;
   const views = rows.map((x) => toView(x, src.manifestKey));
   return {
-    configured: igConfigured(env),
+    configured: igMock(env) || auth.ok,
+    notConfiguredReason: auth.ok ? null : auth.reason,
+    accounts: auth.ok ? auth.accounts : [],
     mock: igMock(env),
     item: { title: src.title, version: src.version, panelCount: src.panels.length, slideCount, panelsPerSlide, blocked, blockedMessage },
     defaultCaption: defaultCaption(src.title, env.INSTAGRAM_CAPTION_SUFFIX),
@@ -140,12 +143,19 @@ export async function instagramState(source: IgSource, itemId: number, env: Env 
 const locks = new Set<string>();
 
 export async function startInstagramPost(
-  a: { source: IgSource; itemId: number; caption: string; allowRepost: boolean; actor: string },
+  a: { source: IgSource; itemId: number; caption: string; allowRepost: boolean; actor: string; login: IgLogin | null; accountId?: string },
   env: Env = process.env,
   deps: { graph?: GraphClient; background?: boolean } = {},
 ): Promise<PostView> {
   const { source, itemId } = a;
-  if (!igConfigured(env)) throw new IgHttpError(503, "인스타그램 설정(INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_USER_ID)이 없습니다.", { code: "not_configured" });
+  let creds: Creds | null = null; // 모킹이면 없음
+  if (!igMock(env)) {
+    const auth = resolveInstagramAuth(env, a.login);
+    if (!auth.ok) throw new IgHttpError(503, auth.reason, { code: "not_configured" });
+    const account = pickAccount(auth.accounts, a.accountId);
+    if (!account) throw new IgHttpError(400, "게시할 인스타그램 계정을 다시 선택하세요.", { code: "account_required" });
+    creds = { baseUrl: auth.baseUrl, userId: account.id, token: auth.token };
+  }
   const caption = a.caption.trim();
   const v = validateCaption(caption);
   if (!v.ok) throw new IgHttpError(400, v.error!);
@@ -178,7 +188,7 @@ export async function startInstagramPost(
   }
   const lockKey = `${source}:${itemId}`;
   locks.add(lockKey);
-  const job = runPost(Number(row.id), source, itemId, src, slides, caption, env, deps.graph).finally(() => locks.delete(lockKey));
+  const job = runPost(Number(row.id), source, itemId, src, slides, caption, env, creds, deps.graph).finally(() => locks.delete(lockKey));
   if (deps.background === false) await job;
   else void job.catch(() => undefined);
   return toView(row, src.manifestKey);
@@ -194,10 +204,12 @@ function signedUrl(env: Env, key: string, ttl: number): Promise<string> {
   return getSignedUrl(client, new GetObjectCommand({ Bucket: env.S3_BUCKET || "qoollastorage", Key: key.normalize("NFC") }), { expiresIn: ttl });
 }
 
-async function runPost(id: number, source: IgSource, itemId: number, src: Source, slides: Slide[], caption: string, env: Env, injected?: GraphClient) {
+type Creds = { baseUrl: string; userId: string; token: string };
+
+async function runPost(id: number, source: IgSource, itemId: number, src: Source, slides: Slide[], caption: string, env: Env, creds: Creds | null, injected?: GraphClient) {
   const pool = await db();
   try {
-    const mock = igMock(env);
+    const mock = !creds;
     const ttl = Number(env.INSTAGRAM_MEDIA_URL_TTL_SEC) || 3600;
     const out: { imageUrl: string; altText: string }[] = [];
     for (let i = 0; i < slides.length; i++) {
@@ -212,16 +224,13 @@ async function runPost(id: number, source: IgSource, itemId: number, src: Source
       await src.storage.put(key, jpg, "image/jpeg");
       out.push({ imageUrl: mock ? `mock://instagram/${key}` : await signedUrl(env, key, ttl), altText: slides[i].alt });
     }
-    const graph = injected ?? (mock ? mockGraphClient() : createGraphClient({
-      baseUrl: env.INSTAGRAM_GRAPH_BASE || "https://graph.instagram.com/v24.0", userId: env.INSTAGRAM_USER_ID!, token: env.INSTAGRAM_ACCESS_TOKEN!, fetch: (u, i) => fetch(u, i),
-    }));
+    const graph = injected ?? (mock ? mockGraphClient() : createGraphClient({ ...creds, fetch: (u, i) => fetch(u, i) }));
     const r = await graph.publishCarousel({ slides: out, caption, isAiGenerated: true });
     await pool.query(`UPDATE kg.instagram_posts SET status = 'published', media_id = $2, permalink = $3, container_id = $4, finished_at = now() WHERE id = $1`, [id, r.mediaId, r.permalink, r.containerId]);
   } catch (e) {
     const errStep = e instanceof InstagramError ? e.step : "prepare";
     let msg = e instanceof Error ? e.message : String(e);
-    const t = env.INSTAGRAM_ACCESS_TOKEN;
-    if (t) msg = msg.split(t).join("***");
+    if (creds) msg = msg.split(creds.token).join("***");
     await pool.query(`UPDATE kg.instagram_posts SET status = 'failed', error = $2, error_step = $3, finished_at = now() WHERE id = $1`, [id, msg.slice(0, 300), errStep]).catch(() => undefined);
   }
 }

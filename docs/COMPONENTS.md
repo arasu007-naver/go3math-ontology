@@ -58,6 +58,7 @@
 - **instagramCarousel**: `web/src/lib/instagram/carousel.ts` (별칭: planSlides, validateCaption)
 - **instagramImage**: `web/src/lib/instagram/image.ts` (별칭: composeSlide)
 - **instagramGraph**: `web/src/lib/instagram/graph.ts` (별칭: publishCarousel, mockGraphClient)
+- **instagramCredentials**: `web/src/lib/instagram/credentials.ts` (별칭: resolveInstagramAuth, pickAccount, 게시 계정 고르기)
 - **instagramService**: `web/src/lib/server/instagramService.ts` (별칭: startInstagramPost)
 - **instagramPostsRoute**: `web/src/app/api/instagram/posts/route.ts`
 - **kg.instagram_posts**: 인스타그램 게시 기록 테이블(처음 쓸 때 instagramService가 만듦, (source,item_id,manifest_key) 부분 유니크)
