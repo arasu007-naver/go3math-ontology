@@ -1,3 +1,4 @@
+import { unitNameField } from "@/lib/server/conceptSearchUnit";
 import { withReadOnly } from "@/lib/graphDb";
 import { conceptStatementView, stripHtml } from "@/lib/server/legacyDb";
 import { FIRST_SOURCE_ID } from "@/lib/textbookSource";
@@ -1388,7 +1389,7 @@ export async function searchGraphNodes(query: string, limit = 30): Promise<Graph
           title: stripHtml(r.title) || `개념 #${r.source_id}`,
           subtitle: `개념 #${r.source_id}${r.concept_type ? ` · ${r.concept_type}` : ""}${r.unit_name ? ` → ${r.unit_name}` : ""}`,
           unitId: r.unit_id ?? undefined,
-          ...(r.unit_name ? { unitName: r.unit_name } : {}),
+          ...unitNameField(r.unit_name),
         });
       }
     }
