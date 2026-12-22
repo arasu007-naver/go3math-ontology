@@ -21,6 +21,7 @@ export default function ConceptSearchFormModal({ open, onClose }: { open: boolea
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lastQuery = useRef("");
+  const reqSeq = useRef(0);
 
   useEffect(() => {
     if (!open) return;
@@ -32,17 +33,20 @@ export default function ConceptSearchFormModal({ open, onClose }: { open: boolea
   }, [open, onClose]);
 
   async function search(q: string) {
+    const seq = ++reqSeq.current;
     setLoading(true);
     setError(null);
     try {
       const r = await api(`/api/graph/search?q=${encodeURIComponent(q)}&limit=100`);
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error ?? `검색 실패 (HTTP ${r.status})`);
+      if (seq !== reqSeq.current) return;
       setItems(((d.items ?? []) as ConceptItem[]).filter((i) => i.nodeType === "concept"));
     } catch (e) {
+      if (seq !== reqSeq.current) return;
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (seq === reqSeq.current) setLoading(false);
     }
   }
 
