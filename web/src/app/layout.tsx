@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Script from "next/script";
 import "./globals.css";
+import { ChatAgentFab } from "@/components/agent/ChatAgentModal";
 
 export const metadata: Metadata = {
   title: "Go3 Math Ontology · 도서 그래프 입력",
@@ -18,6 +19,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="h-screen flex flex-col overflow-hidden">
         {children}
+        <ChatAgentFab />
         <Script id="mathjax-config" strategy="beforeInteractive">
           {`window.MathJax = {
             tex: {

@@ -41,6 +41,8 @@
 
 ## 공용 UI
 
+- **ChatAgentModal**: `web/src/components/agent/ChatAgentModal.tsx` (별칭: ChatAgentFab, Chat Agent FAB)
+- **ConceptSearchFormModal**: `web/src/components/agent/ConceptSearchFormModal.tsx` (별칭: 개념 검색 모달)
 - **AgentChat**: `web/src/components/AgentChat.tsx`
 - **AppHeader**: `web/src/components/AppHeader.tsx`
 - **BookBars**: `web/src/components/BookBars.tsx`
@@ -97,6 +99,7 @@
 - **GraphExplorer**: `web/src/components/graph/GraphExplorer.tsx`
 - **GraphCanvas**: `web/src/components/graph/GraphCanvas.tsx`
 - **GraphInspector**: `web/src/components/graph/GraphInspector.tsx`
+- **UnitChanger**: `web/src/components/graph/UnitChanger.tsx` (별칭: 단원 변경 버튼)
 - **GraphLeftSidebar**: `web/src/components/graph/GraphLeftSidebar.tsx`
 - **GraphLegendBar**: `web/src/components/graph/GraphLegendBar.tsx`
 - **GraphToolbar**: `web/src/components/graph/GraphToolbar.tsx`

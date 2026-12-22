@@ -1296,6 +1296,7 @@ export type GraphSearchItem = {
   title: string;
   subtitle: string;
   unitId?: string;
+  unitName?: string;
   bookStem?: string;
 };
 
@@ -1387,6 +1388,7 @@ export async function searchGraphNodes(query: string, limit = 30): Promise<Graph
           title: stripHtml(r.title) || `개념 #${r.source_id}`,
           subtitle: `개념 #${r.source_id}${r.concept_type ? ` · ${r.concept_type}` : ""}${r.unit_name ? ` → ${r.unit_name}` : ""}`,
           unitId: r.unit_id ?? undefined,
+          ...(r.unit_name ? { unitName: r.unit_name } : {}),
         });
       }
     }
