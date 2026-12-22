@@ -51,6 +51,13 @@
 - **ImageSourceModal**: `web/src/components/md-viewer/ImageSourceModal.tsx` (별칭: 이미지 소스 모달)
 - **Md2CartoonClient**: `web/src/components/md2cartoon/Md2CartoonClient.tsx`
 - **CartoonViewsClient**: `web/src/components/md2cartoon/CartoonViewsClient.tsx` (별칭: 카툰 목록 클라이언트, /cartoon-views)
+- **InstagramPublishButton**: `web/src/components/instagram/InstagramPublishButton.tsx` (별칭: instagram 게시 버튼, 캐러셀 게시 확인 창)
+- **instagramCarousel**: `web/src/lib/instagram/carousel.ts` (별칭: planSlides, validateCaption)
+- **instagramImage**: `web/src/lib/instagram/image.ts` (별칭: composeSlide)
+- **instagramGraph**: `web/src/lib/instagram/graph.ts` (별칭: publishCarousel, mockGraphClient)
+- **instagramService**: `web/src/lib/server/instagramService.ts` (별칭: startInstagramPost)
+- **instagramPostsRoute**: `web/src/app/api/instagram/posts/route.ts`
+- **kg.instagram_posts**: 인스타그램 게시 기록 테이블(처음 쓸 때 instagramService가 만듦, (source,item_id,manifest_key) 부분 유니크)
 - **WebtoonResultModal**: `web/src/components/md2cartoon/WebtoonResultModal.tsx` (별칭: md2cartoon 웹툰 결과 모달)
 - **DocListBar / DirectFilesBar**: `web/src/components/md-viewer/DocBars.tsx` (별칭: 문서 목록 Pagination, 직접 로드한 파일 Pagination)
 - **MdRenderedView**: `web/src/components/md-viewer/MdRender.tsx`

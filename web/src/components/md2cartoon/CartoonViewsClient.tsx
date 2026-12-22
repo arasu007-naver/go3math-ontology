@@ -3,6 +3,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import InstagramPublishButton from "@/components/instagram/InstagramPublishButton";
 import ViewerEditClient from "@/components/c2w/ViewerEditClient";
 import { api } from "@/lib/api";
 import { cartoonViewsState, pageButtons } from "@/lib/md2cartoon/uiLogic";
@@ -132,9 +133,12 @@ export default function CartoonViewsClient() {
                 <div className="min-w-0 truncate text-sm font-semibold text-gray-100">
                   {shown?.title ?? selected?.title ?? ""} <span className="text-xs font-normal text-gray-400">v{shown?.version ?? selected?.version ?? ""}</span>
                 </div>
-                <button type="button" data-testid="cv-edit-btn" disabled={!shown} onClick={() => go(page, selectedId, true)} className="shrink-0 rounded border border-white/20 px-2 py-0.5 text-xs text-gray-200 hover:bg-white/10 disabled:opacity-40">
-                  수정
-                </button>
+                <div className="flex gap-2 shrink-0">
+                  <button type="button" data-testid="cv-edit-btn" disabled={!shown} onClick={() => go(page, selectedId, true)} className="shrink-0 rounded border border-white/20 px-2 py-0.5 text-xs text-gray-200 hover:bg-white/10 disabled:opacity-40">
+                    수정
+                  </button>
+                  <InstagramPublishButton source="md2cartoon" itemId={selectedId} testId="cv-instagram-btn" disabled={!shown} />
+                </div>
               </div>
               {detailErr && <p className="px-4 text-sm text-red-300" role="alert">{detailErr}</p>}
               {shown?.episodes.map((ep) => (
