@@ -13,7 +13,7 @@ type State = {
 };
 
 // 게시된 카툰 한 편을 인스타그램 캐러셀로 올리는 공용 버튼 + 확인 창(c2w 뷰어·md 카툰 보기가 함께 쓴다)
-export default function InstagramPublishButton({ source, itemId, testId, disabled }: { source: "c2w" | "md2cartoon"; itemId: number; testId: string; disabled?: boolean }) {
+export default function InstagramPublishButton({ source, itemId, testId, disabled, label = "instagram" }: { source: "c2w" | "md2cartoon"; itemId: number; testId: string; disabled?: boolean; label?: string }) {
   const [st, setSt] = useState<State | null>(null);
   const [open, setOpen] = useState(false);
   const [caption, setCaption] = useState("");
@@ -87,7 +87,7 @@ export default function InstagramPublishButton({ source, itemId, testId, disable
   return (
     <span className="inline-flex items-center gap-2">
       <button type="button" data-testid={testId} disabled={btnDisabled} title={title} onClick={openDialog} className="shrink-0 rounded border border-white/20 px-2 py-0.5 text-xs text-gray-200 hover:bg-white/10 disabled:opacity-40">
-        instagram
+        {label}
       </button>
       {publishing && <span data-testid="ig-status" role="status" className="text-xs text-gray-300">인스타그램에 게시 중…</span>}
       {done && (

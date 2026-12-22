@@ -74,6 +74,43 @@ export async function publishedWebtoonView(conceptId: number, version: number | 
   };
 }
 
+export type PublishedWebtoonEntry = { id: number; title: string; conceptTitle: string; version: number; panelCount: number; thumbnailAssetId: number | null; publishedAt: string };
+
+// 활성 게시본 목록(/cartoon 통합 페이지). 최근 게시 먼저
+export async function listPublishedWebtoons(page: number, pageSize: number): Promise<{ entries: PublishedWebtoonEntry[]; page: number; total: number; total_pages: number }> {
+  const pg = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1;
+  const size = Number.isFinite(pageSize) ? Math.min(50, Math.max(1, Math.floor(pageSize))) : 10;
+  await ensureC2wColumns(db());
+  const t = await db().query(`SELECT count(*)::int AS n FROM ${KG_C2W.webtoons} w JOIN ${KG.concepts} c ON c.id = w.concept_id WHERE w.is_active`);
+  const total = Number(t.rows[0]?.n ?? 0);
+  const r = await db().query(
+    `SELECT w.concept_id, w.version, w.panel_count, w.published_at, w.title AS webtoon_title, c.title,
+            (SELECT max(a.id) FROM ${C2W.asset} a WHERE a.storage_key = w.thumbnail_key) AS thumb_id
+       FROM ${KG_C2W.webtoons} w JOIN ${KG.concepts} c ON c.id = w.concept_id
+      WHERE w.is_active
+      ORDER BY w.published_at DESC, w.id DESC
+      OFFSET $1 LIMIT $2`,
+    [(pg - 1) * size, size]
+  );
+  return {
+    entries: r.rows.map((row) => {
+      const conceptTitle = String(row.title ?? "").replace(/<[^>]*>/g, "").trim();
+      return {
+        id: Number(row.concept_id),
+        title: row.webtoon_title?.trim() || conceptTitle,
+        conceptTitle,
+        version: Number(row.version),
+        panelCount: Number(row.panel_count),
+        thumbnailAssetId: row.thumb_id == null ? null : Number(row.thumb_id),
+        publishedAt: new Date(row.published_at).toISOString(),
+      };
+    }),
+    page: pg,
+    total,
+    total_pages: Math.ceil(total / size),
+  };
+}
+
 // 되돌리기(웹): 이전 게시 버전을 새 버전으로 다시 게시한다(현재 버전은 내려간다). 작업 이력(job_run kind=publish)에 남긴다.
 export async function rollbackWebtoon(conceptId: number, version: number, actor: string): Promise<{ version: number }> {
   if (isRunning(conceptId)) throw new GateError("실행 중에는 되돌릴 수 없습니다.");

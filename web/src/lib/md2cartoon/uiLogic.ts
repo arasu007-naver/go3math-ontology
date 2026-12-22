@@ -55,6 +55,11 @@ export function cartoonViewsState(sp: { page?: string | null; id?: string | null
   return { page: page ?? 1, id: page == null && sp.page != null ? null : id, edit: sp.edit === "1" && id != null };
 }
 
+// /cartoon URL 상태. src 는 md 가 아니면 concept, 나머지는 cartoonViewsState 와 같다
+export function cartoonPageState(sp: { src?: string | null; page?: string | null; id?: string | null; edit?: string | null }): { src: "concept" | "md"; page: number; id: number | null; edit: boolean } {
+  return { src: sp.src === "md" ? "md" : "concept", ...cartoonViewsState(sp) };
+}
+
 // 최대 10개 창(현재 페이지가 가운데 오도록)
 export function pageButtons(current: number, totalPages: number, windowSize = 10): number[] {
   if (totalPages < 1) return [];
