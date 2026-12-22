@@ -1,6 +1,9 @@
 import { withReadOnly } from "@/lib/graphDb";
 import { conceptStatementView, stripHtml } from "@/lib/server/legacyDb";
+import { FIRST_SOURCE_ID } from "@/lib/textbookSource";
 
+// 그래프에 보이는 개념: 원본이 있는 개념과 교과서 문답으로 추가한 개념. 흡수된 개념(-원본 id)·수리논술(-100001~)은 뺀다
+const shownConcept = (alias: "" | "mc.") => `(${alias}source_id > 0 OR ${alias}source_id <= ${FIRST_SOURCE_ID})`;
 
 export type GraphNodeType =
   | "level"
@@ -140,7 +143,7 @@ export async function getGraphOverview(opts: {
     let activeConceptEdgeCount = 0;
     let conceptPrereqCount = 0;
     if (reg.mc) {
-      conceptCount = (await c.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM kg.math_concepts WHERE source_id > 0`)).rows[0].n;
+      conceptCount = (await c.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM kg.math_concepts WHERE ${shownConcept("")}`)).rows[0].n;
     }
     if (reg.cue) {
       activeConceptEdgeCount = (await c.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM kg.concept_unit_edges WHERE is_active = true`)).rows[0].n;
@@ -328,7 +331,7 @@ export async function getGraphOverview(opts: {
                  ce.judged_by
             FROM kg.concept_unit_edges ce
             JOIN kg.math_concepts mc ON mc.id = ce.concept_id
-           WHERE ce.is_active = true AND mc.source_id > 0
+           WHERE ce.is_active = true AND ${shownConcept("mc.")}
            ORDER BY ce.is_primary DESC, mc.id ASC
            LIMIT 600
         `)
@@ -561,7 +564,7 @@ export async function getNodeSubgraph(opts: {
               FROM kg.concept_unit_edges ce
               JOIN kg.math_concepts mc ON mc.id = ce.concept_id
              WHERE ce.is_active = true
-               AND mc.source_id > 0
+               AND ${shownConcept("mc.")}
                AND ce.unit_id IN (SELECT uid FROM target_units)
              ORDER BY (ce.unit_id = $1) DESC, ce.is_primary DESC, mc.id ASC
              LIMIT $2
@@ -1177,7 +1180,7 @@ export async function getGraphNodeDetail(id: string) {
                   JOIN kg.math_concepts mc ON mc.id = ce.concept_id
                   LEFT JOIN kg.nodes un ON un.id = ce.unit_id
                  WHERE ce.is_active = true
-                   AND mc.source_id > 0
+                   AND ${shownConcept("mc.")}
                    AND ce.unit_id IN (SELECT uid FROM target_units)
                  ORDER BY (ce.unit_id = $1) DESC, ce.is_primary DESC, mc.id ASC
                  LIMIT 120
@@ -1370,7 +1373,7 @@ export async function searchGraphNodes(query: string, limit = 30): Promise<Graph
                  ${reg.cue ? `(SELECT ce.unit_id FROM kg.concept_unit_edges ce WHERE ce.concept_id = mc.id AND ce.is_active = true ORDER BY ce.is_primary DESC LIMIT 1)` : `NULL`} AS unit_id,
                  ${reg.cue ? `(SELECT n.props->>'name' FROM kg.concept_unit_edges ce JOIN kg.nodes n ON n.id = ce.unit_id WHERE ce.concept_id = mc.id AND ce.is_active = true ORDER BY ce.is_primary DESC LIMIT 1)` : `NULL`} AS unit_name
             FROM kg.math_concepts mc
-           WHERE mc.source_id > 0
+           WHERE ${shownConcept("mc.")}
              AND (mc.title ILIKE $1 OR mc.source_id::text = $2)
            ORDER BY (mc.source_id::text = $2) DESC, mc.id ASC
            LIMIT $3

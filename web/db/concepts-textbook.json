@@ -1,0 +1,3791 @@
+{
+ "judgedBy": "seed:textbook-qa",
+ "concepts": [
+  {
+   "key": "공통수학1-1",
+   "conceptId": 54,
+   "sourceId": null,
+   "unit": "L4-HCM1-01",
+   "conceptType": "DEFINITION",
+   "title": "다항식의 정리",
+   "note": "",
+   "qa": [
+    "공통수학1:1",
+    "공통수학1:2"
+   ]
+  },
+  {
+   "key": "공통수학1-3",
+   "conceptId": 56,
+   "sourceId": null,
+   "unit": "L4-HCM1-01",
+   "conceptType": "PRINCIPLE",
+   "title": "다항식의 덧셈과 뺄셈",
+   "note": "",
+   "qa": [
+    "공통수학1:3"
+   ]
+  },
+  {
+   "key": "공통수학1-4",
+   "conceptId": 362,
+   "sourceId": null,
+   "unit": "L4-HCM1-01",
+   "conceptType": "PRINCIPLE",
+   "title": "다항식의 곱셈",
+   "note": "",
+   "qa": [
+    "공통수학1:4"
+   ]
+  },
+  {
+   "key": "공통수학1-5",
+   "conceptId": null,
+   "sourceId": -200001,
+   "unit": "L4-HCM1-01",
+   "conceptType": "PRINCIPLE",
+   "title": "곱셈 공식의 변형",
+   "note": "기존 \"곱셈 공식\"은 공식 목록이라 덮어쓰지 않음",
+   "qa": [
+    "공통수학1:5"
+   ]
+  },
+  {
+   "key": "공통수학1-6",
+   "conceptId": 57,
+   "sourceId": null,
+   "unit": "L4-HCM1-01",
+   "conceptType": "PRINCIPLE",
+   "title": "다항식의 나눗셈",
+   "note": "",
+   "qa": [
+    "공통수학1:6",
+    "공통수학1:7",
+    "공통수학1:8"
+   ]
+  },
+  {
+   "key": "공통수학1-9",
+   "conceptId": 364,
+   "sourceId": null,
+   "unit": "L4-HCM1-02",
+   "conceptType": "PRINCIPLE",
+   "title": "조립제법",
+   "note": "",
+   "qa": [
+    "공통수학1:9",
+    "공통수학1:10",
+    "공통수학1:11"
+   ]
+  },
+  {
+   "key": "공통수학1-12",
+   "conceptId": 363,
+   "sourceId": null,
+   "unit": "L4-HCM1-02",
+   "conceptType": "DEFINITION",
+   "title": "항등식",
+   "note": "",
+   "qa": [
+    "공통수학1:12",
+    "공통수학1:13"
+   ]
+  },
+  {
+   "key": "공통수학1-14",
+   "conceptId": null,
+   "sourceId": -200002,
+   "unit": "L4-HCM1-02",
+   "conceptType": "PRINCIPLE",
+   "title": "미정계수법",
+   "note": "기존 \"미정계수법, 나머지 정리, 인수 정리 그리고 조립제법\"은 여러 주제의 묶음이라 덮어쓰지 않음",
+   "qa": [
+    "공통수학1:14",
+    "공통수학1:15"
+   ]
+  },
+  {
+   "key": "공통수학1-16",
+   "conceptId": 58,
+   "sourceId": null,
+   "unit": "L4-HCM1-02",
+   "conceptType": "THEOREM",
+   "title": "나머지정리와 인수정리",
+   "note": "",
+   "qa": [
+    "공통수학1:16",
+    "공통수학1:17",
+    "공통수학1:18",
+    "공통수학1:19",
+    "공통수학1:20"
+   ]
+  },
+  {
+   "key": "공통수학1-21",
+   "conceptId": 365,
+   "sourceId": null,
+   "unit": "L4-HCM1-02",
+   "conceptType": "PRINCIPLE",
+   "title": "인수분해 공식",
+   "note": "",
+   "qa": [
+    "공통수학1:21",
+    "공통수학1:22",
+    "공통수학1:23"
+   ]
+  },
+  {
+   "key": "공통수학1-24",
+   "conceptId": null,
+   "sourceId": -200003,
+   "unit": "L4-HCM1-02",
+   "conceptType": "PRINCIPLE",
+   "title": "공통부분이 있는 식의 인수분해",
+   "note": "",
+   "qa": [
+    "공통수학1:24"
+   ]
+  },
+  {
+   "key": "공통수학1-25",
+   "conceptId": 368,
+   "sourceId": null,
+   "unit": "L4-HCM1-02",
+   "conceptType": "PRINCIPLE",
+   "title": "복이차식의 인수분해",
+   "note": "",
+   "qa": [
+    "공통수학1:25"
+   ]
+  },
+  {
+   "key": "공통수학1-26",
+   "conceptId": 369,
+   "sourceId": null,
+   "unit": "L4-HCM1-02",
+   "conceptType": "PRINCIPLE",
+   "title": "여러 개의 문자를 포함한 식의 인수분해",
+   "note": "",
+   "qa": [
+    "공통수학1:26"
+   ]
+  },
+  {
+   "key": "공통수학1-27",
+   "conceptId": 63,
+   "sourceId": null,
+   "unit": "L4-HCM1-02",
+   "conceptType": "PRINCIPLE",
+   "title": "인수정리를 이용한 인수분해",
+   "note": "",
+   "qa": [
+    "공통수학1:27"
+   ]
+  },
+  {
+   "key": "공통수학1-28",
+   "conceptId": 62,
+   "sourceId": null,
+   "unit": "L4-HCM1-03",
+   "conceptType": "DEFINITION",
+   "title": "복소수",
+   "note": "",
+   "qa": [
+    "공통수학1:28",
+    "공통수학1:29",
+    "공통수학1:30"
+   ]
+  },
+  {
+   "key": "공통수학1-31",
+   "conceptId": 67,
+   "sourceId": null,
+   "unit": "L4-HCM1-03",
+   "conceptType": "DEFINITION",
+   "title": "복소수의 상등",
+   "note": "",
+   "qa": [
+    "공통수학1:31",
+    "공통수학1:32"
+   ]
+  },
+  {
+   "key": "공통수학1-33",
+   "conceptId": 65,
+   "sourceId": null,
+   "unit": "L4-HCM1-03",
+   "conceptType": "DEFINITION",
+   "title": "켤레복소수",
+   "note": "",
+   "qa": [
+    "공통수학1:33",
+    "공통수학1:36"
+   ]
+  },
+  {
+   "key": "공통수학1-34",
+   "conceptId": 66,
+   "sourceId": null,
+   "unit": "L4-HCM1-03",
+   "conceptType": "PRINCIPLE",
+   "title": "복소수의 사칙연산",
+   "note": "",
+   "qa": [
+    "공통수학1:34",
+    "공통수학1:35"
+   ]
+  },
+  {
+   "key": "공통수학1-37",
+   "conceptId": null,
+   "sourceId": -200004,
+   "unit": "L4-HCM1-03",
+   "conceptType": "PRINCIPLE",
+   "title": "허수단위의 거듭제곱",
+   "note": "기존 \"허수단위\"는 정의라 덮어쓰지 않음",
+   "qa": [
+    "공통수학1:37"
+   ]
+  },
+  {
+   "key": "공통수학1-38",
+   "conceptId": 64,
+   "sourceId": null,
+   "unit": "L4-HCM1-03",
+   "conceptType": "PRINCIPLE",
+   "title": "음수의 제곱근",
+   "note": "",
+   "qa": [
+    "공통수학1:38",
+    "공통수학1:39"
+   ]
+  },
+  {
+   "key": "공통수학1-40",
+   "conceptId": null,
+   "sourceId": -200005,
+   "unit": "L4-HCM1-03",
+   "conceptType": "PRINCIPLE",
+   "title": "방정식 $ax=b$의 해",
+   "note": "",
+   "qa": [
+    "공통수학1:40"
+   ]
+  },
+  {
+   "key": "공통수학1-41",
+   "conceptId": 68,
+   "sourceId": null,
+   "unit": "L4-HCM1-05",
+   "conceptType": "PRINCIPLE",
+   "title": "절댓값 기호를 포함한 방정식",
+   "note": "",
+   "qa": [
+    "공통수학1:41"
+   ]
+  },
+  {
+   "key": "공통수학1-42",
+   "conceptId": 371,
+   "sourceId": null,
+   "unit": "L4-HCM1-03",
+   "conceptType": "PRINCIPLE",
+   "title": "이차방정식의 풀이",
+   "note": "",
+   "qa": [
+    "공통수학1:42"
+   ]
+  },
+  {
+   "key": "공통수학1-43",
+   "conceptId": 372,
+   "sourceId": null,
+   "unit": "L4-HCM1-03",
+   "conceptType": "DEFINITION",
+   "title": "판별식",
+   "note": "",
+   "qa": [
+    "공통수학1:43",
+    "공통수학1:44"
+   ]
+  },
+  {
+   "key": "공통수학1-45",
+   "conceptId": 373,
+   "sourceId": null,
+   "unit": "L4-HCM1-03",
+   "conceptType": "THEOREM",
+   "title": "이차방정식의 근과 계수의 관계",
+   "note": "",
+   "qa": [
+    "공통수학1:45",
+    "공통수학1:46"
+   ]
+  },
+  {
+   "key": "공통수학1-47",
+   "conceptId": null,
+   "sourceId": -200006,
+   "unit": "L4-HCM1-03",
+   "conceptType": "PRINCIPLE",
+   "title": "복소수 범위에서 이차식의 인수분해",
+   "note": "",
+   "qa": [
+    "공통수학1:47"
+   ]
+  },
+  {
+   "key": "공통수학1-48",
+   "conceptId": 374,
+   "sourceId": null,
+   "unit": "L4-HCM1-03",
+   "conceptType": "PRINCIPLE",
+   "title": "이차방정식의 작성",
+   "note": "",
+   "qa": [
+    "공통수학1:48"
+   ]
+  },
+  {
+   "key": "공통수학1-49",
+   "conceptId": 375,
+   "sourceId": null,
+   "unit": "L4-HCM1-03",
+   "conceptType": "DEFINITION",
+   "title": "켤레근",
+   "note": "",
+   "qa": [
+    "공통수학1:49"
+   ]
+  },
+  {
+   "key": "공통수학1-50",
+   "conceptId": null,
+   "sourceId": -200007,
+   "unit": "L4-HCM1-04",
+   "conceptType": "DEFINITION",
+   "title": "이차함수의 표준형과 일반형",
+   "note": "",
+   "qa": [
+    "공통수학1:50",
+    "공통수학1:51"
+   ]
+  },
+  {
+   "key": "공통수학1-52",
+   "conceptId": null,
+   "sourceId": -200008,
+   "unit": "L4-HCM1-04",
+   "conceptType": "PRINCIPLE",
+   "title": "이차함수의 계수의 부호",
+   "note": "",
+   "qa": [
+    "공통수학1:52"
+   ]
+  },
+  {
+   "key": "공통수학1-53",
+   "conceptId": null,
+   "sourceId": -200009,
+   "unit": "L4-HCM1-04",
+   "conceptType": "PRINCIPLE",
+   "title": "이차방정식과 이차함수의 관계",
+   "note": "확인 필요: 기존 \"함수의 그래프와 방정식의 관계\"(377)와 비슷하지만 377은 일반 함수에 대한 설명",
+   "qa": [
+    "공통수학1:53"
+   ]
+  },
+  {
+   "key": "공통수학1-54",
+   "conceptId": null,
+   "sourceId": -200010,
+   "unit": "L4-HCM1-04",
+   "conceptType": "PRINCIPLE",
+   "title": "이차함수의 그래프와 직선의 위치 관계",
+   "note": "",
+   "qa": [
+    "공통수학1:54"
+   ]
+  },
+  {
+   "key": "공통수학1-55",
+   "conceptId": null,
+   "sourceId": -200011,
+   "unit": "L4-HCM1-04",
+   "conceptType": "PRINCIPLE",
+   "title": "이차함수의 최대와 최소",
+   "note": "",
+   "qa": [
+    "공통수학1:55",
+    "공통수학1:56"
+   ]
+  },
+  {
+   "key": "공통수학1-57",
+   "conceptId": null,
+   "sourceId": -200012,
+   "unit": "L4-HCM1-04",
+   "conceptType": "PRINCIPLE",
+   "title": "제한된 범위에서 이차함수의 최대와 최소",
+   "note": "",
+   "qa": [
+    "공통수학1:57",
+    "공통수학1:58"
+   ]
+  },
+  {
+   "key": "공통수학1-59",
+   "conceptId": null,
+   "sourceId": -200013,
+   "unit": "L4-HCM1-05",
+   "conceptType": "PRINCIPLE",
+   "title": "고차방정식의 풀이",
+   "note": "확인 필요: 기존 \"사차방정식\"(70)과 일부 겹침",
+   "qa": [
+    "공통수학1:59",
+    "공통수학1:60"
+   ]
+  },
+  {
+   "key": "공통수학1-61",
+   "conceptId": null,
+   "sourceId": -200014,
+   "unit": "L4-HCM1-05",
+   "conceptType": "PRINCIPLE",
+   "title": "공통부분이 있는 고차방정식",
+   "note": "",
+   "qa": [
+    "공통수학1:61",
+    "공통수학1:62"
+   ]
+  },
+  {
+   "key": "공통수학1-63",
+   "conceptId": null,
+   "sourceId": -200015,
+   "unit": "L4-HCM1-05",
+   "conceptType": "PRINCIPLE",
+   "title": "복이차방정식",
+   "note": "확인 필요: 기존 \"사차방정식\"(70)에 일부 내용 포함",
+   "qa": [
+    "공통수학1:63"
+   ]
+  },
+  {
+   "key": "공통수학1-64",
+   "conceptId": 69,
+   "sourceId": null,
+   "unit": "L4-HCM1-05",
+   "conceptType": "PRINCIPLE",
+   "title": "상반방정식",
+   "note": "",
+   "qa": [
+    "공통수학1:64"
+   ]
+  },
+  {
+   "key": "공통수학1-65",
+   "conceptId": 46,
+   "sourceId": null,
+   "unit": "L4-HCM1-05",
+   "conceptType": "THEOREM",
+   "title": "삼차방정식의 근과 계수의 관계",
+   "note": "",
+   "qa": [
+    "공통수학1:65",
+    "공통수학1:66"
+   ]
+  },
+  {
+   "key": "공통수학1-67",
+   "conceptId": null,
+   "sourceId": -200016,
+   "unit": "L4-HCM1-05",
+   "conceptType": "PRINCIPLE",
+   "title": "삼차방정식의 켤레근",
+   "note": "",
+   "qa": [
+    "공통수학1:67"
+   ]
+  },
+  {
+   "key": "공통수학1-68",
+   "conceptId": 378,
+   "sourceId": null,
+   "unit": "L4-HCM1-05",
+   "conceptType": "PRINCIPLE",
+   "title": "방정식 $x^3=1$의 허근 $\\omega$",
+   "note": "",
+   "qa": [
+    "공통수학1:68"
+   ]
+  },
+  {
+   "key": "공통수학1-69",
+   "conceptId": 71,
+   "sourceId": null,
+   "unit": "L4-HCM1-05",
+   "conceptType": "PRINCIPLE",
+   "title": "연립이차방정식",
+   "note": "",
+   "qa": [
+    "공통수학1:69"
+   ]
+  },
+  {
+   "key": "공통수학1-70",
+   "conceptId": null,
+   "sourceId": -200017,
+   "unit": "L4-HCM1-05",
+   "conceptType": "PRINCIPLE",
+   "title": "대칭식인 연립방정식",
+   "note": "",
+   "qa": [
+    "공통수학1:70"
+   ]
+  },
+  {
+   "key": "공통수학1-71",
+   "conceptId": 381,
+   "sourceId": null,
+   "unit": "L4-HCM1-05",
+   "conceptType": "PRINCIPLE",
+   "title": "공통근",
+   "note": "",
+   "qa": [
+    "공통수학1:71"
+   ]
+  },
+  {
+   "key": "공통수학1-72",
+   "conceptId": 73,
+   "sourceId": null,
+   "unit": "L4-HCM1-05",
+   "conceptType": "PRINCIPLE",
+   "title": "부정방정식의 풀이",
+   "note": "",
+   "qa": [
+    "공통수학1:72"
+   ]
+  },
+  {
+   "key": "공통수학1-73",
+   "conceptId": 383,
+   "sourceId": null,
+   "unit": "L4-HCM1-06",
+   "conceptType": "PRINCIPLE",
+   "title": "부등식의 성질",
+   "note": "",
+   "qa": [
+    "공통수학1:73"
+   ]
+  },
+  {
+   "key": "공통수학1-74",
+   "conceptId": 384,
+   "sourceId": null,
+   "unit": "L4-HCM1-06",
+   "conceptType": "PRINCIPLE",
+   "title": "부등식 $ax \\gt b$의 해",
+   "note": "",
+   "qa": [
+    "공통수학1:74"
+   ]
+  },
+  {
+   "key": "공통수학1-75",
+   "conceptId": null,
+   "sourceId": -200018,
+   "unit": "L4-HCM1-06",
+   "conceptType": "PRINCIPLE",
+   "title": "연립일차부등식",
+   "note": "",
+   "qa": [
+    "공통수학1:75",
+    "공통수학1:76",
+    "공통수학1:77",
+    "공통수학1:78"
+   ]
+  },
+  {
+   "key": "공통수학1-79",
+   "conceptId": null,
+   "sourceId": -200019,
+   "unit": "L4-HCM1-06",
+   "conceptType": "PRINCIPLE",
+   "title": "절댓값 기호를 포함한 부등식",
+   "note": "",
+   "qa": [
+    "공통수학1:79",
+    "공통수학1:80"
+   ]
+  },
+  {
+   "key": "공통수학1-81",
+   "conceptId": null,
+   "sourceId": -200020,
+   "unit": "L4-HCM1-06",
+   "conceptType": "PRINCIPLE",
+   "title": "이차부등식과 이차함수의 그래프",
+   "note": "확인 필요: 기존 \"이차부등식의 예\"(75)는 예시 모음이라 덮어쓰지 않음",
+   "qa": [
+    "공통수학1:81",
+    "공통수학1:82",
+    "공통수학1:83"
+   ]
+  },
+  {
+   "key": "공통수학1-84",
+   "conceptId": null,
+   "sourceId": -200021,
+   "unit": "L4-HCM1-06",
+   "conceptType": "PRINCIPLE",
+   "title": "이차부등식의 작성",
+   "note": "",
+   "qa": [
+    "공통수학1:84"
+   ]
+  },
+  {
+   "key": "공통수학1-85",
+   "conceptId": null,
+   "sourceId": -200022,
+   "unit": "L4-HCM1-06",
+   "conceptType": "PRINCIPLE",
+   "title": "항상 성립하는 이차부등식",
+   "note": "",
+   "qa": [
+    "공통수학1:85"
+   ]
+  },
+  {
+   "key": "공통수학1-86",
+   "conceptId": 376,
+   "sourceId": null,
+   "unit": "L4-HCM1-04",
+   "conceptType": "PRINCIPLE",
+   "title": "이차방정식의 실근의 부호",
+   "note": "",
+   "qa": [
+    "공통수학1:86"
+   ]
+  },
+  {
+   "key": "공통수학1-87",
+   "conceptId": 77,
+   "sourceId": null,
+   "unit": "L4-HCM1-04",
+   "conceptType": "PRINCIPLE",
+   "title": "이차방정식의 근의 위치",
+   "note": "",
+   "qa": [
+    "공통수학1:87"
+   ]
+  },
+  {
+   "key": "공통수학1-88",
+   "conceptId": null,
+   "sourceId": -200023,
+   "unit": "L4-HCM1-08",
+   "conceptType": "DEFINITION",
+   "title": "경우의 수",
+   "note": "",
+   "qa": [
+    "공통수학1:88",
+    "공통수학1:89",
+    "공통수학1:94"
+   ]
+  },
+  {
+   "key": "공통수학1-90",
+   "conceptId": 282,
+   "sourceId": null,
+   "unit": "L4-HCM1-08",
+   "conceptType": "PRINCIPLE",
+   "title": "곱의 법칙",
+   "note": "",
+   "qa": [
+    "공통수학1:90",
+    "공통수학1:91"
+   ]
+  },
+  {
+   "key": "공통수학1-92",
+   "conceptId": null,
+   "sourceId": -200024,
+   "unit": "L4-HCM1-08",
+   "conceptType": "PRINCIPLE",
+   "title": "합의 법칙과 곱의 법칙의 구별",
+   "note": "",
+   "qa": [
+    "공통수학1:92"
+   ]
+  },
+  {
+   "key": "공통수학1-93",
+   "conceptId": null,
+   "sourceId": -200025,
+   "unit": "L4-HCM1-08",
+   "conceptType": "DEFINITION",
+   "title": "수형도",
+   "note": "",
+   "qa": [
+    "공통수학1:93"
+   ]
+  },
+  {
+   "key": "공통수학1-95",
+   "conceptId": null,
+   "sourceId": -200026,
+   "unit": "L4-HCM1-08",
+   "conceptType": "APPLY",
+   "title": "지불 방법의 수와 지불 금액의 수",
+   "note": "",
+   "qa": [
+    "공통수학1:95"
+   ]
+  },
+  {
+   "key": "공통수학1-96",
+   "conceptId": null,
+   "sourceId": -200027,
+   "unit": "L4-HCM1-08",
+   "conceptType": "APPLY",
+   "title": "색칠하는 방법의 수",
+   "note": "",
+   "qa": [
+    "공통수학1:96"
+   ]
+  },
+  {
+   "key": "공통수학1-97",
+   "conceptId": 349,
+   "sourceId": null,
+   "unit": "L4-HCM1-09",
+   "conceptType": "DEFINITION",
+   "title": "순열",
+   "note": "",
+   "qa": [
+    "공통수학1:97",
+    "공통수학1:98",
+    "공통수학1:100",
+    "공통수학1:101"
+   ]
+  },
+  {
+   "key": "공통수학1-99",
+   "conceptId": null,
+   "sourceId": -200028,
+   "unit": "L4-HCM1-09",
+   "conceptType": "DEFINITION",
+   "title": "계승",
+   "note": "",
+   "qa": [
+    "공통수학1:99"
+   ]
+  },
+  {
+   "key": "공통수학1-102",
+   "conceptId": null,
+   "sourceId": -200029,
+   "unit": "L4-HCM1-09",
+   "conceptType": "APPLY",
+   "title": "조건이 있는 순열의 수",
+   "note": "",
+   "qa": [
+    "공통수학1:102",
+    "공통수학1:103"
+   ]
+  },
+  {
+   "key": "공통수학1-104",
+   "conceptId": 350,
+   "sourceId": null,
+   "unit": "L4-HCM1-09",
+   "conceptType": "DEFINITION",
+   "title": "조합",
+   "note": "",
+   "qa": [
+    "공통수학1:104",
+    "공통수학1:105",
+    "공통수학1:106"
+   ]
+  },
+  {
+   "key": "공통수학1-107",
+   "conceptId": null,
+   "sourceId": -200030,
+   "unit": "L4-HCM1-09",
+   "conceptType": "PRINCIPLE",
+   "title": "조합의 수의 성질",
+   "note": "",
+   "qa": [
+    "공통수학1:107",
+    "공통수학1:108"
+   ]
+  },
+  {
+   "key": "공통수학1-109",
+   "conceptId": null,
+   "sourceId": -200031,
+   "unit": "L4-HCM1-09",
+   "conceptType": "APPLY",
+   "title": "조건이 있는 조합의 수",
+   "note": "",
+   "qa": [
+    "공통수학1:109",
+    "공통수학1:110"
+   ]
+  },
+  {
+   "key": "공통수학1-111",
+   "conceptId": null,
+   "sourceId": -200032,
+   "unit": "L4-HCM1-09",
+   "conceptType": "APPLY",
+   "title": "조합을 이용한 도형의 개수",
+   "note": "",
+   "qa": [
+    "공통수학1:111",
+    "공통수학1:112"
+   ]
+  },
+  {
+   "key": "공통수학1-113",
+   "conceptId": 527,
+   "sourceId": null,
+   "unit": "L4-HCM1-07",
+   "conceptType": "DEFINITION",
+   "title": "행렬의 뜻",
+   "note": "",
+   "qa": [
+    "공통수학1:113",
+    "공통수학1:114",
+    "공통수학1:115",
+    "공통수학1:116"
+   ]
+  },
+  {
+   "key": "공통수학1-117",
+   "conceptId": 528,
+   "sourceId": null,
+   "unit": "L4-HCM1-07",
+   "conceptType": "DEFINITION",
+   "title": "행렬의 상등",
+   "note": "",
+   "qa": [
+    "공통수학1:117"
+   ]
+  },
+  {
+   "key": "공통수학1-118",
+   "conceptId": 529,
+   "sourceId": null,
+   "unit": "L4-HCM1-07",
+   "conceptType": "PRINCIPLE",
+   "title": "행렬의 덧셈, 뺄셈과 실수배",
+   "note": "",
+   "qa": [
+    "공통수학1:118",
+    "공통수학1:119",
+    "공통수학1:122"
+   ]
+  },
+  {
+   "key": "공통수학1-120",
+   "conceptId": null,
+   "sourceId": -200033,
+   "unit": "L4-HCM1-07",
+   "conceptType": "DEFINITION",
+   "title": "영행렬",
+   "note": "",
+   "qa": [
+    "공통수학1:120",
+    "공통수학1:121"
+   ]
+  },
+  {
+   "key": "공통수학1-123",
+   "conceptId": 530,
+   "sourceId": null,
+   "unit": "L4-HCM1-07",
+   "conceptType": "PRINCIPLE",
+   "title": "행렬의 곱셈",
+   "note": "",
+   "qa": [
+    "공통수학1:123",
+    "공통수학1:124",
+    "공통수학1:125"
+   ]
+  },
+  {
+   "key": "공통수학1-126",
+   "conceptId": null,
+   "sourceId": -200034,
+   "unit": "L4-HCM1-07",
+   "conceptType": "PRINCIPLE",
+   "title": "행렬의 거듭제곱",
+   "note": "",
+   "qa": [
+    "공통수학1:126"
+   ]
+  },
+  {
+   "key": "공통수학1-127",
+   "conceptId": null,
+   "sourceId": -200035,
+   "unit": "L4-HCM1-07",
+   "conceptType": "PRINCIPLE",
+   "title": "행렬의 곱셈의 성질",
+   "note": "",
+   "qa": [
+    "공통수학1:127",
+    "공통수학1:128"
+   ]
+  },
+  {
+   "key": "공통수학1-129",
+   "conceptId": null,
+   "sourceId": -200036,
+   "unit": "L4-HCM1-07",
+   "conceptType": "DEFINITION",
+   "title": "단위행렬",
+   "note": "",
+   "qa": [
+    "공통수학1:129",
+    "공통수학1:130"
+   ]
+  },
+  {
+   "key": "공통수학2-1",
+   "conceptId": 386,
+   "sourceId": null,
+   "unit": "L4-HCM2-05",
+   "conceptType": "PRINCIPLE",
+   "title": "수직선 위의 두 점 사이의 거리",
+   "note": "",
+   "qa": [
+    "공통수학2:1"
+   ]
+  },
+  {
+   "key": "공통수학2-2",
+   "conceptId": 76,
+   "sourceId": null,
+   "unit": "L4-HCM2-05",
+   "conceptType": "PRINCIPLE",
+   "title": "좌표평면 위의 두 점 사이의 거리",
+   "note": "",
+   "qa": [
+    "공통수학2:2"
+   ]
+  },
+  {
+   "key": "공통수학2-3",
+   "conceptId": 82,
+   "sourceId": null,
+   "unit": "L4-HCM2-05",
+   "conceptType": "PRINCIPLE",
+   "title": "선분의 내분점",
+   "note": "확인 필요: 기존 개념의 외분점 내용은 교과서 문답에 없어 본문에서 빠짐",
+   "qa": [
+    "공통수학2:3",
+    "공통수학2:4",
+    "공통수학2:5",
+    "공통수학2:6"
+   ]
+  },
+  {
+   "key": "공통수학2-7",
+   "conceptId": null,
+   "sourceId": -200037,
+   "unit": "L4-HCM2-05",
+   "conceptType": "PRINCIPLE",
+   "title": "삼각형의 무게중심의 좌표",
+   "note": "",
+   "qa": [
+    "공통수학2:7"
+   ]
+  },
+  {
+   "key": "공통수학2-8",
+   "conceptId": 79,
+   "sourceId": null,
+   "unit": "L4-HCM2-06",
+   "conceptType": "PRINCIPLE",
+   "title": "직선의 방정식",
+   "note": "",
+   "qa": [
+    "공통수학2:8",
+    "공통수학2:9",
+    "공통수학2:10",
+    "공통수학2:11",
+    "공통수학2:12"
+   ]
+  },
+  {
+   "key": "공통수학2-13",
+   "conceptId": 81,
+   "sourceId": null,
+   "unit": "L4-HCM2-06",
+   "conceptType": "PRINCIPLE",
+   "title": "두 직선의 위치 관계",
+   "note": "",
+   "qa": [
+    "공통수학2:13",
+    "공통수학2:14"
+   ]
+  },
+  {
+   "key": "공통수학2-15",
+   "conceptId": 84,
+   "sourceId": null,
+   "unit": "L4-HCM2-06",
+   "conceptType": "PRINCIPLE",
+   "title": "정점을 지나는 직선",
+   "note": "",
+   "qa": [
+    "공통수학2:15"
+   ]
+  },
+  {
+   "key": "공통수학2-16",
+   "conceptId": 85,
+   "sourceId": null,
+   "unit": "L4-HCM2-06",
+   "conceptType": "PRINCIPLE",
+   "title": "두 직선의 교점을 지나는 직선",
+   "note": "",
+   "qa": [
+    "공통수학2:16"
+   ]
+  },
+  {
+   "key": "공통수학2-17",
+   "conceptId": 80,
+   "sourceId": null,
+   "unit": "L4-HCM2-06",
+   "conceptType": "PRINCIPLE",
+   "title": "점과 직선 사이의 거리",
+   "note": "",
+   "qa": [
+    "공통수학2:17",
+    "공통수학2:18"
+   ]
+  },
+  {
+   "key": "공통수학2-19",
+   "conceptId": 464,
+   "sourceId": null,
+   "unit": "L4-HCM2-06",
+   "conceptType": "PRINCIPLE",
+   "title": "평행한 두 직선 사이의 거리",
+   "note": "",
+   "qa": [
+    "공통수학2:19"
+   ]
+  },
+  {
+   "key": "공통수학2-20",
+   "conceptId": 87,
+   "sourceId": null,
+   "unit": "L4-HCM2-07",
+   "conceptType": "DEFINITION",
+   "title": "원의 방정식",
+   "note": "",
+   "qa": [
+    "공통수학2:20",
+    "공통수학2:21"
+   ]
+  },
+  {
+   "key": "공통수학2-22",
+   "conceptId": 88,
+   "sourceId": null,
+   "unit": "L4-HCM2-07",
+   "conceptType": "PRINCIPLE",
+   "title": "좌표축에 접하는 원의 방정식",
+   "note": "",
+   "qa": [
+    "공통수학2:22"
+   ]
+  },
+  {
+   "key": "공통수학2-23",
+   "conceptId": null,
+   "sourceId": -200038,
+   "unit": "L4-HCM2-07",
+   "conceptType": "PRINCIPLE",
+   "title": "원과 직선의 위치 관계",
+   "note": "",
+   "qa": [
+    "공통수학2:23",
+    "공통수학2:24"
+   ]
+  },
+  {
+   "key": "공통수학2-25",
+   "conceptId": null,
+   "sourceId": -200039,
+   "unit": "L4-HCM2-07",
+   "conceptType": "PRINCIPLE",
+   "title": "두 원의 교점을 지나는 도형의 방정식",
+   "note": "확인 필요: 기존 \"공통현의 방정식\"(86)과 일부 겹침",
+   "qa": [
+    "공통수학2:25"
+   ]
+  },
+  {
+   "key": "공통수학2-26",
+   "conceptId": 89,
+   "sourceId": null,
+   "unit": "L4-HCM2-07",
+   "conceptType": "PRINCIPLE",
+   "title": "원의 접선의 방정식",
+   "note": "",
+   "qa": [
+    "공통수학2:26",
+    "공통수학2:27",
+    "공통수학2:28"
+   ]
+  },
+  {
+   "key": "공통수학2-29",
+   "conceptId": 91,
+   "sourceId": null,
+   "unit": "L4-HCM2-08",
+   "conceptType": "PRINCIPLE",
+   "title": "평행이동",
+   "note": "",
+   "qa": [
+    "공통수학2:29",
+    "공통수학2:30",
+    "공통수학2:31"
+   ]
+  },
+  {
+   "key": "공통수학2-32",
+   "conceptId": 95,
+   "sourceId": null,
+   "unit": "L4-HCM2-08",
+   "conceptType": "PRINCIPLE",
+   "title": "대칭이동",
+   "note": "",
+   "qa": [
+    "공통수학2:32",
+    "공통수학2:33",
+    "공통수학2:34",
+    "공통수학2:35",
+    "공통수학2:36"
+   ]
+  },
+  {
+   "key": "공통수학2-37",
+   "conceptId": 93,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "DEFINITION",
+   "title": "집합과 원소",
+   "note": "",
+   "qa": [
+    "공통수학2:37",
+    "공통수학2:38"
+   ]
+  },
+  {
+   "key": "공통수학2-39",
+   "conceptId": 94,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "PRINCIPLE",
+   "title": "집합의 표현",
+   "note": "",
+   "qa": [
+    "공통수학2:39",
+    "공통수학2:40"
+   ]
+  },
+  {
+   "key": "공통수학2-41",
+   "conceptId": 96,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "DEFINITION",
+   "title": "유한집합, 무한집합과 공집합",
+   "note": "",
+   "qa": [
+    "공통수학2:41",
+    "공통수학2:42"
+   ]
+  },
+  {
+   "key": "공통수학2-43",
+   "conceptId": 100,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "PRINCIPLE",
+   "title": "유한집합의 원소의 개수",
+   "note": "",
+   "qa": [
+    "공통수학2:43"
+   ]
+  },
+  {
+   "key": "공통수학2-44",
+   "conceptId": 98,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "DEFINITION",
+   "title": "부분집합",
+   "note": "",
+   "qa": [
+    "공통수학2:44",
+    "공통수학2:45"
+   ]
+  },
+  {
+   "key": "공통수학2-46",
+   "conceptId": 99,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "DEFINITION",
+   "title": "집합의 상등",
+   "note": "",
+   "qa": [
+    "공통수학2:46"
+   ]
+  },
+  {
+   "key": "공통수학2-47",
+   "conceptId": 97,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "DEFINITION",
+   "title": "진부분집합",
+   "note": "",
+   "qa": [
+    "공통수학2:47"
+   ]
+  },
+  {
+   "key": "공통수학2-48",
+   "conceptId": null,
+   "sourceId": -200040,
+   "unit": "L4-HCM2-01",
+   "conceptType": "PRINCIPLE",
+   "title": "집합을 원소로 갖는 집합",
+   "note": "",
+   "qa": [
+    "공통수학2:48"
+   ]
+  },
+  {
+   "key": "공통수학2-49",
+   "conceptId": 276,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "PRINCIPLE",
+   "title": "부분집합의 개수",
+   "note": "",
+   "qa": [
+    "공통수학2:49",
+    "공통수학2:50",
+    "공통수학2:51"
+   ]
+  },
+  {
+   "key": "공통수학2-52",
+   "conceptId": 9,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "DEFINITION",
+   "title": "합집합과 교집합",
+   "note": "",
+   "qa": [
+    "공통수학2:52",
+    "공통수학2:54"
+   ]
+  },
+  {
+   "key": "공통수학2-53",
+   "conceptId": null,
+   "sourceId": -200041,
+   "unit": "L4-HCM2-01",
+   "conceptType": "DEFINITION",
+   "title": "서로소인 집합",
+   "note": "",
+   "qa": [
+    "공통수학2:53",
+    "공통수학2:60"
+   ]
+  },
+  {
+   "key": "공통수학2-55",
+   "conceptId": 274,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "DEFINITION",
+   "title": "전체집합",
+   "note": "",
+   "qa": [
+    "공통수학2:55"
+   ]
+  },
+  {
+   "key": "공통수학2-56",
+   "conceptId": 103,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "DEFINITION",
+   "title": "여집합과 차집합",
+   "note": "",
+   "qa": [
+    "공통수학2:56",
+    "공통수학2:57"
+   ]
+  },
+  {
+   "key": "공통수학2-58",
+   "conceptId": 17,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "PRINCIPLE",
+   "title": "여집합과 차집합의 성질",
+   "note": "",
+   "qa": [
+    "공통수학2:58"
+   ]
+  },
+  {
+   "key": "공통수학2-59",
+   "conceptId": null,
+   "sourceId": -200042,
+   "unit": "L4-HCM2-01",
+   "conceptType": "PRINCIPLE",
+   "title": "집합의 연산과 포함 관계",
+   "note": "",
+   "qa": [
+    "공통수학2:59"
+   ]
+  },
+  {
+   "key": "공통수학2-61",
+   "conceptId": 18,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "THEOREM",
+   "title": "드모르간의 법칙",
+   "note": "",
+   "qa": [
+    "공통수학2:61"
+   ]
+  },
+  {
+   "key": "공통수학2-62",
+   "conceptId": 104,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "PRINCIPLE",
+   "title": "집합의 연산법칙",
+   "note": "",
+   "qa": [
+    "공통수학2:62"
+   ]
+  },
+  {
+   "key": "공통수학2-63",
+   "conceptId": 14,
+   "sourceId": null,
+   "unit": "L4-HCM2-01",
+   "conceptType": "PRINCIPLE",
+   "title": "합집합의 원소의 개수",
+   "note": "",
+   "qa": [
+    "공통수학2:63"
+   ]
+  },
+  {
+   "key": "공통수학2-64",
+   "conceptId": null,
+   "sourceId": -200043,
+   "unit": "L4-HCM2-01",
+   "conceptType": "PRINCIPLE",
+   "title": "여집합과 차집합의 원소의 개수",
+   "note": "",
+   "qa": [
+    "공통수학2:64"
+   ]
+  },
+  {
+   "key": "공통수학2-65",
+   "conceptId": 16,
+   "sourceId": null,
+   "unit": "L4-HCM2-02",
+   "conceptType": "DEFINITION",
+   "title": "명제와 조건",
+   "note": "",
+   "qa": [
+    "공통수학2:65"
+   ]
+  },
+  {
+   "key": "공통수학2-66",
+   "conceptId": 107,
+   "sourceId": null,
+   "unit": "L4-HCM2-02",
+   "conceptType": "DEFINITION",
+   "title": "명제와 조건의 부정",
+   "note": "",
+   "qa": [
+    "공통수학2:66"
+   ]
+  },
+  {
+   "key": "공통수학2-67",
+   "conceptId": 105,
+   "sourceId": null,
+   "unit": "L4-HCM2-02",
+   "conceptType": "DEFINITION",
+   "title": "진리집합",
+   "note": "",
+   "qa": [
+    "공통수학2:67"
+   ]
+  },
+  {
+   "key": "공통수학2-68",
+   "conceptId": 106,
+   "sourceId": null,
+   "unit": "L4-HCM2-02",
+   "conceptType": "PRINCIPLE",
+   "title": "조건 '$p$ 또는 $q$', '$p$ 그리고 $q$'",
+   "note": "",
+   "qa": [
+    "공통수학2:68"
+   ]
+  },
+  {
+   "key": "공통수학2-69",
+   "conceptId": 19,
+   "sourceId": null,
+   "unit": "L4-HCM2-02",
+   "conceptType": "PRINCIPLE",
+   "title": "명제 $p \\to q$의 참, 거짓",
+   "note": "",
+   "qa": [
+    "공통수학2:69",
+    "공통수학2:70"
+   ]
+  },
+  {
+   "key": "공통수학2-71",
+   "conceptId": 111,
+   "sourceId": null,
+   "unit": "L4-HCM2-02",
+   "conceptType": "DEFINITION",
+   "title": "'모든'이나 '어떤'이 있는 명제",
+   "note": "",
+   "qa": [
+    "공통수학2:71",
+    "공통수학2:72"
+   ]
+  },
+  {
+   "key": "공통수학2-73",
+   "conceptId": 109,
+   "sourceId": null,
+   "unit": "L4-HCM2-02",
+   "conceptType": "DEFINITION",
+   "title": "명제의 역과 대우",
+   "note": "",
+   "qa": [
+    "공통수학2:73"
+   ]
+  },
+  {
+   "key": "공통수학2-74",
+   "conceptId": 23,
+   "sourceId": null,
+   "unit": "L4-HCM2-02",
+   "conceptType": "PRINCIPLE",
+   "title": "명제와 그 대우, 역의 참, 거짓",
+   "note": "",
+   "qa": [
+    "공통수학2:74"
+   ]
+  },
+  {
+   "key": "공통수학2-75",
+   "conceptId": 112,
+   "sourceId": null,
+   "unit": "L4-HCM2-02",
+   "conceptType": "DEFINITION",
+   "title": "충분조건과 필요조건",
+   "note": "",
+   "qa": [
+    "공통수학2:75",
+    "공통수학2:76"
+   ]
+  },
+  {
+   "key": "공통수학2-77",
+   "conceptId": null,
+   "sourceId": -200044,
+   "unit": "L4-HCM2-02",
+   "conceptType": "PRINCIPLE",
+   "title": "삼단논법",
+   "note": "",
+   "qa": [
+    "공통수학2:77"
+   ]
+  },
+  {
+   "key": "공통수학2-78",
+   "conceptId": 110,
+   "sourceId": null,
+   "unit": "L4-HCM2-02",
+   "conceptType": "DEFINITION",
+   "title": "정의, 증명, 정리",
+   "note": "",
+   "qa": [
+    "공통수학2:78"
+   ]
+  },
+  {
+   "key": "공통수학2-79",
+   "conceptId": null,
+   "sourceId": -200045,
+   "unit": "L4-HCM2-02",
+   "conceptType": "PROOFS",
+   "title": "대우를 이용한 증명법",
+   "note": "",
+   "qa": [
+    "공통수학2:79"
+   ]
+  },
+  {
+   "key": "공통수학2-80",
+   "conceptId": 26,
+   "sourceId": null,
+   "unit": "L4-HCM2-02",
+   "conceptType": "PROOFS",
+   "title": "귀류법",
+   "note": "",
+   "qa": [
+    "공통수학2:80"
+   ]
+  },
+  {
+   "key": "공통수학2-81",
+   "conceptId": 353,
+   "sourceId": null,
+   "unit": "L4-HCM2-02",
+   "conceptType": "DEFINITION",
+   "title": "절대부등식",
+   "note": "",
+   "qa": [
+    "공통수학2:81"
+   ]
+  },
+  {
+   "key": "공통수학2-82",
+   "conceptId": null,
+   "sourceId": -200046,
+   "unit": "L4-HCM2-02",
+   "conceptType": "PRINCIPLE",
+   "title": "부등식의 증명에 이용되는 성질",
+   "note": "확인 필요: 공통수학1 쪽 기존 개념 \"두 수 또는 두 식의 대소 비교\"(389)와 비슷함",
+   "qa": [
+    "공통수학2:82"
+   ]
+  },
+  {
+   "key": "공통수학2-83",
+   "conceptId": null,
+   "sourceId": -200047,
+   "unit": "L4-HCM2-02",
+   "conceptType": "THEOREM",
+   "title": "산술평균과 기하평균의 관계",
+   "note": "확인 필요: 같은 개념(393)이 공통수학1 \"여러 가지 부등식\" 단원에 있음",
+   "qa": [
+    "공통수학2:83",
+    "공통수학2:84",
+    "공통수학2:85"
+   ]
+  },
+  {
+   "key": "공통수학2-86",
+   "conceptId": null,
+   "sourceId": -200048,
+   "unit": "L4-HCM2-02",
+   "conceptType": "THEOREM",
+   "title": "코시-슈바르츠 부등식",
+   "note": "",
+   "qa": [
+    "공통수학2:86"
+   ]
+  },
+  {
+   "key": "공통수학2-87",
+   "conceptId": 115,
+   "sourceId": null,
+   "unit": "L4-HCM2-03",
+   "conceptType": "DEFINITION",
+   "title": "함수의 뜻",
+   "note": "",
+   "qa": [
+    "공통수학2:87",
+    "공통수학2:88",
+    "공통수학2:89"
+   ]
+  },
+  {
+   "key": "공통수학2-90",
+   "conceptId": 27,
+   "sourceId": null,
+   "unit": "L4-HCM2-03",
+   "conceptType": "DEFINITION",
+   "title": "서로 같은 함수",
+   "note": "",
+   "qa": [
+    "공통수학2:90",
+    "공통수학2:91"
+   ]
+  },
+  {
+   "key": "공통수학2-92",
+   "conceptId": null,
+   "sourceId": -200049,
+   "unit": "L4-HCM2-03",
+   "conceptType": "DEFINITION",
+   "title": "함수의 그래프",
+   "note": "",
+   "qa": [
+    "공통수학2:92",
+    "공통수학2:93"
+   ]
+  },
+  {
+   "key": "공통수학2-94",
+   "conceptId": 114,
+   "sourceId": null,
+   "unit": "L4-HCM2-03",
+   "conceptType": "DEFINITION",
+   "title": "여러 가지 함수",
+   "note": "",
+   "qa": [
+    "공통수학2:94",
+    "공통수학2:95",
+    "공통수학2:96",
+    "공통수학2:97",
+    "공통수학2:98",
+    "공통수학2:99"
+   ]
+  },
+  {
+   "key": "공통수학2-100",
+   "conceptId": 116,
+   "sourceId": null,
+   "unit": "L4-HCM2-03",
+   "conceptType": "DEFINITION",
+   "title": "합성함수의 뜻",
+   "note": "",
+   "qa": [
+    "공통수학2:100",
+    "공통수학2:101"
+   ]
+  },
+  {
+   "key": "공통수학2-102",
+   "conceptId": 117,
+   "sourceId": null,
+   "unit": "L4-HCM2-03",
+   "conceptType": "PRINCIPLE",
+   "title": "합성함수의 성질",
+   "note": "",
+   "qa": [
+    "공통수학2:102",
+    "공통수학2:103"
+   ]
+  },
+  {
+   "key": "공통수학2-104",
+   "conceptId": 119,
+   "sourceId": null,
+   "unit": "L4-HCM2-03",
+   "conceptType": "DEFINITION",
+   "title": "역함수의 뜻",
+   "note": "",
+   "qa": [
+    "공통수학2:104",
+    "공통수학2:105"
+   ]
+  },
+  {
+   "key": "공통수학2-106",
+   "conceptId": 118,
+   "sourceId": null,
+   "unit": "L4-HCM2-03",
+   "conceptType": "PRINCIPLE",
+   "title": "역함수 구하기",
+   "note": "",
+   "qa": [
+    "공통수학2:106"
+   ]
+  },
+  {
+   "key": "공통수학2-107",
+   "conceptId": 120,
+   "sourceId": null,
+   "unit": "L4-HCM2-03",
+   "conceptType": "PRINCIPLE",
+   "title": "역함수의 성질",
+   "note": "",
+   "qa": [
+    "공통수학2:107"
+   ]
+  },
+  {
+   "key": "공통수학2-108",
+   "conceptId": 32,
+   "sourceId": null,
+   "unit": "L4-HCM2-03",
+   "conceptType": "PRINCIPLE",
+   "title": "역함수의 그래프",
+   "note": "",
+   "qa": [
+    "공통수학2:108",
+    "공통수학2:109"
+   ]
+  },
+  {
+   "key": "공통수학2-110",
+   "conceptId": 122,
+   "sourceId": null,
+   "unit": "L4-HCM2-04",
+   "conceptType": "DEFINITION",
+   "title": "유리식의 뜻",
+   "note": "",
+   "qa": [
+    "공통수학2:110"
+   ]
+  },
+  {
+   "key": "공통수학2-111",
+   "conceptId": 392,
+   "sourceId": null,
+   "unit": "L4-HCM2-04",
+   "conceptType": "PRINCIPLE",
+   "title": "유리식의 계산",
+   "note": "",
+   "qa": [
+    "공통수학2:111",
+    "공통수학2:114"
+   ]
+  },
+  {
+   "key": "공통수학2-112",
+   "conceptId": 121,
+   "sourceId": null,
+   "unit": "L4-HCM2-04",
+   "conceptType": "PRINCIPLE",
+   "title": "부분분수로의 분해",
+   "note": "",
+   "qa": [
+    "공통수학2:112",
+    "공통수학2:113"
+   ]
+  },
+  {
+   "key": "공통수학2-115",
+   "conceptId": null,
+   "sourceId": -200050,
+   "unit": "L4-HCM2-04",
+   "conceptType": "APPLY",
+   "title": "비례식을 이용한 식의 값",
+   "note": "확인 필요: 기존 \"비례식\"(395)이 공통수학1 단원에 있음",
+   "qa": [
+    "공통수학2:115"
+   ]
+  },
+  {
+   "key": "공통수학2-116",
+   "conceptId": 124,
+   "sourceId": null,
+   "unit": "L4-HCM2-04",
+   "conceptType": "DEFINITION",
+   "title": "유리함수의 뜻",
+   "note": "",
+   "qa": [
+    "공통수학2:116"
+   ]
+  },
+  {
+   "key": "공통수학2-117",
+   "conceptId": 34,
+   "sourceId": null,
+   "unit": "L4-HCM2-04",
+   "conceptType": "PRINCIPLE",
+   "title": "유리함수 $y=\\frac{k}{x}$의 그래프",
+   "note": "",
+   "qa": [
+    "공통수학2:117"
+   ]
+  },
+  {
+   "key": "공통수학2-118",
+   "conceptId": null,
+   "sourceId": -200051,
+   "unit": "L4-HCM2-04",
+   "conceptType": "DEFINITION",
+   "title": "점근선",
+   "note": "",
+   "qa": [
+    "공통수학2:118"
+   ]
+  },
+  {
+   "key": "공통수학2-119",
+   "conceptId": 125,
+   "sourceId": null,
+   "unit": "L4-HCM2-04",
+   "conceptType": "PRINCIPLE",
+   "title": "유리함수 $y=\\frac{k}{x-p}+q$의 그래프",
+   "note": "",
+   "qa": [
+    "공통수학2:119"
+   ]
+  },
+  {
+   "key": "공통수학2-120",
+   "conceptId": 37,
+   "sourceId": null,
+   "unit": "L4-HCM2-04",
+   "conceptType": "PRINCIPLE",
+   "title": "유리함수 $y=\\frac{ax+b}{cx+d}$의 그래프",
+   "note": "",
+   "qa": [
+    "공통수학2:120",
+    "공통수학2:121"
+   ]
+  },
+  {
+   "key": "공통수학2-122",
+   "conceptId": null,
+   "sourceId": -200052,
+   "unit": "L4-HCM2-04",
+   "conceptType": "PRINCIPLE",
+   "title": "유리함수의 역함수",
+   "note": "",
+   "qa": [
+    "공통수학2:122"
+   ]
+  },
+  {
+   "key": "공통수학2-123",
+   "conceptId": null,
+   "sourceId": -200053,
+   "unit": "L4-HCM2-04",
+   "conceptType": "DEFINITION",
+   "title": "무리식",
+   "note": "확인 필요: 기존 \"무리식\"(396)이 공통수학1 단원에 있음",
+   "qa": [
+    "공통수학2:123",
+    "공통수학2:125"
+   ]
+  },
+  {
+   "key": "공통수학2-124",
+   "conceptId": null,
+   "sourceId": -200054,
+   "unit": "L4-HCM2-04",
+   "conceptType": "PRINCIPLE",
+   "title": "제곱근의 성질",
+   "note": "",
+   "qa": [
+    "공통수학2:124"
+   ]
+  },
+  {
+   "key": "공통수학2-126",
+   "conceptId": 127,
+   "sourceId": null,
+   "unit": "L4-HCM2-04",
+   "conceptType": "DEFINITION",
+   "title": "무리함수의 뜻",
+   "note": "",
+   "qa": [
+    "공통수학2:126"
+   ]
+  },
+  {
+   "key": "공통수학2-127",
+   "conceptId": 39,
+   "sourceId": null,
+   "unit": "L4-HCM2-04",
+   "conceptType": "PRINCIPLE",
+   "title": "무리함수 $y=\\sqrt{ax}$의 그래프",
+   "note": "",
+   "qa": [
+    "공통수학2:127",
+    "공통수학2:128",
+    "공통수학2:129"
+   ]
+  },
+  {
+   "key": "공통수학2-130",
+   "conceptId": 40,
+   "sourceId": null,
+   "unit": "L4-HCM2-04",
+   "conceptType": "PRINCIPLE",
+   "title": "무리함수 $y=\\sqrt{a(x-p)}+q$의 그래프",
+   "note": "",
+   "qa": [
+    "공통수학2:130",
+    "공통수학2:131"
+   ]
+  },
+  {
+   "key": "공통수학2-132",
+   "conceptId": null,
+   "sourceId": -200055,
+   "unit": "L4-HCM2-04",
+   "conceptType": "PRINCIPLE",
+   "title": "무리함수의 역함수",
+   "note": "",
+   "qa": [
+    "공통수학2:132",
+    "공통수학2:133"
+   ]
+  },
+  {
+   "key": "대수-1",
+   "conceptId": 398,
+   "sourceId": null,
+   "unit": "L4-HALG-01",
+   "conceptType": "DEFINITION",
+   "title": "거듭제곱과 거듭제곱근",
+   "note": "",
+   "qa": [
+    "대수:1",
+    "대수:2",
+    "대수:3"
+   ]
+  },
+  {
+   "key": "대수-4",
+   "conceptId": 129,
+   "sourceId": null,
+   "unit": "L4-HALG-01",
+   "conceptType": "PRINCIPLE",
+   "title": "거듭제곱근의 성질",
+   "note": "",
+   "qa": [
+    "대수:4",
+    "대수:5"
+   ]
+  },
+  {
+   "key": "대수-7",
+   "conceptId": 359,
+   "sourceId": null,
+   "unit": "L4-HALG-01",
+   "conceptType": "PRINCIPLE",
+   "title": "지수법칙",
+   "note": "",
+   "qa": [
+    "대수:7",
+    "대수:10",
+    "대수:11"
+   ]
+  },
+  {
+   "key": "대수-6",
+   "conceptId": null,
+   "sourceId": -200056,
+   "unit": "L4-HALG-01",
+   "conceptType": "DEFINITION",
+   "title": "지수의 확장",
+   "note": "",
+   "qa": [
+    "대수:6",
+    "대수:8",
+    "대수:9"
+   ]
+  },
+  {
+   "key": "대수-12",
+   "conceptId": 130,
+   "sourceId": null,
+   "unit": "L4-HALG-02",
+   "conceptType": "DEFINITION",
+   "title": "로그의 정의",
+   "note": "",
+   "qa": [
+    "대수:12",
+    "대수:13"
+   ]
+  },
+  {
+   "key": "대수-14",
+   "conceptId": 133,
+   "sourceId": null,
+   "unit": "L4-HALG-02",
+   "conceptType": "PRINCIPLE",
+   "title": "로그의 성질",
+   "note": "",
+   "qa": [
+    "대수:14",
+    "대수:15",
+    "대수:16"
+   ]
+  },
+  {
+   "key": "대수-17",
+   "conceptId": 131,
+   "sourceId": null,
+   "unit": "L4-HALG-02",
+   "conceptType": "PRINCIPLE",
+   "title": "로그의 밑의 변환",
+   "note": "",
+   "qa": [
+    "대수:17",
+    "대수:18"
+   ]
+  },
+  {
+   "key": "대수-19",
+   "conceptId": 134,
+   "sourceId": null,
+   "unit": "L4-HALG-02",
+   "conceptType": "DEFINITION",
+   "title": "상용로그의 뜻",
+   "note": "",
+   "qa": [
+    "대수:19"
+   ]
+  },
+  {
+   "key": "대수-20",
+   "conceptId": 135,
+   "sourceId": null,
+   "unit": "L4-HALG-02",
+   "conceptType": "PRINCIPLE",
+   "title": "상용로그의 계산",
+   "note": "",
+   "qa": [
+    "대수:20"
+   ]
+  },
+  {
+   "key": "대수-21",
+   "conceptId": 136,
+   "sourceId": null,
+   "unit": "L4-HALG-02",
+   "conceptType": "PRINCIPLE",
+   "title": "상용로그의 정수 부분과 소수 부분",
+   "note": "",
+   "qa": [
+    "대수:21",
+    "대수:22",
+    "대수:23"
+   ]
+  },
+  {
+   "key": "대수-24",
+   "conceptId": 137,
+   "sourceId": null,
+   "unit": "L4-HALG-03",
+   "conceptType": "DEFINITION",
+   "title": "지수함수의 뜻",
+   "note": "",
+   "qa": [
+    "대수:24",
+    "대수:25"
+   ]
+  },
+  {
+   "key": "대수-26",
+   "conceptId": 138,
+   "sourceId": null,
+   "unit": "L4-HALG-03",
+   "conceptType": "PRINCIPLE",
+   "title": "지수함수의 그래프",
+   "note": "",
+   "qa": [
+    "대수:26",
+    "대수:27",
+    "대수:28",
+    "대수:29"
+   ]
+  },
+  {
+   "key": "대수-30",
+   "conceptId": null,
+   "sourceId": -200057,
+   "unit": "L4-HALG-03",
+   "conceptType": "PRINCIPLE",
+   "title": "지수함수의 그래프의 평행이동과 대칭이동",
+   "note": "",
+   "qa": [
+    "대수:30"
+   ]
+  },
+  {
+   "key": "대수-31",
+   "conceptId": null,
+   "sourceId": -200058,
+   "unit": "L4-HALG-03",
+   "conceptType": "APPLY",
+   "title": "지수함수의 최대와 최소",
+   "note": "",
+   "qa": [
+    "대수:31",
+    "대수:32"
+   ]
+  },
+  {
+   "key": "대수-33",
+   "conceptId": 140,
+   "sourceId": null,
+   "unit": "L4-HALG-03",
+   "conceptType": "PRINCIPLE",
+   "title": "지수방정식과 지수부등식",
+   "note": "",
+   "qa": [
+    "대수:33",
+    "대수:34"
+   ]
+  },
+  {
+   "key": "대수-35",
+   "conceptId": null,
+   "sourceId": -200059,
+   "unit": "L4-HALG-03",
+   "conceptType": "DEFINITION",
+   "title": "로그함수의 뜻",
+   "note": "",
+   "qa": [
+    "대수:35",
+    "대수:36"
+   ]
+  },
+  {
+   "key": "대수-37",
+   "conceptId": 139,
+   "sourceId": null,
+   "unit": "L4-HALG-03",
+   "conceptType": "PRINCIPLE",
+   "title": "로그함수의 그래프",
+   "note": "원본 38번 질문은 \"지수함수\"로 적혀 있지만 답은 로그함수의 성질도 다룸. 질문 문구는 원문 유지",
+   "qa": [
+    "대수:37",
+    "대수:38",
+    "대수:39",
+    "대수:40"
+   ]
+  },
+  {
+   "key": "대수-41",
+   "conceptId": null,
+   "sourceId": -200060,
+   "unit": "L4-HALG-03",
+   "conceptType": "PRINCIPLE",
+   "title": "로그함수의 그래프의 평행이동과 대칭이동",
+   "note": "",
+   "qa": [
+    "대수:41"
+   ]
+  },
+  {
+   "key": "대수-42",
+   "conceptId": null,
+   "sourceId": -200061,
+   "unit": "L4-HALG-03",
+   "conceptType": "APPLY",
+   "title": "로그함수의 최대와 최소",
+   "note": "",
+   "qa": [
+    "대수:42",
+    "대수:43"
+   ]
+  },
+  {
+   "key": "대수-44",
+   "conceptId": 485,
+   "sourceId": null,
+   "unit": "L4-HALG-03",
+   "conceptType": "PRINCIPLE",
+   "title": "로그방정식",
+   "note": "",
+   "qa": [
+    "대수:44"
+   ]
+  },
+  {
+   "key": "대수-45",
+   "conceptId": 342,
+   "sourceId": null,
+   "unit": "L4-HALG-03",
+   "conceptType": "PRINCIPLE",
+   "title": "로그부등식",
+   "note": "",
+   "qa": [
+    "대수:45"
+   ]
+  },
+  {
+   "key": "대수-46",
+   "conceptId": 141,
+   "sourceId": null,
+   "unit": "L4-HALG-04",
+   "conceptType": "DEFINITION",
+   "title": "일반각",
+   "note": "",
+   "qa": [
+    "대수:46",
+    "대수:47",
+    "대수:48"
+   ]
+  },
+  {
+   "key": "대수-49",
+   "conceptId": 143,
+   "sourceId": null,
+   "unit": "L4-HALG-04",
+   "conceptType": "DEFINITION",
+   "title": "호도법",
+   "note": "",
+   "qa": [
+    "대수:49",
+    "대수:50",
+    "대수:51"
+   ]
+  },
+  {
+   "key": "대수-52",
+   "conceptId": 401,
+   "sourceId": null,
+   "unit": "L4-HALG-04",
+   "conceptType": "PRINCIPLE",
+   "title": "부채꼴의 호의 길이와 넓이",
+   "note": "",
+   "qa": [
+    "대수:52"
+   ]
+  },
+  {
+   "key": "대수-53",
+   "conceptId": 142,
+   "sourceId": null,
+   "unit": "L4-HALG-04",
+   "conceptType": "DEFINITION",
+   "title": "삼각함수의 정의",
+   "note": "",
+   "qa": [
+    "대수:53",
+    "대수:54"
+   ]
+  },
+  {
+   "key": "대수-55",
+   "conceptId": 144,
+   "sourceId": null,
+   "unit": "L4-HALG-04",
+   "conceptType": "PRINCIPLE",
+   "title": "삼각함수 사이의 관계",
+   "note": "",
+   "qa": [
+    "대수:55"
+   ]
+  },
+  {
+   "key": "대수-56",
+   "conceptId": 149,
+   "sourceId": null,
+   "unit": "L4-HALG-04",
+   "conceptType": "DEFINITION",
+   "title": "주기함수",
+   "note": "",
+   "qa": [
+    "대수:56",
+    "대수:57"
+   ]
+  },
+  {
+   "key": "대수-58",
+   "conceptId": 145,
+   "sourceId": null,
+   "unit": "L4-HALG-04",
+   "conceptType": "PRINCIPLE",
+   "title": "사인함수 $y=\\sin x$의 그래프",
+   "note": "",
+   "qa": [
+    "대수:58",
+    "대수:59",
+    "대수:60"
+   ]
+  },
+  {
+   "key": "대수-61",
+   "conceptId": 147,
+   "sourceId": null,
+   "unit": "L4-HALG-04",
+   "conceptType": "PRINCIPLE",
+   "title": "코사인함수 $y=\\cos x$의 그래프",
+   "note": "",
+   "qa": [
+    "대수:61",
+    "대수:62",
+    "대수:63"
+   ]
+  },
+  {
+   "key": "대수-64",
+   "conceptId": 150,
+   "sourceId": null,
+   "unit": "L4-HALG-04",
+   "conceptType": "PRINCIPLE",
+   "title": "탄젠트함수 $y=\\tan x$의 그래프",
+   "note": "",
+   "qa": [
+    "대수:64",
+    "대수:65",
+    "대수:66"
+   ]
+  },
+  {
+   "key": "대수-67",
+   "conceptId": null,
+   "sourceId": -200062,
+   "unit": "L4-HALG-04",
+   "conceptType": "PRINCIPLE",
+   "title": "삼각함수의 그래프의 평행이동",
+   "note": "확인 필요: 기존 \"사인(또는 코사인)함수의 일반꼴\"(148)과 일부 겹침",
+   "qa": [
+    "대수:67"
+   ]
+  },
+  {
+   "key": "대수-68",
+   "conceptId": 146,
+   "sourceId": null,
+   "unit": "L4-HALG-04",
+   "conceptType": "PRINCIPLE",
+   "title": "여러 가지 각의 삼각함수의 성질",
+   "note": "",
+   "qa": [
+    "대수:68",
+    "대수:69",
+    "대수:70",
+    "대수:71"
+   ]
+  },
+  {
+   "key": "대수-72",
+   "conceptId": 402,
+   "sourceId": null,
+   "unit": "L4-HALG-04",
+   "conceptType": "PRINCIPLE",
+   "title": "삼각방정식",
+   "note": "",
+   "qa": [
+    "대수:72"
+   ]
+  },
+  {
+   "key": "대수-73",
+   "conceptId": 151,
+   "sourceId": null,
+   "unit": "L4-HALG-04",
+   "conceptType": "PRINCIPLE",
+   "title": "삼각부등식",
+   "note": "",
+   "qa": [
+    "대수:73"
+   ]
+  },
+  {
+   "key": "대수-74",
+   "conceptId": 152,
+   "sourceId": null,
+   "unit": "L4-HALG-05",
+   "conceptType": "THEOREM",
+   "title": "사인법칙과 코사인법칙",
+   "note": "",
+   "qa": [
+    "대수:74",
+    "대수:75",
+    "대수:76",
+    "대수:77",
+    "대수:78",
+    "대수:79"
+   ]
+  },
+  {
+   "key": "대수-80",
+   "conceptId": 403,
+   "sourceId": null,
+   "unit": "L4-HALG-05",
+   "conceptType": "PRINCIPLE",
+   "title": "삼각형의 넓이",
+   "note": "",
+   "qa": [
+    "대수:80",
+    "대수:81",
+    "대수:82",
+    "대수:83"
+   ]
+  },
+  {
+   "key": "대수-84",
+   "conceptId": null,
+   "sourceId": -200063,
+   "unit": "L4-HALG-05",
+   "conceptType": "THEOREM",
+   "title": "헤론의 공식",
+   "note": "",
+   "qa": [
+    "대수:84"
+   ]
+  },
+  {
+   "key": "대수-85",
+   "conceptId": 405,
+   "sourceId": null,
+   "unit": "L4-HALG-05",
+   "conceptType": "PRINCIPLE",
+   "title": "사각형의 넓이",
+   "note": "",
+   "qa": [
+    "대수:85"
+   ]
+  },
+  {
+   "key": "대수-86",
+   "conceptId": 153,
+   "sourceId": null,
+   "unit": "L4-HALG-06",
+   "conceptType": "DEFINITION",
+   "title": "수열의 뜻과 일반항",
+   "note": "",
+   "qa": [
+    "대수:86",
+    "대수:87",
+    "대수:88",
+    "대수:89"
+   ]
+  },
+  {
+   "key": "대수-90",
+   "conceptId": 41,
+   "sourceId": null,
+   "unit": "L4-HALG-06",
+   "conceptType": "DEFINITION",
+   "title": "등차수열",
+   "note": "",
+   "qa": [
+    "대수:90",
+    "대수:91",
+    "대수:92"
+   ]
+  },
+  {
+   "key": "대수-93",
+   "conceptId": 42,
+   "sourceId": null,
+   "unit": "L4-HALG-06",
+   "conceptType": "DEFINITION",
+   "title": "등차중항",
+   "note": "",
+   "qa": [
+    "대수:93"
+   ]
+  },
+  {
+   "key": "대수-94",
+   "conceptId": 3,
+   "sourceId": null,
+   "unit": "L4-HALG-07",
+   "conceptType": "PRINCIPLE",
+   "title": "등차수열의 합",
+   "note": "기존 단원(\"수열의 합\")을 그대로 유지",
+   "qa": [
+    "대수:94"
+   ]
+  },
+  {
+   "key": "대수-95",
+   "conceptId": null,
+   "sourceId": -200064,
+   "unit": "L4-HALG-06",
+   "conceptType": "PRINCIPLE",
+   "title": "수열의 합과 일반항 사이의 관계",
+   "note": "",
+   "qa": [
+    "대수:95",
+    "대수:96"
+   ]
+  },
+  {
+   "key": "대수-97",
+   "conceptId": 343,
+   "sourceId": null,
+   "unit": "L4-HALG-06",
+   "conceptType": "DEFINITION",
+   "title": "등비수열과 그 일반항",
+   "note": "",
+   "qa": [
+    "대수:97",
+    "대수:98",
+    "대수:99"
+   ]
+  },
+  {
+   "key": "대수-100",
+   "conceptId": 310,
+   "sourceId": null,
+   "unit": "L4-HALG-06",
+   "conceptType": "DEFINITION",
+   "title": "등비중항",
+   "note": "",
+   "qa": [
+    "대수:100"
+   ]
+  },
+  {
+   "key": "대수-101",
+   "conceptId": 356,
+   "sourceId": null,
+   "unit": "L4-HALG-06",
+   "conceptType": "PRINCIPLE",
+   "title": "등비수열의 합",
+   "note": "",
+   "qa": [
+    "대수:101"
+   ]
+  },
+  {
+   "key": "대수-102",
+   "conceptId": 1,
+   "sourceId": null,
+   "unit": "L4-HALG-07",
+   "conceptType": "DEFINITION",
+   "title": "합의 기호 $\\sum$의 뜻",
+   "note": "",
+   "qa": [
+    "대수:102"
+   ]
+  },
+  {
+   "key": "대수-103",
+   "conceptId": 43,
+   "sourceId": null,
+   "unit": "L4-HALG-07",
+   "conceptType": "PRINCIPLE",
+   "title": "합의 기호 $\\sum$의 성질",
+   "note": "",
+   "qa": [
+    "대수:103",
+    "대수:104"
+   ]
+  },
+  {
+   "key": "대수-105",
+   "conceptId": 44,
+   "sourceId": null,
+   "unit": "L4-HALG-07",
+   "conceptType": "PRINCIPLE",
+   "title": "자연수의 거듭제곱의 합",
+   "note": "",
+   "qa": [
+    "대수:105",
+    "대수:106",
+    "대수:107"
+   ]
+  },
+  {
+   "key": "대수-108",
+   "conceptId": 155,
+   "sourceId": null,
+   "unit": "L4-HALG-07",
+   "conceptType": "PRINCIPLE",
+   "title": "분수 꼴로 주어진 수열의 합",
+   "note": "",
+   "qa": [
+    "대수:108"
+   ]
+  },
+  {
+   "key": "대수-109",
+   "conceptId": null,
+   "sourceId": -200065,
+   "unit": "L4-HALG-07",
+   "conceptType": "PRINCIPLE",
+   "title": "분모에 근호가 있는 수열의 합",
+   "note": "",
+   "qa": [
+    "대수:109"
+   ]
+  },
+  {
+   "key": "대수-110",
+   "conceptId": 354,
+   "sourceId": null,
+   "unit": "L4-HALG-08",
+   "conceptType": "DEFINITION",
+   "title": "수열의 귀납적 정의",
+   "note": "",
+   "qa": [
+    "대수:110",
+    "대수:111",
+    "대수:112",
+    "대수:113"
+   ]
+  },
+  {
+   "key": "대수-114",
+   "conceptId": 45,
+   "sourceId": null,
+   "unit": "L4-HALG-08",
+   "conceptType": "PROOFS",
+   "title": "수학적 귀납법",
+   "note": "",
+   "qa": [
+    "대수:114",
+    "대수:115"
+   ]
+  },
+  {
+   "key": "확률과통계-1",
+   "conceptId": 446,
+   "sourceId": null,
+   "unit": "L4-HPS-01",
+   "conceptType": "DEFINITION",
+   "title": "중복순열",
+   "note": "",
+   "qa": [
+    "확률과통계:1",
+    "확률과통계:2",
+    "확률과통계:3",
+    "확률과통계:4"
+   ]
+  },
+  {
+   "key": "확률과통계-5",
+   "conceptId": null,
+   "sourceId": -200066,
+   "unit": "L4-HPS-01",
+   "conceptType": "PRINCIPLE",
+   "title": "같은 것이 있는 순열",
+   "note": "확인 필요: 같은 개념(448)이 공통수학1 \"순열과 조합\" 단원에 있음",
+   "qa": [
+    "확률과통계:5"
+   ]
+  },
+  {
+   "key": "확률과통계-6",
+   "conceptId": null,
+   "sourceId": -200067,
+   "unit": "L4-HPS-01",
+   "conceptType": "APPLY",
+   "title": "최단 거리로 가는 경우의 수",
+   "note": "",
+   "qa": [
+    "확률과통계:6",
+    "확률과통계:7"
+   ]
+  },
+  {
+   "key": "확률과통계-8",
+   "conceptId": 447,
+   "sourceId": null,
+   "unit": "L4-HPS-01",
+   "conceptType": "DEFINITION",
+   "title": "중복조합",
+   "note": "",
+   "qa": [
+    "확률과통계:8",
+    "확률과통계:9",
+    "확률과통계:10"
+   ]
+  },
+  {
+   "key": "확률과통계-11",
+   "conceptId": null,
+   "sourceId": -200068,
+   "unit": "L4-HPS-01",
+   "conceptType": "PRINCIPLE",
+   "title": "순열, 조합, 중복순열, 중복조합의 구별",
+   "note": "",
+   "qa": [
+    "확률과통계:11"
+   ]
+  },
+  {
+   "key": "확률과통계-12",
+   "conceptId": null,
+   "sourceId": -200069,
+   "unit": "L4-HPS-01",
+   "conceptType": "APPLY",
+   "title": "중복조합을 이용한 방정식의 해의 개수",
+   "note": "",
+   "qa": [
+    "확률과통계:12",
+    "확률과통계:13"
+   ]
+  },
+  {
+   "key": "확률과통계-14",
+   "conceptId": 250,
+   "sourceId": null,
+   "unit": "L4-HPS-02",
+   "conceptType": "THEOREM",
+   "title": "이항정리",
+   "note": "",
+   "qa": [
+    "확률과통계:14"
+   ]
+  },
+  {
+   "key": "확률과통계-15",
+   "conceptId": null,
+   "sourceId": -200070,
+   "unit": "L4-HPS-02",
+   "conceptType": "PRINCIPLE",
+   "title": "파스칼의 삼각형",
+   "note": "",
+   "qa": [
+    "확률과통계:15",
+    "확률과통계:16"
+   ]
+  },
+  {
+   "key": "확률과통계-17",
+   "conceptId": null,
+   "sourceId": -200071,
+   "unit": "L4-HPS-02",
+   "conceptType": "PRINCIPLE",
+   "title": "이항계수의 성질",
+   "note": "",
+   "qa": [
+    "확률과통계:17"
+   ]
+  },
+  {
+   "key": "확률과통계-18",
+   "conceptId": null,
+   "sourceId": -200072,
+   "unit": "L4-HPS-03",
+   "conceptType": "DEFINITION",
+   "title": "시행과 사건",
+   "note": "",
+   "qa": [
+    "확률과통계:18",
+    "확률과통계:19",
+    "확률과통계:20",
+    "확률과통계:22"
+   ]
+  },
+  {
+   "key": "확률과통계-21",
+   "conceptId": null,
+   "sourceId": -200073,
+   "unit": "L4-HPS-03",
+   "conceptType": "DEFINITION",
+   "title": "배반사건과 여사건",
+   "note": "",
+   "qa": [
+    "확률과통계:21"
+   ]
+  },
+  {
+   "key": "확률과통계-23",
+   "conceptId": 249,
+   "sourceId": null,
+   "unit": "L4-HPS-03",
+   "conceptType": "DEFINITION",
+   "title": "확률의 뜻",
+   "note": "",
+   "qa": [
+    "확률과통계:23",
+    "확률과통계:24",
+    "확률과통계:25"
+   ]
+  },
+  {
+   "key": "확률과통계-26",
+   "conceptId": null,
+   "sourceId": -200074,
+   "unit": "L4-HPS-03",
+   "conceptType": "PRINCIPLE",
+   "title": "확률의 기본 성질",
+   "note": "",
+   "qa": [
+    "확률과통계:26"
+   ]
+  },
+  {
+   "key": "확률과통계-27",
+   "conceptId": null,
+   "sourceId": -200075,
+   "unit": "L4-HPS-03",
+   "conceptType": "THEOREM",
+   "title": "확률의 덧셈정리",
+   "note": "",
+   "qa": [
+    "확률과통계:27",
+    "확률과통계:28"
+   ]
+  },
+  {
+   "key": "확률과통계-29",
+   "conceptId": null,
+   "sourceId": -200076,
+   "unit": "L4-HPS-03",
+   "conceptType": "PRINCIPLE",
+   "title": "여사건의 확률",
+   "note": "",
+   "qa": [
+    "확률과통계:29"
+   ]
+  },
+  {
+   "key": "확률과통계-30",
+   "conceptId": 304,
+   "sourceId": null,
+   "unit": "L4-HPS-04",
+   "conceptType": "DEFINITION",
+   "title": "조건부확률",
+   "note": "",
+   "qa": [
+    "확률과통계:30",
+    "확률과통계:31"
+   ]
+  },
+  {
+   "key": "확률과통계-32",
+   "conceptId": 251,
+   "sourceId": null,
+   "unit": "L4-HPS-04",
+   "conceptType": "THEOREM",
+   "title": "확률의 곱셈정리와 독립시행의 확률",
+   "note": "",
+   "qa": [
+    "확률과통계:32",
+    "확률과통계:33",
+    "확률과통계:38",
+    "확률과통계:39"
+   ]
+  },
+  {
+   "key": "확률과통계-34",
+   "conceptId": 305,
+   "sourceId": null,
+   "unit": "L4-HPS-04",
+   "conceptType": "DEFINITION",
+   "title": "사건의 독립과 종속",
+   "note": "",
+   "qa": [
+    "확률과통계:34",
+    "확률과통계:35",
+    "확률과통계:37"
+   ]
+  },
+  {
+   "key": "확률과통계-36",
+   "conceptId": 303,
+   "sourceId": null,
+   "unit": "L4-HPS-04",
+   "conceptType": "PRINCIPLE",
+   "title": "독립사건의 성질",
+   "note": "",
+   "qa": [
+    "확률과통계:36"
+   ]
+  },
+  {
+   "key": "확률과통계-40",
+   "conceptId": null,
+   "sourceId": -200077,
+   "unit": "L4-HPS-05",
+   "conceptType": "DEFINITION",
+   "title": "확률변수",
+   "note": "",
+   "qa": [
+    "확률과통계:40",
+    "확률과통계:41"
+   ]
+  },
+  {
+   "key": "확률과통계-42",
+   "conceptId": 254,
+   "sourceId": null,
+   "unit": "L4-HPS-05",
+   "conceptType": "DEFINITION",
+   "title": "확률분포",
+   "note": "",
+   "qa": [
+    "확률과통계:42"
+   ]
+  },
+  {
+   "key": "확률과통계-43",
+   "conceptId": 253,
+   "sourceId": null,
+   "unit": "L4-HPS-05",
+   "conceptType": "DEFINITION",
+   "title": "이산확률변수와 확률질량함수",
+   "note": "",
+   "qa": [
+    "확률과통계:43",
+    "확률과통계:44",
+    "확률과통계:45",
+    "확률과통계:46"
+   ]
+  },
+  {
+   "key": "확률과통계-47",
+   "conceptId": 259,
+   "sourceId": null,
+   "unit": "L4-HPS-05",
+   "conceptType": "DEFINITION",
+   "title": "연속확률변수와 확률밀도함수",
+   "note": "",
+   "qa": [
+    "확률과통계:47",
+    "확률과통계:48",
+    "확률과통계:49",
+    "확률과통계:50"
+   ]
+  },
+  {
+   "key": "확률과통계-51",
+   "conceptId": null,
+   "sourceId": -200078,
+   "unit": "L4-HPS-05",
+   "conceptType": "DEFINITION",
+   "title": "이산확률변수의 기댓값, 분산, 표준편차",
+   "note": "",
+   "qa": [
+    "확률과통계:51",
+    "확률과통계:52",
+    "확률과통계:53",
+    "확률과통계:54"
+   ]
+  },
+  {
+   "key": "확률과통계-55",
+   "conceptId": 312,
+   "sourceId": null,
+   "unit": "L4-HPS-05",
+   "conceptType": "PRINCIPLE",
+   "title": "확률변수 $aX+b$의 평균, 분산, 표준편차",
+   "note": "",
+   "qa": [
+    "확률과통계:55"
+   ]
+  },
+  {
+   "key": "확률과통계-56",
+   "conceptId": 256,
+   "sourceId": null,
+   "unit": "L4-HPS-05",
+   "conceptType": "DEFINITION",
+   "title": "이항분포",
+   "note": "",
+   "qa": [
+    "확률과통계:56",
+    "확률과통계:57",
+    "확률과통계:58"
+   ]
+  },
+  {
+   "key": "확률과통계-59",
+   "conceptId": null,
+   "sourceId": -200079,
+   "unit": "L4-HPS-05",
+   "conceptType": "THEOREM",
+   "title": "큰수의 법칙",
+   "note": "",
+   "qa": [
+    "확률과통계:59",
+    "확률과통계:60"
+   ]
+  },
+  {
+   "key": "확률과통계-61",
+   "conceptId": 258,
+   "sourceId": null,
+   "unit": "L4-HPS-05",
+   "conceptType": "DEFINITION",
+   "title": "정규분포",
+   "note": "",
+   "qa": [
+    "확률과통계:61",
+    "확률과통계:62",
+    "확률과통계:63",
+    "확률과통계:64"
+   ]
+  },
+  {
+   "key": "확률과통계-65",
+   "conceptId": 257,
+   "sourceId": null,
+   "unit": "L4-HPS-05",
+   "conceptType": "DEFINITION",
+   "title": "표준정규분포",
+   "note": "",
+   "qa": [
+    "확률과통계:65",
+    "확률과통계:66",
+    "확률과통계:67"
+   ]
+  },
+  {
+   "key": "확률과통계-68",
+   "conceptId": null,
+   "sourceId": -200080,
+   "unit": "L4-HPS-05",
+   "conceptType": "PRINCIPLE",
+   "title": "정규분포의 표준화",
+   "note": "",
+   "qa": [
+    "확률과통계:68",
+    "확률과통계:69",
+    "확률과통계:70"
+   ]
+  },
+  {
+   "key": "확률과통계-71",
+   "conceptId": 260,
+   "sourceId": null,
+   "unit": "L4-HPS-05",
+   "conceptType": "PRINCIPLE",
+   "title": "이항분포와 정규분포의 관계",
+   "note": "",
+   "qa": [
+    "확률과통계:71",
+    "확률과통계:72"
+   ]
+  },
+  {
+   "key": "확률과통계-73",
+   "conceptId": null,
+   "sourceId": -200081,
+   "unit": "L4-HPS-06",
+   "conceptType": "DEFINITION",
+   "title": "모집단과 표본",
+   "note": "",
+   "qa": [
+    "확률과통계:73",
+    "확률과통계:74",
+    "확률과통계:76"
+   ]
+  },
+  {
+   "key": "확률과통계-75",
+   "conceptId": null,
+   "sourceId": -200082,
+   "unit": "L4-HPS-06",
+   "conceptType": "DEFINITION",
+   "title": "표본의 추출",
+   "note": "",
+   "qa": [
+    "확률과통계:75"
+   ]
+  },
+  {
+   "key": "확률과통계-77",
+   "conceptId": null,
+   "sourceId": -200083,
+   "unit": "L4-HPS-06",
+   "conceptType": "DEFINITION",
+   "title": "모평균과 표본평균",
+   "note": "",
+   "qa": [
+    "확률과통계:77",
+    "확률과통계:78",
+    "확률과통계:79"
+   ]
+  },
+  {
+   "key": "확률과통계-80",
+   "conceptId": 261,
+   "sourceId": null,
+   "unit": "L4-HPS-06",
+   "conceptType": "PRINCIPLE",
+   "title": "표본평균의 평균, 분산, 표준편차",
+   "note": "",
+   "qa": [
+    "확률과통계:80",
+    "확률과통계:81",
+    "확률과통계:82"
+   ]
+  },
+  {
+   "key": "확률과통계-83",
+   "conceptId": 262,
+   "sourceId": null,
+   "unit": "L4-HPS-06",
+   "conceptType": "PRINCIPLE",
+   "title": "모평균의 추정",
+   "note": "",
+   "qa": [
+    "확률과통계:83",
+    "확률과통계:84",
+    "확률과통계:85",
+    "확률과통계:86",
+    "확률과통계:87",
+    "확률과통계:90"
+   ]
+  },
+  {
+   "key": "확률과통계-88",
+   "conceptId": null,
+   "sourceId": -200084,
+   "unit": "L4-HPS-06",
+   "conceptType": "PRINCIPLE",
+   "title": "신뢰구간의 길이",
+   "note": "",
+   "qa": [
+    "확률과통계:88",
+    "확률과통계:89"
+   ]
+  },
+  {
+   "key": "확률과통계-91",
+   "conceptId": null,
+   "sourceId": -200085,
+   "unit": "L4-HPS-06",
+   "conceptType": "DEFINITION",
+   "title": "모비율과 표본비율",
+   "note": "",
+   "qa": [
+    "확률과통계:91",
+    "확률과통계:92"
+   ]
+  },
+  {
+   "key": "확률과통계-93",
+   "conceptId": null,
+   "sourceId": -200086,
+   "unit": "L4-HPS-06",
+   "conceptType": "PRINCIPLE",
+   "title": "표본비율의 분포",
+   "note": "",
+   "qa": [
+    "확률과통계:93"
+   ]
+  },
+  {
+   "key": "확률과통계-94",
+   "conceptId": null,
+   "sourceId": -200087,
+   "unit": "L4-HPS-06",
+   "conceptType": "PRINCIPLE",
+   "title": "모비율의 추정",
+   "note": "",
+   "qa": [
+    "확률과통계:94",
+    "확률과통계:95"
+   ]
+  },
+  {
+   "key": "미적분1-1",
+   "conceptId": 158,
+   "sourceId": null,
+   "unit": "L4-HCAL1-01",
+   "conceptType": "DEFINITION",
+   "title": "함수의 극한과 수렴, 발산",
+   "note": "",
+   "qa": [
+    "미적분1:1",
+    "미적분1:2",
+    "미적분1:3",
+    "미적분1:4",
+    "미적분1:5"
+   ]
+  },
+  {
+   "key": "미적분1-6",
+   "conceptId": 323,
+   "sourceId": null,
+   "unit": "L4-HCAL1-01",
+   "conceptType": "PRINCIPLE",
+   "title": "우극한과 좌극한",
+   "note": "",
+   "qa": [
+    "미적분1:6",
+    "미적분1:7",
+    "미적분1:8"
+   ]
+  },
+  {
+   "key": "미적분1-9",
+   "conceptId": 159,
+   "sourceId": null,
+   "unit": "L4-HCAL1-01",
+   "conceptType": "PRINCIPLE",
+   "title": "함수의 극한에 관한 성질",
+   "note": "",
+   "qa": [
+    "미적분1:9",
+    "미적분1:10"
+   ]
+  },
+  {
+   "key": "미적분1-11",
+   "conceptId": 156,
+   "sourceId": null,
+   "unit": "L4-HCAL1-01",
+   "conceptType": "PRINCIPLE",
+   "title": "여러 가지 꼴의 극한값 계산",
+   "note": "",
+   "qa": [
+    "미적분1:11",
+    "미적분1:12",
+    "미적분1:13",
+    "미적분1:14",
+    "미적분1:15",
+    "미적분1:16"
+   ]
+  },
+  {
+   "key": "미적분1-17",
+   "conceptId": 162,
+   "sourceId": null,
+   "unit": "L4-HCAL1-01",
+   "conceptType": "PRINCIPLE",
+   "title": "함수의 극한의 대소 관계",
+   "note": "",
+   "qa": [
+    "미적분1:17",
+    "미적분1:18"
+   ]
+  },
+  {
+   "key": "미적분1-19",
+   "conceptId": 160,
+   "sourceId": null,
+   "unit": "L4-HCAL1-01",
+   "conceptType": "APPLY",
+   "title": "극한에서 미정계수의 결정",
+   "note": "",
+   "qa": [
+    "미적분1:19"
+   ]
+  },
+  {
+   "key": "미적분1-20",
+   "conceptId": 161,
+   "sourceId": null,
+   "unit": "L4-HCAL1-02",
+   "conceptType": "DEFINITION",
+   "title": "구간",
+   "note": "",
+   "qa": [
+    "미적분1:20",
+    "미적분1:21",
+    "미적분1:22"
+   ]
+  },
+  {
+   "key": "미적분1-23",
+   "conceptId": 163,
+   "sourceId": null,
+   "unit": "L4-HCAL1-02",
+   "conceptType": "DEFINITION",
+   "title": "함수의 연속과 불연속",
+   "note": "",
+   "qa": [
+    "미적분1:23",
+    "미적분1:24"
+   ]
+  },
+  {
+   "key": "미적분1-25",
+   "conceptId": null,
+   "sourceId": -200088,
+   "unit": "L4-HCAL1-02",
+   "conceptType": "DEFINITION",
+   "title": "연속함수",
+   "note": "",
+   "qa": [
+    "미적분1:25",
+    "미적분1:26"
+   ]
+  },
+  {
+   "key": "미적분1-27",
+   "conceptId": 165,
+   "sourceId": null,
+   "unit": "L4-HCAL1-02",
+   "conceptType": "PRINCIPLE",
+   "title": "연속함수의 성질",
+   "note": "",
+   "qa": [
+    "미적분1:27"
+   ]
+  },
+  {
+   "key": "미적분1-28",
+   "conceptId": 346,
+   "sourceId": null,
+   "unit": "L4-HCAL1-02",
+   "conceptType": "THEOREM",
+   "title": "최대·최소 정리",
+   "note": "",
+   "qa": [
+    "미적분1:28",
+    "미적분1:29",
+    "미적분1:30"
+   ]
+  },
+  {
+   "key": "미적분1-31",
+   "conceptId": 164,
+   "sourceId": null,
+   "unit": "L4-HCAL1-02",
+   "conceptType": "THEOREM",
+   "title": "사잇값 정리",
+   "note": "",
+   "qa": [
+    "미적분1:31",
+    "미적분1:32",
+    "미적분1:33"
+   ]
+  },
+  {
+   "key": "미적분1-34",
+   "conceptId": 166,
+   "sourceId": null,
+   "unit": "L4-HCAL1-03",
+   "conceptType": "DEFINITION",
+   "title": "평균변화율과 미분계수",
+   "note": "",
+   "qa": [
+    "미적분1:34",
+    "미적분1:35",
+    "미적분1:36",
+    "미적분1:37",
+    "미적분1:38",
+    "미적분1:39",
+    "미적분1:40"
+   ]
+  },
+  {
+   "key": "미적분1-41",
+   "conceptId": 168,
+   "sourceId": null,
+   "unit": "L4-HCAL1-03",
+   "conceptType": "PRINCIPLE",
+   "title": "미분가능성과 연속성",
+   "note": "",
+   "qa": [
+    "미적분1:41",
+    "미적분1:42",
+    "미적분1:43"
+   ]
+  },
+  {
+   "key": "미적분1-44",
+   "conceptId": null,
+   "sourceId": -200089,
+   "unit": "L4-HCAL1-03",
+   "conceptType": "DEFINITION",
+   "title": "도함수",
+   "note": "",
+   "qa": [
+    "미적분1:44",
+    "미적분1:45"
+   ]
+  },
+  {
+   "key": "미적분1-46",
+   "conceptId": 410,
+   "sourceId": null,
+   "unit": "L4-HCAL1-03",
+   "conceptType": "PRINCIPLE",
+   "title": "미분법의 공식",
+   "note": "",
+   "qa": [
+    "미적분1:46"
+   ]
+  },
+  {
+   "key": "미적분1-47",
+   "conceptId": 411,
+   "sourceId": null,
+   "unit": "L4-HCAL1-03",
+   "conceptType": "PRINCIPLE",
+   "title": "곡선 위의 점에서의 접선과 기울기가 주어진 접선",
+   "note": "",
+   "qa": [
+    "미적분1:47",
+    "미적분1:48",
+    "미적분1:50",
+    "미적분1:51"
+   ]
+  },
+  {
+   "key": "미적분1-49",
+   "conceptId": null,
+   "sourceId": -200090,
+   "unit": "L4-HCAL1-04",
+   "conceptType": "PRINCIPLE",
+   "title": "접선에 수직인 직선의 방정식",
+   "note": "",
+   "qa": [
+    "미적분1:49"
+   ]
+  },
+  {
+   "key": "미적분1-52",
+   "conceptId": 325,
+   "sourceId": null,
+   "unit": "L4-HCAL1-04",
+   "conceptType": "PRINCIPLE",
+   "title": "곡선 밖의 한 점에서 그은 접선",
+   "note": "",
+   "qa": [
+    "미적분1:52"
+   ]
+  },
+  {
+   "key": "미적분1-53",
+   "conceptId": 173,
+   "sourceId": null,
+   "unit": "L4-HCAL1-04",
+   "conceptType": "THEOREM",
+   "title": "롤의 정리와 평균값 정리",
+   "note": "",
+   "qa": [
+    "미적분1:53",
+    "미적분1:54",
+    "미적분1:55",
+    "미적분1:56",
+    "미적분1:57"
+   ]
+  },
+  {
+   "key": "미적분1-58",
+   "conceptId": 171,
+   "sourceId": null,
+   "unit": "L4-HCAL1-04",
+   "conceptType": "DEFINITION",
+   "title": "함수의 증가와 감소",
+   "note": "",
+   "qa": [
+    "미적분1:58",
+    "미적분1:59",
+    "미적분1:60",
+    "미적분1:61"
+   ]
+  },
+  {
+   "key": "미적분1-62",
+   "conceptId": 175,
+   "sourceId": null,
+   "unit": "L4-HCAL1-04",
+   "conceptType": "DEFINITION",
+   "title": "함수의 극대와 극소",
+   "note": "",
+   "qa": [
+    "미적분1:62",
+    "미적분1:63",
+    "미적분1:64"
+   ]
+  },
+  {
+   "key": "미적분1-65",
+   "conceptId": null,
+   "sourceId": -200091,
+   "unit": "L4-HCAL1-04",
+   "conceptType": "PRINCIPLE",
+   "title": "극대와 극소의 판정",
+   "note": "확인 필요: 기존 \"그래프에서 극대 극소의 판정\"(412)과 일부 겹침",
+   "qa": [
+    "미적분1:65",
+    "미적분1:66",
+    "미적분1:67",
+    "미적분1:68"
+   ]
+  },
+  {
+   "key": "미적분1-69",
+   "conceptId": null,
+   "sourceId": -200092,
+   "unit": "L4-HCAL1-04",
+   "conceptType": "PRINCIPLE",
+   "title": "삼차함수와 사차함수의 그래프",
+   "note": "",
+   "qa": [
+    "미적분1:69",
+    "미적분1:70",
+    "미적분1:71"
+   ]
+  },
+  {
+   "key": "미적분1-72",
+   "conceptId": 177,
+   "sourceId": null,
+   "unit": "L4-HCAL1-04",
+   "conceptType": "PRINCIPLE",
+   "title": "함수의 최댓값과 최솟값",
+   "note": "",
+   "qa": [
+    "미적분1:72"
+   ]
+  },
+  {
+   "key": "미적분1-73",
+   "conceptId": null,
+   "sourceId": -200093,
+   "unit": "L4-HCAL1-04",
+   "conceptType": "APPLY",
+   "title": "최대와 최소의 활용",
+   "note": "",
+   "qa": [
+    "미적분1:73"
+   ]
+  },
+  {
+   "key": "미적분1-74",
+   "conceptId": 178,
+   "sourceId": null,
+   "unit": "L4-HCAL1-04",
+   "conceptType": "APPLY",
+   "title": "방정식과 부등식에의 활용",
+   "note": "",
+   "qa": [
+    "미적분1:74",
+    "미적분1:75",
+    "미적분1:76",
+    "미적분1:77"
+   ]
+  },
+  {
+   "key": "미적분1-78",
+   "conceptId": 414,
+   "sourceId": null,
+   "unit": "L4-HCAL1-04",
+   "conceptType": "APPLY",
+   "title": "속도와 가속도",
+   "note": "",
+   "qa": [
+    "미적분1:78",
+    "미적분1:79"
+   ]
+  },
+  {
+   "key": "미적분1-80",
+   "conceptId": 415,
+   "sourceId": null,
+   "unit": "L4-HCAL1-04",
+   "conceptType": "APPLY",
+   "title": "길이, 넓이, 부피의 변화율",
+   "note": "",
+   "qa": [
+    "미적분1:80",
+    "미적분1:81"
+   ]
+  },
+  {
+   "key": "미적분1-82",
+   "conceptId": 181,
+   "sourceId": null,
+   "unit": "L4-HCAL1-05",
+   "conceptType": "DEFINITION",
+   "title": "부정적분의 뜻",
+   "note": "",
+   "qa": [
+    "미적분1:82",
+    "미적분1:83",
+    "미적분1:84",
+    "미적분1:85"
+   ]
+  },
+  {
+   "key": "미적분1-86",
+   "conceptId": null,
+   "sourceId": -200094,
+   "unit": "L4-HCAL1-05",
+   "conceptType": "PRINCIPLE",
+   "title": "함수 $y=x^n$의 부정적분",
+   "note": "",
+   "qa": [
+    "미적분1:86"
+   ]
+  },
+  {
+   "key": "미적분1-87",
+   "conceptId": 180,
+   "sourceId": null,
+   "unit": "L4-HCAL1-05",
+   "conceptType": "PRINCIPLE",
+   "title": "부정적분의 성질",
+   "note": "",
+   "qa": [
+    "미적분1:87",
+    "미적분1:88"
+   ]
+  },
+  {
+   "key": "미적분1-89",
+   "conceptId": 322,
+   "sourceId": null,
+   "unit": "L4-HCAL1-06",
+   "conceptType": "DEFINITION",
+   "title": "정적분의 정의",
+   "note": "",
+   "qa": [
+    "미적분1:89",
+    "미적분1:90",
+    "미적분1:91",
+    "미적분1:92"
+   ]
+  },
+  {
+   "key": "미적분1-93",
+   "conceptId": 179,
+   "sourceId": null,
+   "unit": "L4-HCAL1-06",
+   "conceptType": "THEOREM",
+   "title": "정적분과 미분의 관계",
+   "note": "",
+   "qa": [
+    "미적분1:93"
+   ]
+  },
+  {
+   "key": "미적분1-94",
+   "conceptId": null,
+   "sourceId": -200095,
+   "unit": "L4-HCAL1-06",
+   "conceptType": "THEOREM",
+   "title": "미적분의 기본 정리",
+   "note": "",
+   "qa": [
+    "미적분1:94",
+    "미적분1:95",
+    "미적분1:96",
+    "미적분1:97"
+   ]
+  },
+  {
+   "key": "미적분1-98",
+   "conceptId": 184,
+   "sourceId": null,
+   "unit": "L4-HCAL1-06",
+   "conceptType": "PRINCIPLE",
+   "title": "정적분의 성질",
+   "note": "",
+   "qa": [
+    "미적분1:98"
+   ]
+  },
+  {
+   "key": "미적분1-99",
+   "conceptId": null,
+   "sourceId": -200096,
+   "unit": "L4-HCAL1-06",
+   "conceptType": "APPLY",
+   "title": "절댓값 기호를 포함한 함수의 정적분",
+   "note": "",
+   "qa": [
+    "미적분1:99"
+   ]
+  },
+  {
+   "key": "미적분1-100",
+   "conceptId": 182,
+   "sourceId": null,
+   "unit": "L4-HCAL1-06",
+   "conceptType": "PRINCIPLE",
+   "title": "짝함수와 홀함수의 정적분",
+   "note": "",
+   "qa": [
+    "미적분1:100",
+    "미적분1:101"
+   ]
+  },
+  {
+   "key": "미적분1-102",
+   "conceptId": 185,
+   "sourceId": null,
+   "unit": "L4-HCAL1-06",
+   "conceptType": "PRINCIPLE",
+   "title": "주기함수의 정적분",
+   "note": "",
+   "qa": [
+    "미적분1:102"
+   ]
+  },
+  {
+   "key": "미적분1-103",
+   "conceptId": 183,
+   "sourceId": null,
+   "unit": "L4-HCAL1-06",
+   "conceptType": "PRINCIPLE",
+   "title": "정적분으로 정의된 함수",
+   "note": "",
+   "qa": [
+    "미적분1:103",
+    "미적분1:104",
+    "미적분1:105"
+   ]
+  },
+  {
+   "key": "미적분1-106",
+   "conceptId": 188,
+   "sourceId": null,
+   "unit": "L4-HCAL1-06",
+   "conceptType": "PRINCIPLE",
+   "title": "정적분으로 정의된 함수의 극한",
+   "note": "",
+   "qa": [
+    "미적분1:106"
+   ]
+  },
+  {
+   "key": "미적분1-107",
+   "conceptId": 186,
+   "sourceId": null,
+   "unit": "L4-HCAL1-07",
+   "conceptType": "PRINCIPLE",
+   "title": "곡선과 $x$축 사이의 넓이",
+   "note": "",
+   "qa": [
+    "미적분1:107"
+   ]
+  },
+  {
+   "key": "미적분1-108",
+   "conceptId": 204,
+   "sourceId": null,
+   "unit": "L4-HCAL1-07",
+   "conceptType": "PRINCIPLE",
+   "title": "두 곡선으로 둘러싸인 도형의 넓이",
+   "note": "",
+   "qa": [
+    "미적분1:108"
+   ]
+  },
+  {
+   "key": "미적분1-109",
+   "conceptId": 230,
+   "sourceId": null,
+   "unit": "L4-HCAL1-07",
+   "conceptType": "PRINCIPLE",
+   "title": "위치의 변화량과 움직인 거리",
+   "note": "",
+   "qa": [
+    "미적분1:109",
+    "미적분1:110",
+    "미적분1:111",
+    "미적분1:112"
+   ]
+  }
+ ]
+}

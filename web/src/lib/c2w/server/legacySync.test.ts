@@ -37,3 +37,9 @@ test("원본 조회 실패는 예외 없이 error 를 돌려준다", async () =>
   assert.deepEqual(r, { updated: false, error: "down" });
   assert.equal(calls.length, 1);
 });
+
+test("교과서 문답으로 덮어쓴 개념은 원본이 달라도 그대로 둔다", async () => {
+  const { calls, pool } = fake({ ...kgRow, written_by: "seed:textbook-qa" });
+  assert.deepEqual(await syncConceptFromLegacy(pool, 1, async () => [{ ...raw, rawStatement: "NEW" }]), { updated: false });
+  assert.equal(calls.length, 1);
+});

@@ -474,3 +474,26 @@ CREATE TABLE IF NOT EXISTS kg.work_log (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_work_log_created ON kg.work_log (created_at DESC, id DESC);
+
+-- 교과서 문답(scripts/db-import-textbook-qa.ts): 문답 원문과 연결된 개념, 덮어쓰기 직전의 개념 행.
+-- (같은 DDL 을 스크립트도 실행한다. kg.math_concepts 가 있어야 하므로 여기서는 그 표가 있을 때만 만든다)
+DO $$ BEGIN
+  IF to_regclass('kg.math_concepts') IS NOT NULL THEN
+    CREATE TABLE IF NOT EXISTS kg.math_concepts_backup (
+      concept_id   BIGINT PRIMARY KEY,
+      data         JSONB NOT NULL,
+      backed_up_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS kg.concept_qa (
+      book         TEXT NOT NULL,          -- 과목 (예: 공통수학1)
+      seq          INT  NOT NULL,          -- 원본 파일 안 순번(1부터)
+      section      TEXT NOT NULL,
+      question     TEXT NOT NULL,
+      answer       TEXT NOT NULL,          -- Markdown 원문
+      off_textbook BOOLEAN NOT NULL DEFAULT false, -- [교과서 미수록 / 참고]
+      concept_id   BIGINT NOT NULL REFERENCES kg.math_concepts (id) ON DELETE CASCADE,
+      PRIMARY KEY (book, seq)
+    );
+    CREATE INDEX IF NOT EXISTS concept_qa_concept ON kg.concept_qa (concept_id);
+  END IF;
+END $$;

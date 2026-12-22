@@ -129,12 +129,15 @@
 - **db-setup-c2w**: `web/scripts/db-setup-c2w.mjs`
 - **db-import-book-indices**: `web/scripts/db-import-book-indices.ts`
 - **db-import-concepts**: `web/scripts/db-import-concepts.mjs`
+- **db-import-textbook-qa**: `web/scripts/db-import-textbook-qa.ts` (별칭: 교과서 문답 반영)
 - **curriculum-seed.json**: `web/db/curriculum-seed.json`
 - **level-high.json**: `web/db/level-high.json`
 - **level-middle.json**: `web/db/level-middle.json`
 - **level-prereq.json**: `web/db/level-prereq.json`
 - **level-essay.json**: `web/db/level-essay.json`
 - **concepts-essay.json**: `web/db/concepts-essay.json`
+- **textbook-qa.json**: `web/db/textbook-qa.json` (별칭: 교과서 문답 원문)
+- **concepts-textbook.json**: `web/db/concepts-textbook.json` (별칭: 교과서 문답 분류표)
 - **viaedu-junghak1-to-giha.json**: `resources/viaedu-junghak1-to-giha.json`
 - **subject-grades.json**: `scripts/migrate-math-concepts/subject-grades.json`
 - **PSS-dictionary.json**: `docs/ontology/PSS-dictionary.json`
@@ -334,6 +337,8 @@
 - **bookIndicesFile**: `web/src/lib/bookIndicesFile.ts`
 - **comicPrompts**: `web/src/lib/comicPrompts.ts`
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`
+- **textbookQa**: `web/src/lib/textbookQa.ts`
+- **textbookSource**: `web/src/lib/textbookSource.ts`
 - **format**: `web/src/lib/format.ts`
 - **toc**: `web/src/lib/toc.ts`
 - **p2cDockWidth**: `web/src/lib/p2c/dockWidth.ts`
@@ -402,6 +407,9 @@
 - **c2w 저작권·라이선스 메모**: `docs/c2w-licensing.md`
 - **legacy2ontology: 선택한 개념들을 한 단원에 연결하는 ChapterDecisionDialog**: `docs/specs/chapter-decision-dialog.md`
 - **ChapterDecisionDialog Implementation Plan**: `docs/superpowers/plans/2026-12-05-chapter-decision-dialog.md`
+- **교과서 문답 → KG 개념 반영 설계**: `docs/superpowers/specs/2026-12-20-textbook-qa-concepts-design.md`
+- **교과서 문답 → KG 개념 반영 Implementation Plan**: `docs/superpowers/plans/2026-12-20-textbook-qa-concepts.md`
+- **교과서 문답 분류 검토표**: `docs/textbook-qa-review.csv`
 - **실행 가이드: NotebookLM 단원 콘텐츠 자동화**: `specs/execution-spec.md`
 - **Knowledge Graph DB 시각화 페이지 스펙**: `specs/knowledge-graph-visualization.md`
 - **math-concepts-to-kg-mapping-spec**: `specs/math-concepts-to-kg-mapping-spec.md`

@@ -20,6 +20,7 @@
     "test:i2c": "node --experimental-strip-types --test \"src/lib/i2c/**/*.test.ts\"",
     "test:md2cartoon": "node --experimental-strip-types --test \"src/lib/md2cartoon/*.test.ts\" \"src/lib/md2cartoonScript.test.ts\" \"src/lib/md2cartoonJobs.test.ts\"",
     "test:c2w": "node --experimental-strip-types --test \"src/lib/c2w/**/*.test.ts\"",
+    "test:textbook-qa": "node --experimental-strip-types --test \"src/lib/textbookQa.test.ts\"",
     "i2c": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/i2c.ts",
     "p2c": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/p2c.ts",
     "c2w": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/c2w.ts",
@@ -27,6 +28,7 @@
     "db:import-high": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-levels.mjs db/level-high.json",
     "db:import-essay": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-levels.mjs db/level-essay.json",
     "db:import-essay-concepts": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-concepts.mjs db/concepts-essay.json",
+    "db:import-textbook-qa": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-textbook-qa.ts",
     "db:import-prereq": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-prereqs.mjs db/level-prereq.json",
     "db:import-book-indices": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-book-indices.ts"
   },

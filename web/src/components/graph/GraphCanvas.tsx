@@ -36,7 +36,7 @@ function formatNodeDisplayLabel(n: GraphNodeDTO): string {
   }
   if (n.nodeType === "concept") {
     const short = n.label.length > 26 ? `${n.label.slice(0, 26)}…` : n.label;
-    return n.sourceId ? `#${n.sourceId} ${short}` : short;
+    return n.sourceId && n.sourceId > 0 ? `#${n.sourceId} ${short}` : short;
   }
   if (n.nodeType === "book") {
     return `📘 ${n.label}`;
