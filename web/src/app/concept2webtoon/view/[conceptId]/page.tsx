@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import AppHeader from "@/components/AppHeader";
 import RollbackWebtoonButton from "@/components/c2w/RollbackWebtoonButton";
+import InstagramPublishButton from "@/components/instagram/InstagramPublishButton";
 import ViewerEditClient from "@/components/c2w/ViewerEditClient";
 import { versionParam } from "@/lib/c2w/viewer";
 import { publishedWebtoonView, webtoonVersions } from "@/lib/server/c2wViewerService";
@@ -54,6 +55,8 @@ export default async function WebtoonViewPage({
                   <Link href={`/concept2webtoon/view/${conceptId}?edit=1`} className="ml-1 rounded border border-white/20 px-2 py-0.5 text-gray-200 hover:bg-white/10" data-testid="c2w-viewer-edit-btn">
                     수정
                   </Link>
+                  {" "}
+                  <InstagramPublishButton source="c2w" itemId={conceptId} testId="c2w-viewer-instagram-btn" />
                 </>
               )}
             </span>

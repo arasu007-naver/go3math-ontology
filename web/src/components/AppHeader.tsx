@@ -13,6 +13,7 @@ const NAV = [
   { href: "/problem2concepts", label: "Problem→Concepts" },
   { href: "/index2concepts", label: "색인→Concepts" },
   { href: "/concept2webtoon", label: "개념 웹툰" },
+  { href: "/cartoon", label: "카툰" },
   { href: "/work-log", label: "작업 이력" },
 ];
 

@@ -28,6 +28,7 @@
 - **Concept2WebtoonPage**: `web/src/app/concept2webtoon/page.tsx`
 - **BiblePage**: `web/src/app/concept2webtoon/bible/page.tsx` (별칭: 캐릭터 바이블 페이지)
 - **WebtoonViewPage**: `web/src/app/concept2webtoon/view/[conceptId]/page.tsx` (별칭: 웹툰 뷰어, 게시된 웹툰 보기)
+- **CartoonPage**: `web/src/app/cartoon/page.tsx` (별칭: 카툰 통합 페이지, cartoon page)
 - **LoginPage**: `web/src/app/login/page.tsx`
 - **MdViewerPage**: `web/src/app/md-viewer/page.tsx`
 - **Md2CartoonPage**: `web/src/app/md2cartoon/page.tsx` (별칭: MD 카툰 페이지)
@@ -52,6 +53,14 @@
 - **ImageSourceModal**: `web/src/components/md-viewer/ImageSourceModal.tsx` (별칭: 이미지 소스 모달)
 - **Md2CartoonClient**: `web/src/components/md2cartoon/Md2CartoonClient.tsx`
 - **CartoonViewsClient**: `web/src/components/md2cartoon/CartoonViewsClient.tsx` (별칭: 카툰 목록 클라이언트, /cartoon-views)
+- **CartoonClient**: `web/src/components/cartoon/CartoonClient.tsx` (별칭: 개념/MD 토글칩, 카툰 통합 목록·보기)
+- **InstagramPublishButton**: `web/src/components/instagram/InstagramPublishButton.tsx` (별칭: instagram 게시 버튼, 캐러셀 게시 확인 창)
+- **instagramCarousel**: `web/src/lib/instagram/carousel.ts` (별칭: planSlides, validateCaption)
+- **instagramImage**: `web/src/lib/instagram/image.ts` (별칭: composeSlide)
+- **instagramGraph**: `web/src/lib/instagram/graph.ts` (별칭: publishCarousel, mockGraphClient)
+- **instagramService**: `web/src/lib/server/instagramService.ts` (별칭: startInstagramPost)
+- **instagramPostsRoute**: `web/src/app/api/instagram/posts/route.ts`
+- **kg.instagram_posts**: 인스타그램 게시 기록 테이블(처음 쓸 때 instagramService가 만듦, (source,item_id,manifest_key) 부분 유니크)
 - **WebtoonResultModal**: `web/src/components/md2cartoon/WebtoonResultModal.tsx` (별칭: md2cartoon 웹툰 결과 모달)
 - **DocListBar / DirectFilesBar**: `web/src/components/md-viewer/DocBars.tsx` (별칭: 문서 목록 Pagination, 직접 로드한 파일 Pagination)
 - **MdRenderedView**: `web/src/components/md-viewer/MdRender.tsx`
@@ -252,7 +261,7 @@
 - **c2wStoryboardEdit**: `web/src/lib/c2w/storyboardEdit.ts` (별칭: insertEpisode, insertPanels, parsePanelsInput, 패널 앞에 추가)
 - **c2wBibleService**: `web/src/lib/server/c2wBibleService.ts`
 - **c2wViewer**: `web/src/lib/c2w/viewer.ts` (별칭: viewerEpisodes)
-- **c2wViewerService**: `web/src/lib/server/c2wViewerService.ts` (별칭: publishedWebtoonView, webtoonVersions, 이전 버전 보기, rollbackWebtoon)
+- **c2wViewerService**: `web/src/lib/server/c2wViewerService.ts` (별칭: publishedWebtoonView, webtoonVersions, listPublishedWebtoons, 이전 버전 보기, rollbackWebtoon)
 - **c2wImageService**: `web/src/lib/server/c2wImageService.ts` (별칭: 웹 렌더·합성 버튼, planStep, startStep, publishNow, 웹 게시)
 - **md2cartoonService**: `web/src/lib/server/md2cartoonService.ts` (별칭: 실제 의존성을 조립하는 얇은 계층)
 - **jobRunner**: `web/src/lib/md2cartoon/jobRunner.ts` (별칭: 개념 없는 웹툰 작업 러너, M2cDeps 주입, DB·`@/` 없음)
@@ -282,6 +291,8 @@
 - **c2wDraftPanelsRoute**: `web/src/app/api/c2w/webtoons/[conceptId]/draft/panels/route.ts` (별칭: 판서·노트 추가, 패널 편집 API)
 - **c2wDraftBoardRoute**: `web/src/app/api/c2w/webtoons/[conceptId]/draft/board/route.ts` (별칭: 칠판 글 객체 그림 API)
 - **c2wDraftPublishRoute**: `web/src/app/api/c2w/webtoons/[conceptId]/draft/publish/route.ts` (별칭: 편집 초안 게시)
+- **c2wWebtoonsRoute**: `web/src/app/api/c2w/webtoons/route.ts` (별칭: 게시 개념 웹툰 목록 API)
+- **c2wWebtoonRoute**: `web/src/app/api/c2w/webtoons/[conceptId]/route.ts` (별칭: 게시 개념 웹툰 상세 API)
 - **c2wBoardBgRoute**: `web/src/app/api/c2w/webtoons/board-bg/route.ts` (별칭: 칠판 바탕)
 - **c2wEditBody**: `web/src/app/api/c2w/webtoons/edit-body.ts` (별칭: PngDataUrl, 편집 요청 본문)
 - **webtoonsApiRoute**: `web/src/app/api/webtoons/[conceptId]/route.ts`

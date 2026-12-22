@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { BookOpen, Check, Copy, ExternalLink, GitBranch, GraduationCap, Plus, Sparkles } from "lucide-react";
+import { BookOpen, Check, Copy, ExternalLink, GitBranch, GraduationCap, Plus, Sparkles, X } from "lucide-react";
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import type { GraphEdgeDTO, GraphNodeDTO } from "@/lib/server/kgGraphQueries";
@@ -86,7 +86,7 @@ type FlashcardRow = {
   formula: string | null;
 };
 
-function GraphConceptCard({ c, onSelectNode }: { c: ConceptSummary; onSelectNode: (id: string) => void }) {
+function GraphConceptCard({ c, onOpen }: { c: ConceptSummary; onOpen: (id: string) => void }) {
   const { state, start } = useC2wAdd({ conceptId: c.conceptId });
   return (
     <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5 space-y-1 hover:border-sky-500/40 transition-colors">
@@ -114,7 +114,7 @@ function GraphConceptCard({ c, onSelectNode }: { c: ConceptSummary; onSelectNode
           >
             as Webtoon Source
           </button>
-          <button type="button" onClick={() => onSelectNode(c.id)} className="text-[10px] text-sky-300 hover:underline shrink-0">
+          <button type="button" onClick={() => onOpen(c.id)} className="text-[10px] text-sky-300 hover:underline shrink-0">
             열기 →
           </button>
         </div>
@@ -146,7 +146,10 @@ export default function GraphInspector({
   onExpandNode: (id: string, types?: string[]) => void;
   onSetPrereq: (src: string, dst: string, on: boolean) => Promise<void>;
 }) {
-  const [tab, setTab] = useState<"overview" | "concepts" | "books">("overview");
+  type InspectorTab = "overview" | "concepts" | "books";
+  const [tab, setTab] = useState<InspectorTab>("overview");
+  const [returnTo, setReturnTo] = useState<{ fromId: string; fromTab: InspectorTab; conceptId: string } | null>(null);
+  const pendingTab = useRef<InspectorTab | null>(null);
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -160,6 +163,7 @@ export default function GraphInspector({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setMsg(null);
     setPrereqPick("");
+    setReturnTo((r) => (r && selectedId !== r.conceptId ? null : r));
     if (!selectedId) {
       setDetail(null);
       return;
@@ -174,7 +178,10 @@ export default function GraphInspector({
       .then((d) => {
         if (!alive) return;
         setDetail(d);
-        if (d?.nodeType === "book") setTab("books");
+        if (pendingTab.current) {
+          setTab(pendingTab.current);
+          pendingTab.current = null;
+        } else if (d?.nodeType === "book") setTab("books");
         else if (d?.nodeType === "concept") setTab("overview");
       })
       .catch(() => alive && setDetail(null))
@@ -323,6 +330,15 @@ export default function GraphInspector({
           <ConceptInspectorView
             detail={detail as unknown as ConceptDetailData}
             onSelectNode={onSelectNode}
+            onClose={
+              returnTo && returnTo.conceptId === selectedId
+                ? () => {
+                    pendingTab.current = returnTo.fromTab;
+                    setReturnTo(null);
+                    onSelectNode(returnTo.fromId);
+                  }
+                : undefined
+            }
             onExpandNode={() => onExpandNode(selectedId)}
             onChanged={async () => {
               const r = await api(`/api/graph/node-detail?id=${encodeURIComponent(selectedId)}`);
@@ -381,7 +397,14 @@ export default function GraphInspector({
             ) : (
               <div className="space-y-2">
                 {concepts.map((c) => (
-                  <GraphConceptCard key={c.id} c={c} onSelectNode={onSelectNode} />
+                  <GraphConceptCard
+                    key={c.id}
+                    c={c}
+                    onOpen={(id) => {
+                      setReturnTo({ fromId: selectedId, fromTab: tab, conceptId: id });
+                      onSelectNode(id);
+                    }}
+                  />
                 ))}
               </div>
             )}
@@ -530,11 +553,13 @@ type ConceptDetailData = {
 function ConceptInspectorView({
   detail,
   onSelectNode,
+  onClose,
   onExpandNode,
   onChanged,
 }: {
   detail: ConceptDetailData;
   onSelectNode: (id: string) => void;
+  onClose?: () => void;
   onExpandNode: () => void;
   onChanged: () => Promise<void>;
 }) {
@@ -589,7 +614,21 @@ function ConceptInspectorView({
 
       {/* 수식 본문 뷰어 */}
       <div className="rounded-xl border border-white/10 bg-black/30 p-3 space-y-2">
-        <span className="text-[10px] font-bold text-gray-400 uppercase">개념 본문 (Statement)</span>
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-bold text-gray-400 uppercase">개념 본문 (Statement)</span>
+          {onClose && (
+            <button
+              type="button"
+              data-testid="graph-concept-close"
+              aria-label="이전 화면으로 돌아가기"
+              title="이전 화면으로 돌아가기"
+              onClick={onClose}
+              className="p-0.5 rounded text-gray-400 hover:text-white hover:bg-white/10"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
         {/<img/i.test(c.statementHtml) ? (
           <MathView
             text={c.statementHtml}

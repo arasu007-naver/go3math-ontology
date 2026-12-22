@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canPublish, cartoonViewsState, pageButtons, canStartWebtoon, canWriteScript, completeRange, costConfirmMessage, DEFAULT_KIND, rangeTitle, webtoonNextAction, type UiJob, type UiPlan } from "./uiLogic.ts";
+import { canPublish, cartoonViewsState, cartoonPageState, pageButtons, canStartWebtoon, canWriteScript, completeRange, costConfirmMessage, DEFAULT_KIND, rangeTitle, webtoonNextAction, type UiJob, type UiPlan } from "./uiLogic.ts";
 
 const plan = (o: Partial<UiPlan> = {}): UiPlan => ({ allowed: true, reason: null, mode: "mock", panels: 5, toRender: 5, boards: 1, estimateUsd: 0, budgetUsd: 2, ...o });
 const job = (status: UiJob["status"], p: UiPlan | null = plan()): UiJob => ({ jobId: "j", status, plan: p });
@@ -61,4 +61,11 @@ test("cartoonViewsState·pageButtons", () => {
   assert.deepEqual(pageButtons(1, 25), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.deepEqual(pageButtons(25, 25), [16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
   assert.deepEqual(pageButtons(1, 0), []);
+});
+
+test("cartoonPageState", () => {
+  assert.deepEqual(cartoonPageState({}), { src: "concept", page: 1, id: null, edit: false });
+  assert.deepEqual(cartoonPageState({ src: "md", page: "3", id: "7", edit: "1" }), { src: "md", page: 3, id: 7, edit: true });
+  assert.equal(cartoonPageState({ src: "xx" }).src, "concept");
+  assert.equal(cartoonPageState({ edit: "1" }).edit, false);
 });
