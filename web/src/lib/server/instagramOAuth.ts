@@ -5,7 +5,7 @@ export const INSTAGRAM_STATE_COOKIE = "g3o_ig_oauth_state";
 export const INSTAGRAM_TOKEN_COOKIE = "g3o_ig_token";
 
 export const DEFAULT_META_APP_ID = "1232343922460124";
-export const DEFAULT_META_INSTAGRAM_CONFIG_ID = "1201193368961607";
+export const DEFAULT_META_INSTAGRAM_CONFIG_ID = "1125774627156799";
 export const DEFAULT_META_GRAPH_VERSION = "v22.0";
 
 const OAUTH_STATE_TTL_SECONDS = 10 * 60;
@@ -117,15 +117,14 @@ export function buildInstagramAuthUrl(params: {
   state: string;
   graphVersion?: string;
 }): string {
-  const version = normalizeGraphVersion(params.graphVersion);
-  const url = new URL(`https://www.facebook.com/${version}/dialog/oauth`);
+  const url = new URL("https://www.facebook.com/dialog/oauth");
   url.searchParams.set("client_id", params.appId);
   url.searchParams.set("config_id", params.configId);
+  url.searchParams.set("display", "popup");
+  url.searchParams.set("override_default_response_type", "true");
   url.searchParams.set("redirect_uri", params.redirectUri);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("override_default_response_type", "true");
   url.searchParams.set("state", params.state);
-  url.searchParams.set("display", "popup");
   url.searchParams.set("prompt", "login");
   return url.toString();
 }

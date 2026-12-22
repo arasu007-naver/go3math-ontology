@@ -22,7 +22,7 @@ test("buildInstagramAuthUrl builds Unified Login OAuth URL with config_id and ca
   const url = new URL(
     buildInstagramAuthUrl({
       appId: "1232343922460124",
-      configId: "1201193368961607",
+      configId: "1125774627156799",
       redirectUri: "https://example.com/carton2instagram/callback",
       state: "nonce-123",
       graphVersion: "v22.0",
@@ -30,9 +30,9 @@ test("buildInstagramAuthUrl builds Unified Login OAuth URL with config_id and ca
   );
 
   assert.equal(url.origin, "https://www.facebook.com");
-  assert.equal(url.pathname, "/v22.0/dialog/oauth");
+  assert.equal(url.pathname, "/dialog/oauth");
   assert.equal(url.searchParams.get("client_id"), "1232343922460124");
-  assert.equal(url.searchParams.get("config_id"), "1201193368961607");
+  assert.equal(url.searchParams.get("config_id"), "1125774627156799");
   assert.equal(url.searchParams.get("redirect_uri"), "https://example.com/carton2instagram/callback");
   assert.equal(url.searchParams.get("response_type"), "code");
   assert.equal(url.searchParams.get("override_default_response_type"), "true");
