@@ -163,6 +163,8 @@
 ## API
 
 - **api**: `web/src/lib/api.ts`
+- **conceptUnit**: `web/src/lib/server/conceptUnit.ts`
+- **graphConceptUnitRoute**: `web/src/app/api/graph/concept-unit/route.ts` (별칭: 개념 단원 변경 API)
 - **ocrApi**: `web/src/lib/ocrApi.ts`
 - **officeManager**: `web/src/lib/server/officeManager.ts`
 - **mathpix**: `web/src/lib/server/mathpix.ts`
