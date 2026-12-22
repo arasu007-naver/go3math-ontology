@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { MessageCircle, X } from "lucide-react";
 import ConceptSearchFormModal from "./ConceptSearchFormModal";
@@ -8,9 +8,7 @@ import ConceptSearchFormModal from "./ConceptSearchFormModal";
 export default function ChatAgentModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [searchOpen, setSearchOpen] = useState(false);
 
-  useEffect(() => {
-    if (!open) setSearchOpen(false);
-  }, [open]);
+  if (!open && searchOpen) setSearchOpen(false);
 
   if (!open) return null;
 
