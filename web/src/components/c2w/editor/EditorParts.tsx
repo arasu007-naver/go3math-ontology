@@ -41,6 +41,7 @@ export function EditorToolbar({ canvas, colors, initialColor, extra, onAddText, 
   const [color, setColor] = useState(initialColor);
   const [width, setWidth] = useState(4);
   const [font, setFont] = useState(40);
+  const [grid, setGrid] = useState(false);
   useEffect(() => canvas.current?.onTextSelect((px) => px && setFont(px)), [canvas]);
   const pickColor = (v: string) => {
     setColor(v);
@@ -81,6 +82,8 @@ export function EditorToolbar({ canvas, colors, initialColor, extra, onAddText, 
       <select aria-label="굵기" className="rounded border border-gray-300 bg-white px-1 py-1 text-sm" value={width} onChange={(e) => { setWidth(Number(e.target.value)); c()?.setBrushWidth(Number(e.target.value)); }}>
         {[2, 4, 8, 14].map((w) => <option key={w} value={w}>굵기 {w}</option>)}
       </select>
+      <span className="mx-1 h-5 w-px bg-gray-200" />
+      <button type="button" className={toolBtn(grid)} aria-pressed={grid} title="24px 그리드에 맞춰 옮깁니다" onClick={() => { c()?.setGrid(!grid); setGrid(!grid); }}>그리드</button>
       <span className="mx-1 h-5 w-px bg-gray-200" />
       <button type="button" className={btn} onClick={() => c()?.undo()}>실행 취소</button>
       <button type="button" className={btn} onClick={() => c()?.cut()}>잘라내기</button>

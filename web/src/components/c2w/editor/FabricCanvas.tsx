@@ -3,6 +3,7 @@
 // c2w 편집기 캔버스. tutor-web PortraitModeCanvas(topic-portrait-note-board)에서 필요한 것만 옮겼다:
 // 바탕(색·그림·줄 노트), 선택·연필·지우개, 글상자·도형·화살표, 그림(수식) 넣기, 잘라내기·복사·붙이기·지우기, 실행 취소, JSON·PNG 내보내기.
 // 업로드·녹화·장면·돋보기 코드는 가져오지 않았다. fabric 은 npm 패키지를 브라우저에서만 동적 import 한다.
+import { GRID, snapPos } from "@/lib/c2w/gridSnap";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { loadFabric, type FabricCanvas as FCanvas, type FabricNamespace, type FabricObject } from "./fabricTypes";
 
@@ -31,6 +32,8 @@ export type FabricCanvasHandle = {
   markChanged(): void; // 객체 속성만 바꾼 뒤(색·말풍선 종류) 실행 취소 기록을 남긴다
   resetHistory(): void; // 지금 상태를 실행 취소의 시작점으로(처음에 올린 객체가 실행 취소로 사라지지 않게)
   toJSON(): unknown; // 바탕은 빼고 객체만
+  setGrid(on: boolean): void; // 24px 그리드 보이기(켜져 있으면 옮길 때 격자에 맞춤). 객체·JSON·기록·PNG 에 들어가지 않는다
+  isGridOn(): boolean;
   toPNG(o?: { transparent?: boolean; hide?: (o: FabricObject) => boolean }): string;
 };
 
@@ -47,6 +50,7 @@ type Props = {
 };
 
 // 말풍선 꼬리 핸들은 편집 상태가 아니다: 기록·JSON·스냅숏에 넣지 않는다
+export { GRID };
 export const isHandleRole = (role?: string) => role === "tail-base" || role === "tail-tip";
 const editObjects = (cv: { toJSON(p?: string[]): { objects: unknown[] } }) => (cv.toJSON(EXTRA).objects as { role?: string }[]).filter((o) => !isHandleRole(o.role));
 const EXTRA = ["id", "role", "data", "selectable", "evented"]; // JSON 에 남길 사용자 속성
@@ -88,6 +92,7 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
   const restoring = useRef(false);
   const clipboard = useRef<FabricObject | null>(null);
   const erasing = useRef(false);
+  const gridOn = useRef(false);
   const cb = useRef({ onReady, onChange, fontFamily });
   cb.current = { onReady, onChange, fontFamily };
 
@@ -163,6 +168,17 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
       canvas.on("mouse:move", (e) => eraseAt(e.target));
       canvas.on("mouse:up", () => {
         erasing.current = false;
+      });
+      canvas.on("object:moving", (e) => {
+        const t = e.target;
+        if (!gridOn.current || !t || isHandleRole(t.role)) return;
+        const single = t.role === "board-text" && t.data && Number.isFinite(Number(t.data.dx)) && Number.isFinite(Number(t.data.dy));
+        const p = snapPos(
+          { left: t.left ?? 0, top: t.top ?? 0 },
+          single ? { dx: Number(t.data!.dx), dy: Number(t.data!.dy), sx: t.scaleX ?? 1, sy: t.scaleY ?? 1 } : undefined,
+        );
+        t.set(p);
+        t.setCoords();
       });
       canvas.on("object:added", snapshot);
       canvas.on("object:modified", snapshot);
@@ -362,6 +378,16 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
         const cv = c();
         return cv ? { objects: editObjects(cv) } : { objects: [] };
       },
+      setGrid(on) {
+        gridOn.current = on;
+        const el = c()?.upperCanvasEl;
+        if (!el) return;
+        // 위 canvas 의 CSS 배경이라 fabric 객체·toDataURL·JSON 에 들어가지 않고 마우스 입력도 막지 않는다
+        const line = (a: string) => `repeating-linear-gradient(${a}, rgba(255,255,255,0.35) 0, rgba(255,255,255,0.35) 1px, transparent 1px, transparent ${GRID}px)`;
+        const dark = (a: string) => `repeating-linear-gradient(${a}, rgba(0,0,0,0.25) 1px, rgba(0,0,0,0.25) 2px, transparent 2px, transparent ${GRID}px)`;
+        el.style.backgroundImage = on ? [line("to right"), line("to bottom"), dark("to right"), dark("to bottom")].join(",") : "";
+      },
+      isGridOn: () => gridOn.current,
       toPNG(o = {}) {
         const cv = c();
         if (!cv) return "";

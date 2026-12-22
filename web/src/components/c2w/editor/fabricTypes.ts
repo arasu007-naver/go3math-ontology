@@ -45,6 +45,7 @@ export interface FabricCanvas {
   getWidth(): number;
   getHeight(): number;
   getObjects(): FabricObject[];
+  upperCanvasEl?: HTMLCanvasElement; // 마우스 입력을 받는 맨 위 canvas(그리드 배경을 여기에 깐다)
   getActiveObject(): FabricObject | null;
   getActiveObjects(): FabricObject[];
   setActiveObject(o: FabricObject): FabricCanvas;

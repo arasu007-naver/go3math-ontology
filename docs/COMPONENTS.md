@@ -77,11 +77,11 @@
 - **ConceptSearchDock**: `web/src/components/p2c/ConceptSearchDock.tsx`
 - **Index2ConceptsClient**: `web/src/components/i2c/Index2ConceptsClient.tsx`
 - **Concept2WebtoonClient**: `web/src/components/c2w/Concept2WebtoonClient.tsx`
-- **FabricCanvasView**: `web/src/components/c2w/editor/FabricCanvas.tsx` (별칭: 편집기 캔버스, fabric 캔버스, PortraitModeCanvas 이식)
+- **FabricCanvasView**: `web/src/components/c2w/editor/FabricCanvas.tsx` (별칭: 편집기 캔버스, fabric 캔버스, PortraitModeCanvas 이식, 그리드, 격자 맞춤)
 - **BoardNoteModal**: `web/src/components/c2w/editor/BoardNoteModal.tsx` (별칭: 판서 추가 모달, 노트 추가 모달)
 - **PanelEditModal**: `web/src/components/c2w/editor/PanelEditModal.tsx` (별칭: 패널 편집 모달, 말풍선 편집)
 - **useBoardTexts**: `web/src/components/c2w/editor/useBoardTexts.ts` (별칭: 칠판 글 텍스트 객체 훅, 칠판 글 추가·크기·색)
-- **EditorModal**: `web/src/components/c2w/editor/EditorParts.tsx` (별칭: EditorToolbar, 편집 도구 막대)
+- **EditorModal**: `web/src/components/c2w/editor/EditorParts.tsx` (별칭: EditorToolbar, 편집 도구 막대, 그리드, 격자 맞춤)
 - **c2wFabricTypes**: `web/src/components/c2w/editor/fabricTypes.ts` (별칭: loadFabric)
 - **MathInput**: `web/src/components/c2w/editor/MathInput.tsx` (별칭: 수식 입력, MathInputBox 이식)
 - **handwriting**: `web/src/app/fonts.ts` (별칭: 손글씨 폰트, 나눔손글씨 펜)
