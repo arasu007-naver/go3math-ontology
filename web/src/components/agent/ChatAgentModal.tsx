@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Check, Copy, Eye, EyeOff, MessageCircle, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
+import { handleInstagramMessage } from "@/lib/instagramPopupFlow";
 import {
-  INSTAGRAM_OAUTH_MESSAGE_TYPE,
   type InstagramOAuthMessage,
   type InstagramTokenResult,
 } from "@/lib/instagramOAuthTypes";
@@ -65,21 +65,20 @@ export default function ChatAgentModal({ open, onClose }: { open: boolean; onClo
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
-      const data = event.data as InstagramOAuthMessage | null;
-      if (!data || data.type !== INSTAGRAM_OAUTH_MESSAGE_TYPE) return;
+      const r = handleInstagramMessage(event.data as InstagramOAuthMessage | null, popupRef.current);
+      if (r.kind === "ignore") return;
 
       if (popupTimerRef.current !== null) {
         window.clearInterval(popupTimerRef.current);
         popupTimerRef.current = null;
       }
       setIgLoading(false);
-      if (data.ok) {
-        if (popupRef.current && !popupRef.current.closed) popupRef.current.close();
+      if (r.kind === "success") {
         popupRef.current = null;
-        setIgToken(data.token);
+        setIgToken(r.token);
         setIgError(null);
       } else {
-        setIgError(data.error || "Instagram 로그인에 실패했습니다.");
+        setIgError(r.error);
       }
     };
     window.addEventListener("message", onMessage);

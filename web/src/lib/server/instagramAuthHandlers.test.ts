@@ -91,3 +91,13 @@ test("instagramLoginOf uses only the user's stored token", async () => {
   assert.equal(la?.graphVersion, "v22.0");
   assert.equal(await instagramLoginOf("B", "v22.0", s), null);
 });
+
+test("posts credentials: A gets own accounts, B (no token) not configured, request cookie ignored", async () => {
+  const { resolveInstagramAuth } = await import("../instagram/credentials.ts");
+  const s = memoryInstagramTokenStore();
+  await saveUserInstagramToken("A", { ...tok("A-TOKEN"), instagramAccounts: [{ id: "ig1", username: "a" }] }, s);
+  const a = resolveInstagramAuth({}, (await instagramLoginOf("A", "v21.0", s)) ?? null);
+  assert.ok(a.ok && a.token === "A-TOKEN" && a.accounts[0].id === "ig1");
+  const b = resolveInstagramAuth({}, (await instagramLoginOf("B", "v21.0", s)) ?? null);
+  assert.deepEqual(b, { ok: false, reason: "Chat Agent에서 Instagram 로그인을 먼저 하세요." });
+});

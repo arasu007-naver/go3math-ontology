@@ -3,10 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
-import {
-  INSTAGRAM_OAUTH_MESSAGE_TYPE,
-  type InstagramTokenResult,
-} from "@/lib/instagramOAuthTypes";
+import { runInstagramCallback } from "@/lib/instagramPopupFlow";
 
 export default function Carton2InstagramCallbackPage() {
   const router = useRouter();
@@ -19,66 +16,27 @@ export default function Carton2InstagramCallbackPage() {
     if (startedRef.current) return;
     startedRef.current = true;
 
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get("code");
-    const state = params.get("state");
-    const oauthError = params.get("error");
-    const oauthErrorDesc = params.get("error_description") || params.get("error_reason");
-
     // 주소창에 인가 코드가 남지 않도록 정리한다.
-    if (window.location.search) {
-      window.history.replaceState(null, "", window.location.pathname);
-    }
-
-    const notifyOpener = (payload: { ok: true; token: InstagramTokenResult } | { ok: false; error: string }) => {
-      if (window.opener && !window.opener.closed) {
-        window.opener.postMessage({ type: INSTAGRAM_OAUTH_MESSAGE_TYPE, ...payload }, window.location.origin);
-      }
-    };
+    const search = window.location.search;
+    if (search) window.history.replaceState(null, "", window.location.pathname);
 
     void (async () => {
       await Promise.resolve();
-      setHasOpener(Boolean(window.opener && !window.opener.closed));
-
-      if (oauthError) {
-        const msg = oauthErrorDesc ? `${oauthError}: ${oauthErrorDesc}` : oauthError;
-        setError(`Instagram 로그인이 취소되었거나 실패했습니다 (${msg}).`);
-        setStatus("error");
-        notifyOpener({ ok: false, error: msg });
-        return;
-      }
-
-      if (!code) {
-        const msg = "인가 코드(code)가 없습니다. Chat Agent의 'instagram token' 버튼으로 다시 시도하세요.";
-        setError(msg);
-        setStatus("error");
-        notifyOpener({ ok: false, error: msg });
-        return;
-      }
-
-      try {
-        const res = await api("/api/instagram/auth/exchange", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code, state }),
-        });
-        const data = (await res.json().catch(() => ({}))) as {
-          ok?: boolean;
-          token?: InstagramTokenResult;
-          error?: string;
-        };
-        if (!res.ok || !data.token) {
-          throw new Error(data.error || `토큰 발급 실패 (HTTP ${res.status})`);
-        }
-        setStatus("success");
-        notifyOpener({ ok: true, token: data.token });
-        if (window.opener && !window.opener.closed) window.close();
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        setError(msg);
-        setStatus("error");
-        notifyOpener({ ok: false, error: msg });
-      }
+      const out = await runInstagramCallback({
+        search,
+        exchange: (body) =>
+          api("/api/instagram/auth/exchange", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+        opener: window.opener,
+        origin: window.location.origin,
+        close: () => window.close(),
+      });
+      setHasOpener(out.hasOpener);
+      if (out.status === "error") setError(out.error);
+      setStatus(out.status);
     })();
   }, []);
 
