@@ -170,3 +170,12 @@ test("publishDraft: 고친 칠판 글은 edit.board 와 board 에 남고 다시 
   assert.equal("board" in manifest.panels[1], false);
   assert.deepEqual(draftFromManifest(manifest, 2, null).panels[0].board, { lines: ["고친 글", "$x^2$"] });
 });
+
+test("publishDraft: 칠판 글 객체(items)는 게시 후 다시 열어도 그대로, board.lines 는 고친 글", async () => {
+  const { store, storage, m, v1 } = await setup();
+  const items = [{ text: "제목", x: 60, y: 40, fontSize: 72, color: "#ffe27a" }, { text: "  들여 쓴 줄", x: 136, y: 200, w: 300, fontSize: 36, color: "#9fd3ff" }];
+  const d = replacePanel(draftFromManifest(m, v1.version, null), "e1p02", { source: "edited", key: "edits/board.png", baseKey: "v/panels/e1p02.png", board: { lines: ["제목", "들여 쓴 줄"], items } });
+  const { manifest } = await publishDraft({ store, storage, rasterizer: sharpRasterizer(), env: "dev", draft: d, actor: "b@x", scriptId: 6, bibleVersion: 2 });
+  assert.deepEqual(manifest.panels.find((p) => p.id === "e1p02")!.board, { kind: "text", lines: ["제목", "들여 쓴 줄"] });
+  assert.deepEqual(draftFromManifest(manifest, 2, null).panels.find((p) => p.id === "e1p02")!.board, { lines: ["제목", "들여 쓴 줄"], items });
+});

@@ -1,6 +1,7 @@
 // 뷰어 편집 모드의 초안(순수 함수). 게시된 매니페스트에서 시작해 패널을 넣고·바꾸고·지운 뒤,
 // 게시할 때 화별로 이어 붙일 위치와 세그먼트(패널 경계, 최대 2,000px)를 계산한다. 입력은 바꾸지 않는다.
 import { LAYOUT, type BubbleTail, type PanelLayer, type Rect, type TextAlign } from "./layout.ts";
+import type { BoardText } from "./boardText.ts";
 import type { Manifest } from "./runner.ts";
 import type { BubbleKind } from "./types.ts";
 
@@ -22,7 +23,7 @@ export type DraftPanel = {
   overlay?: unknown; // edited: 덧그림 층 fabric JSON
   crop?: { top: number; bottom: number }; // edited: 원본에서 잘라낸 위·아래 px
   canvas?: unknown; // board·note: 캔버스 전체 fabric JSON
-  board?: { lines: string[] }; // 글 판서 패널(published·edited)의 칠판 글
+  board?: { lines: string[]; items?: BoardText[] }; // 글 판서 패널(published·edited)의 칠판 글. items: 편집기 텍스트 객체(없으면 lines 로 기본 배치)
 };
 export type Draft = { conceptId: number; baseVersion: number; title: string | null; width: number; panels: DraftPanel[] };
 

@@ -4,7 +4,7 @@
 import { useCallback, useRef, useState } from "react";
 import { handwriting } from "@/app/fonts";
 import FabricCanvasView, { type CanvasBackground, type FabricCanvasHandle } from "./FabricCanvas";
-import { EditorModal, EditorToolbar, PRIMARY, SECONDARY, pngSize } from "./EditorParts";
+import { EditorModal, CHALKS, EditorToolbar, PRIMARY, SECONDARY, pngSize } from "./EditorParts";
 import MathInput from "./MathInput";
 import { altFromCanvas } from "@/lib/c2w/editorAlt";
 
@@ -16,12 +16,7 @@ const LOOK = {
     title: "판서",
     color: "#f4f1e8", // BOARD.chalk
     font: '"Noto Sans KR", "Apple SD Gothic Neo", sans-serif',
-    colors: [
-      { name: "분필 흰색", value: "#f4f1e8" },
-      { name: "노랑", value: "#ffe27a" },
-      { name: "분홍", value: "#ffa8c0" },
-      { name: "하늘", value: "#9fd3ff" },
-    ],
+    colors: CHALKS,
   },
   note: {
     title: "노트",

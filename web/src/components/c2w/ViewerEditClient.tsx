@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import BoardNoteModal, { type BoardNoteResult } from "@/components/c2w/editor/BoardNoteModal";
-import PanelEditModal, { type BoardRes, type PanelEditResult, type RenderReq, type RenderRes } from "@/components/c2w/editor/PanelEditModal";
+import PanelEditModal, { type PanelEditResult, type RenderReq, type RenderRes } from "@/components/c2w/editor/PanelEditModal";
+import type { BoardTextImage } from "@/components/c2w/editor/useBoardTexts";
 import { api } from "@/lib/api";
 import { EDIT_LIMITS } from "@/lib/c2w/editLimits";
 import type { DraftPanel } from "@/lib/c2w/editDraft";
@@ -246,15 +247,15 @@ export default function ViewerEditClient({ conceptId, conceptTitle, draftBase, v
             if (!res.ok || !b) throw new Error(b?.error ?? `HTTP ${res.status}`);
             return b;
           }}
-          renderBoard={async (lines: string[]) => {
-            const res = await api(`${base}/board`, json("POST", { id: modal.id, lines }));
-            const b = (await res.json().catch(() => null)) as (BoardRes & { error?: string }) | null;
+          renderBoard={async (items) => {
+            const res = await api(`${base}/board`, json("POST", { id: modal.id, items }));
+            const b = (await res.json().catch(() => null)) as { items: BoardTextImage[]; error?: string } | null;
             if (!res.ok || !b) throw new Error(b?.error ?? `HTTP ${res.status}`);
-            return b;
+            return b.items;
           }}
           onCancel={() => setModal(null)}
           // 원본 그림을 받아 말풍선을 고쳤을 때만 서버가 말풍선을 다시 굽는다(아니면 게시 그림 위에 덧그림·잘라내기만)
-          onSave={(r: PanelEditResult) => save(() => call(`${base}/panels`, json("PUT", { mode: "edit", id: modal.id, withBubbles: !!view.images[modal.id]?.raw, ...r })))}
+          onSave={(r: PanelEditResult) => save(() => call(`${base}/panels`, json("PUT", { mode: "edit", id: modal.id, ...r })))}
         />
       )}
     </div>

@@ -14,6 +14,8 @@ export type FabricCanvasHandle = {
   setTool(t: DrawTool): void;
   setColor(c: string): void;
   setBrushWidth(w: number): void;
+  setFontSize(px: number): void; // 새 글상자와 고른 글상자의 글자 크기
+  onTextSelect(cb: (fontSize: number | null) => void): () => void; // 글상자를 고르거나 크기를 바꾸면 글자 크기(아니면 null)
   addText(initial?: string): void;
   addRect(): void;
   addCircle(): void;
@@ -28,7 +30,6 @@ export type FabricCanvasHandle = {
   canUndo(): boolean;
   markChanged(): void; // 객체 속성만 바꾼 뒤(색·말풍선 종류) 실행 취소 기록을 남긴다
   resetHistory(): void; // 지금 상태를 실행 취소의 시작점으로(처음에 올린 객체가 실행 취소로 사라지지 않게)
-  setBackgroundUrl(url: string): Promise<void>; // 바탕 그림을 바꾸고 다 올라오면 끝난다(객체는 그대로)
   toJSON(): unknown; // 바탕은 빼고 객체만
   toPNG(o?: { transparent?: boolean; hide?: (o: FabricObject) => boolean }): string;
 };
@@ -81,6 +82,8 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
   const tool = useRef<DrawTool>("select");
   const colorRef = useRef(color);
   const brushW = useRef(4);
+  const fontPx = useRef(40);
+  const textListeners = useRef(new Set<(fontSize: number | null) => void>());
   const history = useRef<string[]>([]);
   const restoring = useRef(false);
   const clipboard = useRef<FabricObject | null>(null);
@@ -91,6 +94,8 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
   const snapshot = (e?: { target?: FabricObject }) => {
     const c = st.current?.canvas;
     if (!c || restoring.current || isHandleRole(e?.target?.role)) return;
+    // 칠판 글의 크기 조절은 다시 그린 뒤(markChanged) 한 번만 기록한다
+    if (e?.target?.role === "board-text" && ((e.target.scaleX ?? 1) !== 1 || (e.target.scaleY ?? 1) !== 1)) return;
     history.current.push(JSON.stringify({ objects: editObjects(c) }));
     if (history.current.length > 60) history.current.shift();
     cb.current.onChange?.();
@@ -162,6 +167,12 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
       canvas.on("object:added", snapshot);
       canvas.on("object:modified", snapshot);
       canvas.on("object:removed", snapshot);
+      const notifyText = () => {
+        const t = canvas!.getActiveObjects().find((o) => o.type === "textbox");
+        const px = t ? Math.round(Number(t.get("fontSize")) * (t.scaleY ?? 1)) : null;
+        textListeners.current.forEach((cb) => cb(px));
+      };
+      for (const e of ["selection:created", "selection:updated", "selection:cleared", "object:modified"]) canvas.on(e, notifyText);
       const finish = () => {
         history.current = [JSON.stringify({ objects: editObjects(canvas!) })];
         cb.current.onReady?.();
@@ -202,11 +213,6 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
 
   useImperativeHandle(ref, () => {
     const c = () => st.current?.canvas ?? null;
-    const setBackgroundUrl = (url: string) => new Promise<void>((res) => {
-      const x = st.current;
-      if (!x) return res();
-      applyBackground(x.f, x.canvas, { kind: "image", url }, res);
-    });
     const add = (o: FabricObject) => {
       const cv = c();
       if (!cv) return;
@@ -224,7 +230,7 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
         const cv = c();
         if (!cv) return;
         cv.freeDrawingBrush.color = col;
-        const sel = cv.getActiveObjects();
+        const sel = cv.getActiveObjects().filter((o) => o.role !== "board-text"); // 칠판 글은 다시 그려 색을 바꾼다
         for (const o of sel) o.set(o.type === "textbox" ? { fill: col } : { stroke: col });
         cv.requestRenderAll();
         if (sel.length) snapshot();
@@ -234,6 +240,23 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
         const cv = c();
         if (cv) cv.freeDrawingBrush.width = w;
       },
+      setFontSize(px) {
+        fontPx.current = px;
+        const cv = c();
+        const sel = cv?.getActiveObjects().filter((o) => o.type === "textbox") ?? [];
+        if (!cv || !sel.length) return;
+        // 모서리로 늘린 배율은 글자 크기로 바꿔 넣는다(폭은 보이는 그대로)
+        for (const o of sel) {
+          o.set({ width: (o.width ?? 0) * (o.scaleX ?? 1), scaleX: 1, scaleY: 1, fontSize: px });
+          o.setCoords();
+        }
+        cv.requestRenderAll();
+        snapshot();
+      },
+      onTextSelect(cb) {
+        textListeners.current.add(cb);
+        return () => void textListeners.current.delete(cb);
+      },
       addText(initial) {
         const f = st.current?.f;
         if (!f) return;
@@ -242,7 +265,7 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
         const family = cb.current.fontFamily;
         // 손글씨 같은 웹폰트는 처음 쓸 때 받는다: 받은 뒤 만들어야 글자 폭이 맞다
         void document.fonts.load(`40px ${family}`, text).catch(() => undefined).then(() =>
-          add(new f.Textbox(text, { left: x - 200, top: y - 30, width: 400, fontSize: 40, fill: colorRef.current, fontFamily: family, lineHeight: 1.3 })),
+          add(new f.Textbox(text, { left: x - 200, top: y - 30, width: 400, fontSize: fontPx.current, fill: colorRef.current, fontFamily: family, lineHeight: 1.3 })),
         );
       },
       addRect() {
@@ -331,7 +354,6 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
       },
       canUndo: () => history.current.length > 1,
       markChanged: () => snapshot(),
-      setBackgroundUrl,
       resetHistory() {
         const cv = c();
         if (cv) history.current = [JSON.stringify({ objects: editObjects(cv) })];

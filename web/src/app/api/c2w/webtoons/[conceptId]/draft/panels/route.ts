@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BoardTextsSchema } from "@/lib/c2w/boardText";
 import { requireSession } from "@/lib/server/auth";
 import { addDraftPanel, deleteDraftPanel, editDraftPanel, replaceDraftPanel } from "@/lib/server/c2wEditService";
 import { conceptIdParam, errorResponse } from "../../../../respond";
@@ -31,7 +32,7 @@ export async function POST(request: Request, ctx: Ctx) {
 }
 
 const Edit = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("edit"), id: PanelId, withBubbles: z.boolean(), bubbles: z.array(Bubble).max(30), formulas: z.array(z.object({ latex: z.string().max(500), x: z.number().finite(), y: z.number().finite() })).max(20), snapshot: PngDataUrl, overlayJson: z.unknown(), crop: z.object({ top: z.number().int().min(0), bottom: z.number().int().min(0) }), boardLines: z.array(z.string().max(2000)).max(100).optional() }),
+  z.object({ mode: z.literal("edit"), id: PanelId, withBubbles: z.boolean(), bubbles: z.array(Bubble).max(30), formulas: z.array(z.object({ latex: z.string().max(500), x: z.number().finite(), y: z.number().finite() })).max(20), snapshot: PngDataUrl, overlayJson: z.unknown(), crop: z.object({ top: z.number().int().min(0), bottom: z.number().int().min(0) }), boardItems: BoardTextsSchema.optional() }),
   z.object({ mode: z.literal("redraw"), id: PanelId, png: PngDataUrl, canvas: z.unknown(), altText: z.string().max(2000) }),
 ]);
 // PUT { mode: "edit", snapshot, … } 패널 편집(캔버스 스냅숏으로 패널 그림 바꾸기) / { mode: "redraw", … } 판서·노트 다시 그리기
@@ -39,7 +40,7 @@ export async function PUT(request: Request, ctx: Ctx) {
   return run(request, ctx, async (id, actor) => {
     const b = Edit.parse(await readBody(request));
     if (b.mode === "redraw") return replaceDraftPanel(id, { id: b.id, png: pngBytes(b.png), canvas: b.canvas, altText: b.altText }, actor);
-    return editDraftPanel(id, { id: b.id, withBubbles: b.withBubbles, bubbles: b.bubbles, formulas: b.formulas, snapshot: pngBytes(b.snapshot), overlayJson: b.overlayJson, crop: b.crop, boardLines: b.boardLines }, actor);
+    return editDraftPanel(id, { id: b.id, withBubbles: b.withBubbles, bubbles: b.bubbles, formulas: b.formulas, snapshot: pngBytes(b.snapshot), overlayJson: b.overlayJson, crop: b.crop, boardItems: b.boardItems }, actor);
   });
 }
 

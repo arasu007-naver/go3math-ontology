@@ -4,20 +4,23 @@
 // 게시 패널과 같은 모양(테두리·꼬리·내레이션 상자)으로 그려 준다(render). 끌어 옮기고, 모서리로 크기를 바꾸고,
 // 오른쪽 칸에서 글·종류를 고치면(적용) 서버가 다시 그린다. 그 위에 덧그림을 그리고 위·아래를 잘라낸다.
 // '확인'을 누르면 보이는 캔버스 그대로의 스냅숏을 보내고, 서버가 잘라 저장소에 두고 패널 그림을 그것으로 바꾼다.
+// 글 판서 패널은 빈 칠판을 바탕으로 칠판 글을 텍스트 객체로 올린다(useBoardTexts).
 // 원본이 없는 패널(판서 이미지 등)은 게시 그림 위에 덧그림·잘라내기만.
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DraftPanel, EditBubble } from "@/lib/c2w/editDraft";
+import { BOARD, BOARD_TEXT_LIMITS, type BoardText } from "@/lib/c2w/boardText";
 import { AlignCenter, AlignLeft, AlignRight } from "lucide-react";
 import { type BubbleTail, type PanelLayer, type PlacedBubble, type TextAlign } from "@/lib/c2w/layout";
 import { tailDir, tailDirLabel, tailFromHandles, tailOf, tailPoints, snapBase, withTailDir } from "@/lib/c2w/tailEdit";
 import type { BubbleKind } from "@/lib/c2w/types";
 import FabricCanvasView, { isHandleRole, type FabricCanvasHandle } from "./FabricCanvas";
 import type { FabricObject } from "./fabricTypes";
-import { EditorModal, EditorToolbar, PRIMARY, SECONDARY } from "./EditorParts";
+import { CHALKS, EditorModal, EditorToolbar, FontSizeInput, PRIMARY, SECONDARY } from "./EditorParts";
 import MathInput from "./MathInput";
+import { BOARD_TEXT, NEW_TEXT, useBoardTexts, type RenderBoardTexts } from "./useBoardTexts";
 
 // snapshot: 잘라내기 전 패널 크기의 캔버스 PNG(data URL). bubbles·formulas·overlayJson·crop 은 다시 편집할 때 되살릴 편집 상태.
-export type PanelEditResult = { snapshot: string; bubbles: EditBubble[]; formulas: PanelLayer["formulas"]; overlayJson: unknown; crop: { top: number; bottom: number }; boardLines?: string[] };
+export type PanelEditResult = { snapshot: string; bubbles: EditBubble[]; formulas: PanelLayer["formulas"]; overlayJson: unknown; crop: { top: number; bottom: number }; withBubbles: boolean; boardItems?: BoardText[] };
 // 서버가 그린 객체 그림(x·y 그림 왼쪽 위, url PNG data URL)
 export type RenderReq = { width: number; height: number; bubbles: EditBubble[]; formulas: PanelLayer["formulas"] };
 export type RenderRes = {
@@ -25,9 +28,7 @@ export type RenderRes = {
   formulas: { latex: string; x: number; y: number; w: number; h: number; url: string }[];
 };
 
-export type BoardRes = { url: string; width: number; height: number; overflow: boolean };
-const BOARD_HINT = "칠판 글은 오른쪽 '칠판 글'에서 고치고 '칠판 다시 그리기'를 누르세요.";
-const toLines = (t: string) => t.split("\n").map((l) => l.trim()).filter(Boolean);
+const BOARD_HINT = "칠판 글은 끌어 옮기고, 모서리로 글자 크기를, 좌우 변으로 글 폭을 바꿉니다. 고르면 오른쪽에서 글·크기·색을 고칩니다(Shift 를 누르고 여러 개를 고를 수 있습니다).";
 
 const KINDS: { kind: BubbleKind; label: string }[] = [
   { kind: "speech", label: "대사" },
@@ -56,25 +57,29 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
   rawUrl: string | null; // 말풍선 없는 원본(있으면 말풍선을 객체로 편집)
   baseUrl: string; // 원본이 없을 때 바탕(편집 전 게시 그림)
   render: (req: RenderReq) => Promise<RenderRes>; // 말풍선·수식 객체 그림 받기
-  renderBoard?: (lines: string[]) => Promise<BoardRes>; // 칠판 글을 서버 칠판 그림으로 받기(panel.board 가 있을 때)
+  renderBoard?: RenderBoardTexts; // 칠판 글 객체 그림 받기(panel.board 가 있을 때)
   onCancel: () => void;
   onSave: (r: PanelEditResult) => Promise<void>;
 }) {
   const ref = useRef<FabricCanvasHandle>(null);
   const layer: PanelLayer | null = panel.editLayer ?? panel.textLayer;
   const height = layer?.height ?? panel.height; // 잘라내기 전 높이
-  const withBubbles = !!rawUrl;
   const [crop, setCrop] = useState(panel.crop ?? { top: 0, bottom: 0 });
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [sel, setSel] = useState<Sel>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
-  // 칠판 글(글 판서 패널): 다시 그린 줄과 배경. 다시 그리지 않았으면 drawn 은 null
-  const [boardText, setBoardText] = useState((panel.board?.lines ?? []).join("\n"));
-  const [drawn, setDrawn] = useState<string[] | null>(null);
-  const [bgUrl, setBgUrl] = useState<string | null>(null);
-  const [overflow, setOverflow] = useState(false);
+  const boardMode = !!panel.board && !!renderBoard; // 글 판서 패널: 빈 칠판 위에 칠판 글을 텍스트 객체로
+  const withBubbles = !!rawUrl || boardMode;
+  const board = useBoardTexts(ref, renderBoard, setErr);
+  const boardTextRef = useRef<HTMLTextAreaElement>(null);
+  const selectNew = useRef(false); // 새 칠판 글을 넣으면 글 칸이 뜨자마자 전체 선택
+  useEffect(() => {
+    if (!selectNew.current || !boardTextRef.current || board.sel?.text !== NEW_TEXT) return;
+    selectNew.current = false;
+    boardTextRef.current.select();
+  }, [board.sel]);
 
   const fab = () => ref.current?.fabric() ?? null;
   const placedOf = (o: FabricObject) => o.data?.placed as PlacedBubble;
@@ -164,6 +169,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
   };
   const syncSel = () => {
     const o = fab()?.canvas.getActiveObject();
+    if (boardMode) board.sync();
     if (o && isHandleRole(o.role)) return; // 핸들을 잡아도 말풍선 선택은 그대로
     if (o?.role === "bubble") {
       setSel(selOf(o));
@@ -177,8 +183,16 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
   // 캔버스가 준비되면 층의 말풍선·내레이션·수식을 서버 그림 객체로 올린다(덧그림 JSON 은 initialJson 으로 먼저 올라와 있다)
   const onReady = useCallback(async () => {
     const s = fab();
-    if (s && withBubbles && layer) {
-      try {
+    if (s && withBubbles) {
+      if (boardMode) {
+        try {
+          await board.load();
+        } catch (e) {
+          // 저장하면 칠판 글이 사라지므로 '확인'을 열지 않는다
+          return setErr(`칠판 글을 불러오지 못했습니다. 닫고 다시 열어 주세요: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      if (layer) try {
         const r = await render({ width, height, bubbles: layer.bubbles, formulas: layer.formulas });
         for (const b of r.bubbles) s.canvas.add(await bubbleObj(b));
         for (const f of r.formulas) s.canvas.add(await formulaObj(f));
@@ -190,6 +204,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
       s.canvas.on("selection:cleared", () => {
         clearHandles();
         setSel(null);
+        if (boardMode) board.sync();
       });
       s.canvas.on("object:moving", (e) => {
         const o = e.target;
@@ -204,10 +219,12 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
       });
       s.canvas.on("mouse:dblclick", (e) => {
         if (e.target?.role === "bubble") textRef.current?.focus();
+        if (e.target?.role === BOARD_TEXT) boardTextRef.current?.focus();
       });
       // 모서리로 크기를 바꾸면 그 칸에 맞춰 글을 다시 놓아 그린다(늘어난 그림 대신)
       s.canvas.on("object:modified", (e) => {
         const o = e.target;
+        if (boardMode) board.onModified(o);
         if (o && isHandleRole(o.role) && tailTarget.current) {
           const b = tailTarget.current;
           const tail = tailFromHandles(rectOf(b), handleCenter("tail-base"), handleCenter("tail-tip"));
@@ -268,25 +285,16 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
     void rerender(o, { speaker: p.speaker, kind: p.kind, text: p.text, rect, align: p.align, fontSize: p.fontSize, tail: withTailDir(tailOf(rect, p.tail, height), dir) });
   };
 
-  // 칠판 다시 그리기: 서버가 같은 칠판 화풍으로 그린 그림을 배경으로(말풍선·덧그림·잘라내기는 그대로)
-  const redrawBoard = async (lines: string[]) => {
-    if (!renderBoard) throw new Error("칠판을 다시 그릴 수 없습니다.");
-    const r = await renderBoard(lines);
-    setBgUrl(r.url);
-    setOverflow(r.overflow);
-    setDrawn(lines);
-    await ref.current?.setBackgroundUrl(r.url);
-    return lines;
-  };
-  const onRedrawBoard = async () => {
-    setBusy(true);
-    setErr(null);
+  const kept = height - crop.top - crop.bottom;
+  const addBoardText = async () => {
     try {
-      await redrawBoard(toLines(boardText));
+      // 맨 아래 칠판 글 다음 줄에, 자리가 없으면 가운데쯤에
+      const bottoms = (fab()?.canvas.getObjects() ?? []).filter((o) => o.role === BOARD_TEXT).map((o) => (o.top ?? 0) + o.getScaledHeight());
+      const below = Math.round(Math.max(crop.top + height * BOARD.pad, ...bottoms));
+      selectNew.current = true;
+      await board.add({ x: Math.round(width * BOARD.pad), y: below + 60 < height - crop.bottom - height * 0.05 ? below : crop.top + Math.round(kept * 0.4) });
     } catch (e) {
-      setErr(`칠판을 다시 그리지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setBusy(false);
+      setErr(`칠판 글을 추가하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
@@ -304,32 +312,24 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
     setBusy(true);
     setErr(null);
     try {
-      let boardLines = drawn ?? undefined;
-      if (panel.board && renderBoard) {
-        // 다시 그린 줄(없으면 처음 줄)과 칸의 내용이 다르면 먼저 자동으로 다시 그린 뒤 저장
-        const now = toLines(boardText);
-        const base = drawn ?? panel.board.lines;
-        if (now.join("\n") !== base.join("\n")) {
-          if (now.length === 0) throw new Error("칠판 글이 비었습니다.");
-          boardLines = await redrawBoard(now);
-        }
-      }
+      s.canvas.discardActiveObject(); // 묶음 선택 안의 좌표는 묶음 기준이라 풀고 읽는다
+      const boardItems = boardMode ? await board.collect() : undefined;
       const objs = s.canvas.getObjects();
       const bubbles: EditBubble[] = withBubbles ? objs.filter((o) => o.role === "bubble").map((o) => ({ ...placedOf(o), rect: rectOf(o) })) : [];
       const formulas = withBubbles
         ? objs.filter((o) => o.role === "formula").map((o) => ({ latex: String(o.data?.latex ?? ""), x: Math.round((o.left ?? 0) + o.getScaledWidth() / 2), y: Math.round((o.top ?? 0) + o.getScaledHeight() / 2) })).filter((f) => f.latex)
         : [];
       const json = c.toJSON() as { objects: { role?: string }[] };
-      const overlayJson = { objects: json.objects.filter((o) => o.role !== "bubble" && o.role !== "formula" && !isHandleRole(o.role)) }; // 말풍선·수식은 층에서 다시 올린다
+      const overlayJson = { objects: json.objects.filter((o) => o.role !== "bubble" && o.role !== "formula" && o.role !== BOARD_TEXT && !isHandleRole(o.role)) }; // 말풍선·수식·칠판 글은 따로 저장한 것에서 다시 올린다
       const snapshot = c.toPNG(); // 보이는 그대로(선택 표시는 빼고)
-      await onSave({ snapshot, bubbles, formulas, overlayJson, crop, ...(boardLines ? { boardLines } : {}) });
+      await onSave({ snapshot, bubbles, formulas, overlayJson, crop, withBubbles, ...(boardItems ? { boardItems } : {}) });
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
   };
 
-  const kept = height - crop.top - crop.bottom;
+  const drawColor = boardMode ? BOARD.chalk : "#222222";
   return (
     <EditorModal
       title={`패널 편집 · ${panel.id}`}
@@ -345,8 +345,9 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
     >
       <EditorToolbar
         canvas={ref}
-        colors={COLORS}
-        initialColor="#222222"
+        colors={boardMode ? [...CHALKS, ...COLORS] : COLORS}
+        initialColor={drawColor}
+        {...(boardMode ? { onAddText: () => ready && void addBoardText(), onColor: (c: string) => void board.patch({ color: c }) } : {})}
         extra={
           withBubbles ? (
             <button type="button" className="ml-2 rounded border border-blue-300 bg-blue-50 px-2 py-1 text-sm text-blue-800 hover:bg-blue-100 disabled:opacity-40" disabled={!ready || busy} onClick={() => void addBubble()}>말풍선 추가</button>
@@ -357,13 +358,12 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
         {withBubbles
           ? "말풍선·내레이션·수식 상자는 끌어 옮기고, 말풍선은 모서리로 크기를 바꿉니다. 말풍선을 고르면 꼬리 밑동(테두리 위)과 끝을 끌어 옮기고, 오른쪽에서 꼬리 방향을 고릅니다. 크기를 바꿔도 글자 크기는 그대로입니다. 말풍선을 고르면(두 번 누르면 글 칸으로) 오른쪽에서 글·종류를 고칩니다($…$ 는 수식). '확인'을 누르면 보이는 그대로 패널 그림이 됩니다."
           : "이 패널은 말풍선 없는 원본이 없어 덧그림과 잘라내기만 할 수 있습니다. '확인'을 누르면 보이는 그대로 패널 그림이 됩니다."}
-        {panel.board && ` ${BOARD_HINT}`}
+        {boardMode && ` ${BOARD_HINT}`}
       </p>
-      {overflow && <p className="text-sm text-amber-700" role="alert">글이 칠판에 다 들어가지 않습니다. 줄을 줄이거나 나누세요.</p>}
       <div className="flex items-start gap-3">
         <div className="relative max-h-[70vh] overflow-auto border border-gray-200" style={{ width: width + 2 }}>
           <div className="relative" style={{ width, height }}>
-            <FabricCanvasView ref={ref} width={width} height={height} background={{ kind: "image", url: bgUrl ?? rawUrl ?? baseUrl }} initialJson={panel.overlay} color="#222222" onReady={onReady} />
+            <FabricCanvasView ref={ref} width={width} height={height} background={{ kind: "image", url: boardMode ? `/api/c2w/webtoons/board-bg?w=${width}&h=${height}` : (rawUrl ?? baseUrl) }} initialJson={panel.overlay} color={drawColor} onReady={onReady} />
             <div className="pointer-events-none absolute inset-x-0 top-0 bg-black/45" style={{ height: crop.top }} aria-hidden />
             <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/45" style={{ height: crop.bottom }} aria-hidden />
           </div>
@@ -423,13 +423,29 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
               )}
             </fieldset>
           )}
-          {panel.board && (
-            <fieldset className="flex flex-col gap-2" disabled={busy} data-testid="c2w-board-props">
+          {boardMode && (
+            <fieldset className="flex flex-col gap-2" disabled={!ready || busy} data-testid="c2w-board-props">
               <legend className="font-medium">칠판 글</legend>
-              <label className="flex flex-col gap-1">줄마다 한 줄 <span className="text-xs font-normal text-gray-500">$…$ 는 수식</span>
-                <textarea aria-label="칠판 글" className="min-h-[120px] rounded border border-gray-300 p-1 text-sm" value={boardText} onChange={(e) => setBoardText(e.target.value)} />
-              </label>
-              <button type="button" className="self-start rounded bg-gray-800 px-3 py-1 text-white disabled:opacity-40" disabled={!ready || toLines(boardText).length === 0} onClick={() => void onRedrawBoard()}>칠판 다시 그리기</button>
+              {board.sel ? (
+                <>
+                  {board.sel.count === 1 ? (
+                    <label className="flex flex-col gap-1">글 <span className="text-xs font-normal text-gray-500">$…$ 는 수식, 줄 앞 공백은 들여쓰기</span>
+                      <textarea ref={boardTextRef} aria-label="칠판 글" className="min-h-[96px] rounded border border-gray-300 p-1 text-sm" maxLength={BOARD_TEXT_LIMITS.maxChars} value={board.sel.text} onChange={(e) => board.setText(e.target.value)} />
+                    </label>
+                  ) : (
+                    <span className="text-xs text-gray-500">{board.sel.count}개를 함께 바꿉니다.</span>
+                  )}
+                  <div className="flex items-center gap-2">크기 <FontSizeInput value={board.sel.fontSize} onChange={(v) => void board.patch({ fontSize: v })} /></div>
+                  <div className="flex items-center gap-1">색
+                    {CHALKS.map((k) => (
+                      <button key={k.value} type="button" aria-label={`칠판 글 색 ${k.name}`} title={k.name} aria-pressed={board.sel!.color === k.value} className={`h-6 w-6 rounded-full border-2 ${board.sel!.color === k.value ? "border-blue-500" : "border-gray-300"}`} style={{ background: k.value }} onClick={() => void board.patch({ color: k.value })} />
+                    ))}
+                    <input type="color" aria-label="칠판 글 색 직접 고르기" className="h-6 w-7 cursor-pointer" value={board.sel.color} onChange={(e) => void board.patch({ color: e.target.value })} />
+                  </div>
+                </>
+              ) : (
+                <span className="text-xs text-gray-500">캔버스에서 칠판 글을 고르거나 위의 &apos;칠판 글 추가&apos;를 누르세요.</span>
+              )}
             </fieldset>
           )}
           <fieldset className="flex flex-col gap-2">
@@ -445,7 +461,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
           </fieldset>
         </div>
       </div>
-      <MathInput color="#222222" onInsert={(u, w, h, t) => ref.current?.addImage(u, w, h, t)} />
+      <MathInput color={drawColor} previewBg={boardMode ? BOARD.face : undefined} onInsert={(u, w, h, t) => ref.current?.addImage(u, w, h, t)} />
     </EditorModal>
   );
 }

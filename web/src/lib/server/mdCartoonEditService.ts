@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { changeCount, deletePanel, draftFromManifest, insertEpisode, insertPanel, newPanelId, replacePanel, type Draft, type EditBubble } from "@/lib/c2w/editDraft";
 import { publishDraft } from "@/lib/c2w/editPublish";
-import { checkBoardLines, checkUploadPng, drawBoardLines, jsonTooBig, previewBoard, snapshotPanel, toPlaced } from "@/lib/c2w/editRaster";
+import { boardBackgroundPng, boardHeight, checkUploadPng, jsonTooBig, renderBoardTexts, snapshotPanel, toPlaced } from "@/lib/c2w/editRaster";
+import { boardTextLines, type BoardText } from "@/lib/c2w/boardText";
 import type { PanelLayer } from "@/lib/c2w/layout";
 import { sharpRasterizer } from "@/lib/c2w/raster";
 import { GateError, type C2wStore, type Manifest } from "@/lib/c2w/runner";
@@ -123,7 +124,7 @@ export async function replaceDraftPanel(id: number, x: { id: string; png: Uint8A
   return view(id);
 }
 
-export async function editDraftPanel(id: number, x: { id: string; withBubbles: boolean; bubbles: EditBubble[]; formulas: PanelLayer["formulas"]; snapshot: Uint8Array; overlayJson: unknown; crop: { top: number; bottom: number }; boardLines?: string[] }, actor: string): Promise<DraftView> {
+export async function editDraftPanel(id: number, x: { id: string; withBubbles: boolean; bubbles: EditBubble[]; formulas: PanelLayer["formulas"]; snapshot: Uint8Array; overlayJson: unknown; crop: { top: number; bottom: number }; boardItems?: BoardText[] }, actor: string): Promise<DraftView> {
   guard(id);
   tooBig(x.overlayJson, "덧그림");
   const row = await mustDraft(id);
@@ -131,12 +132,12 @@ export async function editDraftPanel(id: number, x: { id: string; withBubbles: b
   const p = d.panels.find((q) => q.id === x.id);
   if (!p) throw new GateError(`패널 ${x.id} 이(가) 초안에 없습니다.`, 404);
   if (p.source !== "published" && p.source !== "edited") throw new GateError("판서·노트 패널은 판서·노트 편집기로 고칩니다.", 400);
-  let board: { rawKey: string; board: { lines: string[] } } | null = null;
-  if (x.boardLines) {
+  let board: { rawKey: string; board: { lines: string[]; items: BoardText[] } } | null = null;
+  if (x.boardItems) {
     if (!p.board) throw new GateError("칠판 글이 있는 패널만 칠판 글을 고칠 수 있습니다.", 400);
-    const c = checkBoardLines(x.boardLines);
-    if ("error" in c) throw new GateError(c.error, 400);
-    board = { rawKey: await putEditImage(id, (await drawBoardLines(p, d.width, c.lines)).png), board: { lines: c.lines } };
+    // 원본은 빈 칠판(글은 items 로 올린다). 이미 빈 칠판이면 그대로 쓴다
+    const rawKey = p.board.items && p.rawKey ? p.rawKey : await putEditImage(id, await boardBackgroundPng(d.width, boardHeight(p)));
+    board = { rawKey, board: { lines: boardTextLines(x.boardItems), items: x.boardItems } };
   }
   const withBubbles = x.withBubbles && !!(board?.rawKey ?? p.rawKey);
   const prior: PanelLayer = p.editLayer ?? p.textLayer ?? { panelId: p.id, episodeNo: p.episodeNo, width: p.width, height: p.height, top: 0, bubbles: [], formulas: [], altText: p.altText };
@@ -152,10 +153,10 @@ export async function editDraftPanel(id: number, x: { id: string; withBubbles: b
   return view(id);
 }
 
-// 칠판 미리 그리기(상태 없음)
-export async function previewDraftBoard(id: number, x: { id: string; lines: string[] }) {
+// 칠판 글 텍스트 객체 그림(상태 없음). items 가 없으면 지금 초안의 칠판 글
+export async function renderDraftBoard(id: number, x: { id: string; items?: BoardText[] }) {
   guard(id);
-  return previewBoard((await mustDraft(id)).draft, x);
+  return renderBoardTexts((await mustDraft(id)).draft, x);
 }
 
 export async function deleteDraftPanel(id: number, panelId: string, actor: string): Promise<DraftView> {

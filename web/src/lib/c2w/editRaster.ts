@@ -1,10 +1,11 @@
 // 뷰어 편집 모드의 서버 그림 처리: 업로드 PNG 검사, 패널 편집 저장(말풍선 다시 굽기 → 덧그림 → 잘라내기), 칠판 바탕.
 import sharp from "sharp";
 import { cropLayer, type EditBubble } from "./editDraft.ts";
+import { defaultBoardTexts, type BoardText } from "./boardText.ts";
 import { inlineFormulas } from "./latex.ts";
-import { BOARD_WIDTH, LAYOUT, placeFormulaBox, wrapText, type PanelLayer, type PlacedBubble, type Rect } from "./layout.ts";
+import { LAYOUT, placeFormulaBox, wrapText, type PanelLayer, type PlacedBubble, type Rect } from "./layout.ts";
 import { mathToSvg } from "./mathSvg.ts";
-import { boardFrameSvg, boardPanel, bubbleSvg } from "./raster.ts";
+import { boardFrameSvg, boardTextImage, bubbleSvg } from "./raster.ts";
 import { EDIT_LIMITS } from "./editLimits.ts";
 import { GateError } from "./runner.ts";
 
@@ -113,32 +114,19 @@ export async function boardBackgroundPng(width: number, height: number): Promise
   return new Uint8Array(await sharp(Buffer.from(boardFrameSvg(width, height, ""))).png().toBuffer());
 }
 
-// 칠판 글(글 판서 패널) 편집: 줄 한도와 서버 칠판 그림(렌더 때와 같은 boardPanel)
-export const BOARD_LINE_LIMITS = { maxLines: 30, maxChars: 200 } as const;
-export function checkBoardLines(lines: string[]): { lines: string[] } | { error: string } {
-  const out = lines.map((l) => l.trim()).filter(Boolean);
-  if (out.length === 0) return { error: "칠판 글이 비었습니다." };
-  if (out.length > BOARD_LINE_LIMITS.maxLines) return { error: `칠판 글은 ${BOARD_LINE_LIMITS.maxLines}줄까지입니다.` };
-  if (out.some((l) => l.length > BOARD_LINE_LIMITS.maxChars)) return { error: `칠판 글은 한 줄에 ${BOARD_LINE_LIMITS.maxChars}자까지입니다.` };
-  return { lines: out };
-}
-// 칠판 크기: 폭 1600, 높이는 편집 전 패널 비율(편집 전 높이 / 초안 폭)을 따른다
-export function boardSizeFor(p: { editLayer?: { height: number }; textLayer: { height: number } | null; height: number }, draftWidth: number): { width: number; height: number } {
-  const h = p.editLayer?.height ?? p.textLayer?.height ?? p.height;
-  return { width: BOARD_WIDTH, height: Math.round((BOARD_WIDTH * h) / draftWidth) };
-}
-export async function drawBoardLines(p: Parameters<typeof boardSizeFor>[0] & { id: string }, draftWidth: number, lines: string[]): Promise<{ png: Uint8Array; width: number; height: number; overflow: boolean }> {
-  const size = boardSizeFor(p, draftWidth);
-  const r = await boardPanel({ panelId: p.id, ...size, kind: "text", lines });
-  return { png: r.png, ...size, overflow: r.overflow };
-}
-// POST .../draft/board 본문 처리: 초안 패널 확인 → 칠판 data URL. 오류는 GateError(400·404)
-export async function previewBoard(d: { width: number; panels: (Parameters<typeof boardSizeFor>[0] & { id: string; board?: { lines: string[] } })[] }, x: { id: string; lines: string[] }): Promise<{ url: string; width: number; height: number; overflow: boolean }> {
+// 칠판 글(글 판서 패널)의 텍스트 객체. 패널 크기는 잘라내기 전 높이(편집 층)와 초안 폭이다.
+type BoardPanel = { id: string; editLayer?: { height: number }; textLayer: { height: number } | null; height: number; board?: { lines: string[]; items?: BoardText[] } };
+export const boardHeight = (p: BoardPanel) => p.editLayer?.height ?? p.textLayer?.height ?? p.height;
+export type BoardTextObject = { item: BoardText; x: number; y: number; w: number; h: number; url: string };
+// POST .../draft/board 본문 처리: items 가 없으면 저장된 배치, 그것도 없으면 줄에서 계산한 기본 배치. 오류는 GateError(400·404)
+export async function renderBoardTexts(d: { width: number; panels: BoardPanel[] }, x: { id: string; items?: BoardText[] }): Promise<{ items: BoardTextObject[] }> {
   const p = d.panels.find((q) => q.id === x.id);
   if (!p) throw new GateError(`패널 ${x.id} 이(가) 초안에 없습니다.`, 404);
   if (!p.board) throw new GateError("칠판 글이 있는 패널이 아닙니다.", 400);
-  const c = checkBoardLines(x.lines);
-  if ("error" in c) throw new GateError(c.error, 400);
-  const b = await drawBoardLines(p, d.width, c.lines);
-  return { url: `data:image/png;base64,${Buffer.from(b.png).toString("base64")}`, width: b.width, height: b.height, overflow: b.overflow };
+  const items: BoardTextObject[] = [];
+  for (const item of x.items ?? p.board.items ?? defaultBoardTexts(p.board.lines, d.width, boardHeight(p))) {
+    const { png, ...at } = await boardTextImage(item, d.width);
+    items.push({ item, ...at, url: `data:image/png;base64,${Buffer.from(png).toString("base64")}` });
+  }
+  return { items };
 }

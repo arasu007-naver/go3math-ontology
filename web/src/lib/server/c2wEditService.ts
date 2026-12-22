@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { kgPool } from "@/lib/p2c/server/db";
 import { changeCount, deletePanel, draftFromManifest, insertEpisode, insertPanel, newPanelId, replacePanel, type Draft, type EditBubble } from "@/lib/c2w/editDraft";
 import { editsBase, publishDraft, unreferencedEditKeys } from "@/lib/c2w/editPublish";
-import { checkBoardLines, checkUploadPng, drawBoardLines, jsonTooBig, previewBoard, renderEditObjects, snapshotPanel, toPlaced } from "@/lib/c2w/editRaster";
+import { boardBackgroundPng, boardHeight, checkUploadPng, jsonTooBig, renderBoardTexts, renderEditObjects, snapshotPanel, toPlaced } from "@/lib/c2w/editRaster";
+import { boardTextLines, type BoardText } from "@/lib/c2w/boardText";
 import type { PanelLayer } from "@/lib/c2w/layout";
 import { sharpRasterizer } from "@/lib/c2w/raster";
 import { GateError, type Manifest, type WebtoonRow } from "@/lib/c2w/runner";
@@ -168,7 +169,7 @@ export async function replaceDraftPanel(conceptId: number, x: { id: string; png:
 // 패널 편집(게시·편집 패널): 편집기 '확인' 때의 캔버스 스냅숏(바탕 + 말풍선 + 덧그림, 잘라내기 전 크기)을 저장소에 두고 패널 그림을 그것으로 바꾼다.
 // 다시 편집할 수 있게 편집 상태(말풍선 층·덧그림 JSON·잘라내기)도 남긴다. 바탕은 원본(raw)이 있으면 원본, 없으면 편집 전 게시 그림(baseKey).
 // withBubbles: 편집기가 원본 위에서 말풍선을 객체로 고쳤는가(아니면 말풍선은 바탕 그림에 구워진 그대로이고 층도 그대로).
-export async function editDraftPanel(conceptId: number, x: { id: string; withBubbles: boolean; bubbles: EditBubble[]; formulas: PanelLayer["formulas"]; snapshot: Uint8Array; overlayJson: unknown; crop: { top: number; bottom: number }; boardLines?: string[] }, actor: string): Promise<DraftView> {
+export async function editDraftPanel(conceptId: number, x: { id: string; withBubbles: boolean; bubbles: EditBubble[]; formulas: PanelLayer["formulas"]; snapshot: Uint8Array; overlayJson: unknown; crop: { top: number; bottom: number }; boardItems?: BoardText[] }, actor: string): Promise<DraftView> {
   guard(conceptId);
   tooBig(x.overlayJson, "덧그림");
   const row = await mustDraft(conceptId);
@@ -176,13 +177,12 @@ export async function editDraftPanel(conceptId: number, x: { id: string; withBub
   const p = d.panels.find((q) => q.id === x.id);
   if (!p) throw new GateError(`패널 ${x.id} 이(가) 초안에 없습니다.`, 404);
   if (p.source !== "published" && p.source !== "edited") throw new GateError("판서·노트 패널은 판서·노트 편집기로 고칩니다.", 400);
-  let board: { rawKey: string; board: { lines: string[] } } | null = null;
-  if (x.boardLines) {
+  let board: { rawKey: string; board: { lines: string[]; items: BoardText[] } } | null = null;
+  if (x.boardItems) {
     if (!p.board) throw new GateError("칠판 글이 있는 패널만 칠판 글을 고칠 수 있습니다.", 400);
-    const c = checkBoardLines(x.boardLines);
-    if ("error" in c) throw new GateError(c.error, 400);
-    const b = await drawBoardLines(p, d.width, c.lines);
-    board = { rawKey: await putEditImage(conceptId, b.png, b.width, b.height), board: { lines: c.lines } };
+    // 원본은 빈 칠판(글은 items 로 올린다). 이미 빈 칠판이면 그대로 쓴다
+    const rawKey = p.board.items && p.rawKey ? p.rawKey : await putEditImage(conceptId, await boardBackgroundPng(d.width, boardHeight(p)), d.width, boardHeight(p));
+    board = { rawKey, board: { lines: boardTextLines(x.boardItems), items: x.boardItems } };
   }
   const withBubbles = x.withBubbles && !!(board?.rawKey ?? p.rawKey);
   const prior: PanelLayer = p.editLayer ?? p.textLayer ?? { panelId: p.id, episodeNo: p.episodeNo, width: p.width, height: p.height, top: 0, bubbles: [], formulas: [], altText: p.altText };
@@ -208,10 +208,10 @@ export async function renderDraftObjects(x: { width: number; height: number; bub
   };
 }
 
-// 칠판 미리 그리기(상태 없음): 패널의 칠판 글을 서버 칠판 그림으로
-export async function previewDraftBoard(conceptId: number, x: { id: string; lines: string[] }) {
+// 칠판 글 텍스트 객체 그림(상태 없음). items 가 없으면 지금 초안의 칠판 글
+export async function renderDraftBoard(conceptId: number, x: { id: string; items?: BoardText[] }) {
   guard(conceptId);
-  return previewBoard((await mustDraft(conceptId)).draft, x);
+  return renderBoardTexts((await mustDraft(conceptId)).draft, x);
 }
 
 export async function deleteDraftPanel(conceptId: number, id: string, actor: string): Promise<DraftView> {

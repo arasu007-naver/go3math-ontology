@@ -4,6 +4,7 @@ import { callCost } from "../p2c/cost.ts";
 import { buildBundle, type RawConceptData } from "./bundle.ts";
 import { BOARD_WIDTH, COMPOSE_VERSION, LAYOUT, layoutStoryboard, ratio, RASTER_VERSION, SEGMENT_MAX_BYTES, textLayerCovers, type Layout } from "./layout.ts";
 import type { Rasterizer } from "./raster.ts";
+import type { BoardText } from "./boardText.ts";
 import { fetchBoardImage, type FetchedImage } from "./boardImage.ts";
 import { checkText, describeText } from "./textCheck.ts";
 import { castText, pickReferences, type Bible, type SheetImage } from "./bible.ts";
@@ -533,7 +534,7 @@ export type PanelEditState = {
   source: "board" | "note" | "edited";
   rawKey?: string | null; baseKey?: string; editLayer?: Layout["panels"][number]; overlay?: unknown; crop?: { top: number; bottom: number }; // edited
   canvas?: unknown; // board·note
-  board?: { lines: string[] }; // edited: 글 판서 패널의 고친 칠판 글
+  board?: { lines: string[]; items?: BoardText[] }; // edited: 글 판서 패널의 고친 칠판 글(텍스트 객체)
 };
 
 const MIME = { webp: "image/webp", png: "image/png" } as const;

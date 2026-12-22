@@ -252,23 +252,23 @@ test("Bubble zod: 올바른 tail 통과, 범위 밖·side 오류는 거절, tail
   assert.ok(!Bubble.safeParse({ ...ok, tail: { ...ok.tail, side: "left" } }).success);
 });
 
-test("칠판 글: 줄 검사·크기 규칙·같은 줄이면 같은 PNG, board 없는 패널·없는 패널·빈 줄은 거절", async () => {
-  const { checkBoardLines, drawBoardLines, boardSizeFor, previewBoard } = await import("./editRaster.ts");
-  assert.deepEqual(checkBoardLines([" a ", "", "b"]), { lines: ["a", "b"] });
-  assert.ok("error" in checkBoardLines(["", " "]));
-  assert.ok("error" in checkBoardLines(Array(31).fill("x")));
-  assert.ok("error" in checkBoardLines(["x".repeat(201)]));
-  const p = { id: "e1p01", width: 800, height: 600, textLayer: { height: 500 }, editLayer: { height: 450 }, board: { lines: ["옛"] } };
-  assert.deepEqual(boardSizeFor(p, 800), { width: 1600, height: 900 });
-  assert.equal(boardSizeFor({ ...p, editLayer: undefined }, 800).height, 1000);
-  const a = await drawBoardLines(p, 800, ["1단계 x+1", "2단계 $x^2$"]);
-  const b = await drawBoardLines(p, 800, ["1단계 x+1", "2단계 $x^2$"]);
-  assert.deepEqual(Buffer.from(a.png), Buffer.from(b.png));
+test("칠판 글 객체: 기본 배치는 렌더한 칠판과 같은 모습, 저장된 items 우선, board 없는·없는 패널은 거절", async () => {
+  const { boardBackgroundPng, renderBoardTexts } = await import("./editRaster.ts");
+  const { boardPanel } = await import("./raster.ts");
+  const lines = ["도형의 기본", "- 점, 선, 그리고 면", "", "- 이차방정식 $x^2+1$ 의 풀이를 아주 길게 적어서 여러 줄로 감기게 만든 판서 한 줄이다 정말로 길다"];
+  const p = { id: "e1p01", width: 800, height: 300, textLayer: { height: 500 }, editLayer: { height: 600 }, board: { lines } };
   const d = { width: 800, panels: [p, { ...p, id: "e1p02", board: undefined }] };
-  const r = await previewBoard(d, { id: "e1p01", lines: ["1단계 x+1", "2단계 $x^2$"] });
-  assert.ok(r.url.startsWith("data:image/png;base64,"));
-  assert.equal(r.height, 900);
-  await assert.rejects(previewBoard(d, { id: "e1p02", lines: ["a"] }), { status: 400 });
-  await assert.rejects(previewBoard(d, { id: "zz", lines: ["a"] }), { status: 404 });
-  await assert.rejects(previewBoard(d, { id: "e1p01", lines: [] }), { status: 400 });
+  const r = await renderBoardTexts(d, { id: "e1p01" });
+  assert.equal(r.items.length, 3);
+  const bytes = (url: string) => Buffer.from(url.split(",")[1], "base64");
+  const mine = await sharp(await boardBackgroundPng(800, 600)).composite(r.items.map((i) => ({ input: bytes(i.url), left: Math.round(i.x), top: Math.round(i.y) }))).png().toBuffer().then((b) => sharp(b).removeAlpha().blur(4).raw().toBuffer());
+  const old = await sharp((await boardPanel({ panelId: "x", width: 1600, height: 1200, kind: "text", lines })).png).resize(800, 600).removeAlpha().blur(4).raw().toBuffer();
+  let sum = 0;
+  for (let i = 0; i < old.length; i++) sum += Math.abs(old[i] - mine[i]);
+  assert.ok(sum / old.length < 2, `평균 차이 ${sum / old.length}`);
+  const items = [{ text: "저장", x: 10, y: 20, fontSize: 30, color: "#ffe27a" }];
+  assert.deepEqual((await renderBoardTexts({ ...d, panels: [{ ...p, board: { lines, items } }] }, { id: "e1p01" })).items.map((i) => i.item), items);
+  assert.deepEqual((await renderBoardTexts({ ...d, panels: [{ ...p, board: { lines, items: [] } }] }, { id: "e1p01" })).items, []);
+  await assert.rejects(renderBoardTexts(d, { id: "e1p02" }), { status: 400 });
+  await assert.rejects(renderBoardTexts(d, { id: "zz" }), { status: 404 });
 });

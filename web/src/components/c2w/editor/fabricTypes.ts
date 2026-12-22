@@ -16,13 +16,16 @@ export interface FabricObject {
   text?: string;
   originX?: string;
   originY?: string;
-  role?: string; // c2w: "bubble"(패널 편집의 말풍선·내레이션 그림), "formula"(수식 상자 그림)
+  role?: string; // c2w: "bubble"(패널 편집의 말풍선·내레이션 그림), "formula"(수식 상자 그림), "board-text"(칠판 글 그림)
   data?: Record<string, unknown>;
   set(options: Opts): FabricObject;
   get(property: string): unknown;
   getScaledWidth(): number;
   getScaledHeight(): number;
   setCoords(): void;
+  setControlsVisibility(o: Record<string, boolean>): void;
+  setSrc?(url: string, callback: (o: FabricObject, isError?: boolean) => void): void; // Image 만
+  group?: FabricObject;
   clone(callback: (cloned: FabricObject) => void, propertiesToInclude?: string[]): void;
   getObjects?(): FabricObject[];
 }
@@ -62,6 +65,7 @@ export interface FabricNamespace {
   Canvas: new (el: HTMLCanvasElement, options?: Opts) => FabricCanvas;
   Image: { fromURL(url: string, callback: (img: FabricObject) => void, options?: Opts): void };
   Group: new (objects: FabricObject[], options?: Opts) => FabricObject;
+  ActiveSelection: new (objects: FabricObject[], options?: Opts) => FabricObject;
   Rect: new (options?: Opts) => FabricObject;
   Circle: new (options?: Opts) => FabricObject;
   Line: new (points: number[], options?: Opts) => FabricObject;
