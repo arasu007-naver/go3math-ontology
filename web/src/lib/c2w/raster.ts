@@ -1,7 +1,9 @@
+import "./fontEnv.ts"; // sharp 보다 먼저: fontconfig 에 편집기 글꼴 폴더를 등록
 import sharp from "sharp";
 import { LAYOUT, defaultTail, placeFormulaBox, textWidth, RASTER_VERSION, SEGMENT_MAX_BYTES, type PanelLayer, type BubbleTail, type PlacedBubble, type QaIssue, type Rect } from "./layout.ts";
 import { BOARD, boardTextRows, layoutBoardLines, type BoardText } from "./boardText.ts";
 import { mathToSvg } from "./mathSvg.ts";
+import { serverFamilyOf } from "./editorFonts.ts";
 
 // §10~§11 합성 래스터화(sharp). 원본 패널 그림 위에 말풍선·내레이션·수식 SVG 를 얹고, 화 스트립·세그먼트·썸네일을 만든다.
 // 글자는 SVG <text>(librsvg + fontconfig)로, 수식은 MathJax 경로 SVG 로 그린다. 이미지 모델은 글자를 그리지 않는다.
@@ -63,13 +65,19 @@ function speechPath({ x, y, w, h }: Rect, cx: number, t: BubbleTail): string {
   ].join(" ");
 }
 
-const textEl = (x: number, y: number, font: number, text: string, anchor = "start", color = INK) =>
-  `<text x="${n(x)}" y="${n(y)}" font-size="${font}" font-family="${esc(FONT_FAMILY)}" fill="${color}" text-anchor="${anchor}" xml:space="preserve">${esc(text)}</text>`;
+// 고른 글꼴(편집기 value)이 있으면 그 family 를 앞에 두고 기존 FONT_FAMILY 를 대체 글꼴로 붙인다(서버에 글꼴이 없어도 글자가 사라지지 않게)
+export function fontStack(family?: string): string {
+  const first = serverFamilyOf(family);
+  return first ? `${first}, ${FONT_FAMILY}` : FONT_FAMILY;
+}
+
+const textEl = (x: number, y: number, font: number, text: string, anchor = "start", color = INK, family?: string) =>
+  `<text x="${n(x)}" y="${n(y)}" font-size="${font}" font-family="${esc(fontStack(family))}" fill="${color}" text-anchor="${anchor}" xml:space="preserve">${esc(text)}</text>`;
 
 // 글자 조각의 실제 폭: 같은 글꼴로 그려 잘라 본다(librsvg 는 글자 폭을 알려 주지 않는다). 앞뒤 공백은 추정 폭을 더한다.
 const widthCache = new Map<string, number>();
-export async function measureText(text: string, font: number): Promise<number> {
-  const key = `${font}\u0000${text}`;
+export async function measureText(text: string, font: number, family?: string): Promise<number> {
+  const key = `${family ?? ""}\u0000${font}\u0000${text}`;
   const hit = widthCache.get(key);
   if (hit !== undefined) return hit;
   const core = text.trim();
@@ -77,7 +85,7 @@ export async function measureText(text: string, font: number): Promise<number> {
   let w = spaces;
   if (core) {
     const box = Math.ceil(textWidth(core, font) * 2 + font * 2);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${box}" height="${Math.ceil(font * 2)}"><rect width="100%" height="100%" fill="#ffffff"/>${textEl(font / 2, font * 1.4, font, core)}</svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${box}" height="${Math.ceil(font * 2)}"><rect width="100%" height="100%" fill="#ffffff"/>${textEl(font / 2, font * 1.4, font, core, "start", INK, family)}</svg>`;
     try {
       const { info } = await sharp(Buffer.from(svg)).trim({ threshold: 10 }).toBuffer({ resolveWithObject: true });
       w += info.width + font * 0.08; // 글자 좌우 여백(사이드 베어링)
@@ -91,7 +99,7 @@ export async function measureText(text: string, font: number): Promise<number> {
 
 // 한 줄 = 글자 조각과 $수식$ 조각. 수식이 없으면 가운데 정렬 <text> 하나, 있으면 조각마다 실제 폭을 재서 이어 붙인다.
 // x 는 align 이 middle 이면 가운데, start 면 왼쪽 끝, end 면 오른쪽 끝
-async function lineSvg(line: string, cx: number, baselineY: number, font: number, issues: QaIssue[], panelId: string, color = INK, align: "middle" | "start" | "end" = "middle"): Promise<{ svg: string; width: number; up: number; down: number }> {
+async function lineSvg(line: string, cx: number, baselineY: number, font: number, issues: QaIssue[], panelId: string, color = INK, align: "middle" | "start" | "end" = "middle", family?: string): Promise<{ svg: string; width: number; up: number; down: number }> {
   const parts = line.split(/(\$[^$]+\$)/).filter(Boolean);
   const pieces: { w: number; draw: (x: number) => string }[] = [];
   let up = font * 0.95, down = font * 0.4; // 기준선 위·아래로 차지하는 높이(분수 같은 높은 수식은 더 크다)
@@ -106,11 +114,11 @@ async function lineSvg(line: string, cx: number, baselineY: number, font: number
       }
       issues.push({ panelId, code: "formula_render_failed", detail: `대사 수식을 그리지 못해 원문으로 둡니다: ${p}` });
     }
-    const w = await measureText(p, font);
-    pieces.push({ w, draw: (x) => textEl(x, baselineY, font, p, "start", color) });
+    const w = await measureText(p, font, family);
+    pieces.push({ w, draw: (x) => textEl(x, baselineY, font, p, "start", color, family) });
   }
   const width = pieces.reduce((a, b) => a + b.w, 0);
-  if (parts.length === 1 && pieces.length === 1 && !parts[0].startsWith("$")) return { svg: textEl(cx, baselineY, font, parts[0], align, color), width, up, down };
+  if (parts.length === 1 && pieces.length === 1 && !parts[0].startsWith("$")) return { svg: textEl(cx, baselineY, font, parts[0], align, color, family), width, up, down };
   let x = align === "middle" ? cx - width / 2 : align === "end" ? cx - width : cx;
   const svg = pieces.map((p) => {
     const s = p.draw(x);
@@ -130,7 +138,7 @@ export async function bubbleSvg(b: PlacedBubble, panelH: number, issues: QaIssue
   const ax = anchor === "start" ? b.rect.x + LAYOUT.pad : anchor === "end" ? b.rect.x + b.rect.w - LAYOUT.pad : b.rect.x + b.rect.w / 2;
   for (const [k, line] of b.lines.entries()) {
     if (!line.trim()) continue; // 빈 줄은 자리만 차지
-    const r = await lineSvg(line, ax, top + k * lh + b.fontSize * 0.95, b.fontSize, issues, panelId, INK, anchor);
+    const r = await lineSvg(line, ax, top + k * lh + b.fontSize * 0.95, b.fontSize, issues, panelId, b.color ?? INK, anchor, b.fontFamily);
     if (r.width > b.rect.w - 8) issues.push({ panelId, code: "bubble_overflow", detail: `말풍선 ${i + 1} ${k + 1}번째 줄이 폭을 넘습니다(수식 폭)` });
     out.push(r.svg);
   }
@@ -231,7 +239,7 @@ export async function boardTextImage(t: BoardText, panelW: number): Promise<{ x:
   const rows = boardTextRows(t, panelW);
   const drawn: { y: number; indent: number; svg: string; width: number; up: number; down: number }[] = [];
   for (const r of rows) {
-    const s = await lineSvg(r.text, 0, 0, f, [], "", t.color, "start");
+    const s = await lineSvg(r.text, 0, 0, f, [], "", t.color, "start", t.fontFamily);
     const prev = drawn.at(-1);
     // 보통 줄 간격은 lh, 분수처럼 높은 수식이 있으면 앞줄과 겹치지 않게 벌린다
     drawn.push({ ...s, indent: r.indent, y: prev ? prev.y + Math.max(lh, prev.down + s.up) : f * 0.95 });

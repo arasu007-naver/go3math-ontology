@@ -1,17 +1,18 @@
 // 칠판 글 텍스트 객체(순수 계산, 서버·브라우저 공용): 기본 배치, 줄바꿈·들여쓰기, 크기 조절, 줄 모으기.
 import { z } from "zod";
+import { EDITOR_FONT_VALUES } from "./editorFonts.ts";
 import { BOARD_WIDTH, LAYOUT, textWidth, wrapText } from "./layout.ts";
 
 export const BOARD = { width: BOARD_WIDTH, chalk: "#f4f1e8", face: "#1f3a2c", wood: "#6b4423", woodDark: "#4a2e17", maxFont: 96, minFont: 32, fontStep: 4, pad: 0.08, captionFont: 44 } as const;
 export const BOARD_TEXT_LIMITS = { maxItems: 60, maxChars: 1000, minFont: 8, maxFont: 300 } as const;
 
 // 패널 좌표(px). x·y = 글 칸 왼쪽 위. w 가 없으면 글에 맞춘 폭(칠판 안쪽 폭을 넘으면 줄바꿈)
-export type BoardText = { text: string; x: number; y: number; w?: number; fontSize: number; color: string };
+export type BoardText = { text: string; x: number; y: number; w?: number; fontSize: number; color: string; fontFamily?: string };
 const L = BOARD_TEXT_LIMITS;
 export const BoardTextSchema = z.object({
   text: z.string().max(L.maxChars).refine((t) => !!t.trim(), "칠판 글이 비었습니다."),
   x: z.number().min(-4000).max(4000), y: z.number().min(-4000).max(4000), w: z.number().min(1).max(4000).optional(),
-  fontSize: z.number().min(L.minFont).max(L.maxFont), color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  fontSize: z.number().min(L.minFont).max(L.maxFont), color: z.string().regex(/^#[0-9a-fA-F]{6}$/), fontFamily: z.enum(EDITOR_FONT_VALUES).optional(),
 });
 export const BoardTextsSchema = z.array(BoardTextSchema).max(L.maxItems);
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { TailSchema } from "@/lib/c2w/tailSchema";
+import { EDITOR_FONT_VALUES } from "@/lib/c2w/editorFonts";
 import { EDIT_LIMITS } from "@/lib/c2w/editLimits";
 import { GateError } from "@/lib/c2w/runner";
 import { BUBBLE_KINDS } from "@/lib/c2w/types";
@@ -25,4 +26,5 @@ export const Bubble = z.object({
   lines: z.array(z.string().max(500)).max(20).optional(), fontSize: z.number().min(8).max(80).optional(), latex: z.array(z.string().max(500)).max(20).optional(),
   align: z.enum(["left", "center", "right"]).optional(),
   tail: TailSchema.optional(),
+  fontFamily: z.enum(EDITOR_FONT_VALUES).optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
 });

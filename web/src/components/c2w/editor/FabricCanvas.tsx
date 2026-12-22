@@ -7,6 +7,7 @@ import { GRID, snapPos } from "@/lib/c2w/gridSnap";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { loadFabric, type FabricCanvas as FCanvas, type FabricNamespace, type FabricObject } from "./fabricTypes";
 
+export type TextInfo = { fontSize: number; fontFamily: string };
 export type DrawTool = "select" | "pencil" | "eraser";
 export type CanvasBackground = { kind: "color"; color: string } | { kind: "image"; url: string } | { kind: "lined" } | { kind: "none" };
 
@@ -16,7 +17,8 @@ export type FabricCanvasHandle = {
   setColor(c: string): void;
   setBrushWidth(w: number): void;
   setFontSize(px: number): void; // 새 글상자와 고른 글상자의 글자 크기
-  onTextSelect(cb: (fontSize: number | null) => void): () => void; // 글상자를 고르거나 크기를 바꾸면 글자 크기(아니면 null)
+  setFontFamily(family: string): Promise<void>; // 새 글상자와 고른 글상자(칠판 글 제외)의 글꼴(CSS font-family). 글꼴을 받은 뒤 적용한다
+  onTextSelect(cb: (info: TextInfo | null) => void): () => void; // 글상자를 고르거나 크기·글꼴을 바꾸면 그 글자 크기·글꼴(아니면 null)
   addText(initial?: string): void;
   addRect(): void;
   addCircle(): void;
@@ -87,7 +89,8 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
   const colorRef = useRef(color);
   const brushW = useRef(4);
   const fontPx = useRef(40);
-  const textListeners = useRef(new Set<(fontSize: number | null) => void>());
+  const textListeners = useRef(new Set<(info: TextInfo | null) => void>());
+  const fontFam = useRef(fontFamily); // 새 글상자의 글꼴(도구 막대에서 바꾼다)
   const history = useRef<string[]>([]);
   const restoring = useRef(false);
   const clipboard = useRef<FabricObject | null>(null);
@@ -185,8 +188,8 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
       canvas.on("object:removed", snapshot);
       const notifyText = () => {
         const t = canvas!.getActiveObjects().find((o) => o.type === "textbox");
-        const px = t ? Math.round(Number(t.get("fontSize")) * (t.scaleY ?? 1)) : null;
-        textListeners.current.forEach((cb) => cb(px));
+        const info = t ? { fontSize: Math.round(Number(t.get("fontSize")) * (t.scaleY ?? 1)), fontFamily: String(t.get("fontFamily") ?? "") } : null;
+        textListeners.current.forEach((cb) => cb(info));
       };
       for (const e of ["selection:created", "selection:updated", "selection:cleared", "object:modified"]) canvas.on(e, notifyText);
       const finish = () => {
@@ -269,6 +272,21 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
         cv.requestRenderAll();
         snapshot();
       },
+      async setFontFamily(family) {
+        fontFam.current = family;
+        const cv = c();
+        const sel = cv?.getActiveObjects().filter((o) => o.type === "textbox" && o.role !== "board-text") ?? [];
+        if (!cv || !sel.length) return;
+        await document.fonts?.load(`40px ${family}`, "가A").catch(() => undefined); // 받은 뒤 바꿔야 글 폭이 맞다
+        for (const o of sel) {
+          o.set({ fontFamily: family });
+          o.initDimensions?.();
+          o.setCoords();
+        }
+        cv.requestRenderAll();
+        snapshot();
+        textListeners.current.forEach((l) => l({ fontSize: Math.round(Number(sel[0].get("fontSize")) * (sel[0].scaleY ?? 1)), fontFamily: family }));
+      },
       onTextSelect(cb) {
         textListeners.current.add(cb);
         return () => void textListeners.current.delete(cb);
@@ -278,7 +296,7 @@ const FabricCanvasView = forwardRef<FabricCanvasHandle, Props>(function FabricCa
         if (!f) return;
         const { x, y } = center();
         const text = initial ?? "글을 입력하세요";
-        const family = cb.current.fontFamily;
+        const family = fontFam.current;
         // 손글씨 같은 웹폰트는 처음 쓸 때 받는다: 받은 뒤 만들어야 글자 폭이 맞다
         void document.fonts.load(`40px ${family}`, text).catch(() => undefined).then(() =>
           add(new f.Textbox(text, { left: x - 200, top: y - 30, width: 400, fontSize: fontPx.current, fill: colorRef.current, fontFamily: family, lineHeight: 1.3 })),

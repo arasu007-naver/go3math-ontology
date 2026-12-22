@@ -79,11 +79,11 @@
 - **Concept2WebtoonClient**: `web/src/components/c2w/Concept2WebtoonClient.tsx`
 - **FabricCanvasView**: `web/src/components/c2w/editor/FabricCanvas.tsx` (별칭: 편집기 캔버스, fabric 캔버스, PortraitModeCanvas 이식, 그리드, 격자 맞춤)
 - **BoardNoteModal**: `web/src/components/c2w/editor/BoardNoteModal.tsx` (별칭: 판서 추가 모달, 노트 추가 모달)
-- **PanelEditModal**: `web/src/components/c2w/editor/PanelEditModal.tsx` (별칭: 패널 편집 모달, 말풍선 편집)
-- **useBoardTexts**: `web/src/components/c2w/editor/useBoardTexts.ts` (별칭: 칠판 글 텍스트 객체 훅, 칠판 글 추가·크기·색)
+- **PanelEditModal**: `web/src/components/c2w/editor/PanelEditModal.tsx` (별칭: 패널 편집 모달, 말풍선 편집, 글꼴)
+- **useBoardTexts**: `web/src/components/c2w/editor/useBoardTexts.ts` (별칭: 칠판 글 텍스트 객체 훅, 칠판 글 추가·크기·색·글꼴)
 - **EditorModal**: `web/src/components/c2w/editor/EditorParts.tsx` (별칭: EditorToolbar, 편집 도구 막대, 그리드, 격자 맞춤)
 - **c2wFabricTypes**: `web/src/components/c2w/editor/fabricTypes.ts` (별칭: loadFabric)
-- **MathInput**: `web/src/components/c2w/editor/MathInput.tsx` (별칭: 수식 입력, MathInputBox 이식)
+- **MathInput**: `web/src/components/c2w/editor/MathInput.tsx` (별칭: 수식 입력, MathInputBox 이식, 글꼴)
 - **handwriting**: `web/src/app/fonts.ts` (별칭: 손글씨 폰트, 나눔손글씨 펜)
 - **ViewerEditClient**: `web/src/components/c2w/ViewerEditClient.tsx` (별칭: 뷰어 편집 모드, 웹툰 편집, 수정 버튼)
 - **RollbackWebtoonButton**: `web/src/components/c2w/RollbackWebtoonButton.tsx` (별칭: 이 버전으로 되돌리기)
@@ -330,6 +330,8 @@
 - **API 라우트 루트**: `web/src/app/api`
 
 ## 유틸
+- **c2wEditorFonts**: `web/src/lib/c2w/editorFonts.ts` (별칭: 편집기 글꼴, EDITOR_FONTS, student-web MathForm 글꼴)
+- **c2wCartoonFonts**: `web/assets/c2w/fonts` (별칭: 서버 그림 글꼴 파일; `web/src/lib/c2w/fontEnv.ts` 가 fontconfig 에 등록)
 
 - **bookIndices**: `web/src/lib/bookIndices.ts`
 - **imageSourceFormat**: `web/src/lib/imageSource.ts` (별칭: 이미지 복사 문자열)

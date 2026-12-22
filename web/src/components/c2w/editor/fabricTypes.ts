@@ -23,6 +23,7 @@ export interface FabricObject {
   getScaledWidth(): number;
   getScaledHeight(): number;
   setCoords(): void;
+  initDimensions?(): void; // Textbox 만: 글꼴을 바꾼 뒤 글 폭을 다시 잰다
   setControlsVisibility(o: Record<string, boolean>): void;
   setSrc?(url: string, callback: (o: FabricObject, isError?: boolean) => void): void; // Image 만
   group?: FabricObject;

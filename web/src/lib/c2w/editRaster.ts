@@ -1,4 +1,5 @@
 // 뷰어 편집 모드의 서버 그림 처리: 업로드 PNG 검사, 패널 편집 저장(말풍선 다시 굽기 → 덧그림 → 잘라내기), 칠판 바탕.
+import "./fontEnv.ts";
 import sharp from "sharp";
 import { cropLayer, type EditBubble } from "./editDraft.ts";
 import { defaultBoardTexts, type BoardText } from "./boardText.ts";
@@ -29,6 +30,9 @@ export async function checkUploadPng(bytes: Uint8Array, width: number): Promise<
 }
 
 // 편집기에서 옮긴·고친 말풍선을 합성용으로: 상자 폭에 맞춰 줄바꿈, 글꼴 28→22, 그래도 넘치면 상자를 아래로 키운다(placeBubbles 와 같은 규칙)
+// 글꼴·글자색(있을 때만 넘긴다: 없으면 기존 그림 그대로)
+const style = (b: EditBubble) => ({ ...(b.fontFamily ? { fontFamily: b.fontFamily } : {}), ...(b.color ? { color: b.color } : {}) });
+
 export function placeEditBubble(b: EditBubble): PlacedBubble {
   const rect = { x: Math.round(b.rect.x), y: Math.round(b.rect.y), w: Math.round(b.rect.w), h: Math.round(b.rect.h) };
   const fixed = b.fontSize !== undefined;
@@ -44,7 +48,7 @@ export function placeEditBubble(b: EditBubble): PlacedBubble {
     lines = wrap(font);
   }
   if (need() > rect.h) rect.h = Math.ceil(need());
-  return { speaker: b.speaker, kind: b.kind, text: b.text, latex: inlineFormulas(b.text), rect, lines, fontSize: font, ...(b.align ? { align: b.align } : {}), ...(b.tail ? { tail: b.tail } : {}) };
+  return { speaker: b.speaker, kind: b.kind, text: b.text, latex: inlineFormulas(b.text), rect, lines, fontSize: font, ...(b.align ? { align: b.align } : {}), ...(b.tail ? { tail: b.tail } : {}), ...style(b) };
 }
 
 // 패널 편집 저장: 편집기 캔버스 스냅숏(바탕 그림 + 말풍선 + 덧그림, 잘라내기 전 패널 크기)을 그대로 패널 그림으로 쓴다 — 다시 굽지 않는다.
@@ -84,7 +88,7 @@ export async function formulaImages(layer: PanelLayer): Promise<{ latex: string;
 
 // 편집기에서 온 말풍선: 이미 놓인 것(lines·fontSize 있음)은 그대로, 아니면 글을 상자에 맞춰 놓는다
 export function toPlaced(b: EditBubble): PlacedBubble {
-  return b.lines?.length && b.fontSize ? { speaker: b.speaker, kind: b.kind, text: b.text, latex: b.latex ?? [], rect: b.rect, lines: b.lines, fontSize: b.fontSize, ...(b.align ? { align: b.align } : {}), ...(b.tail ? { tail: b.tail } : {}) } : placeEditBubble(b);
+  return b.lines?.length && b.fontSize ? { speaker: b.speaker, kind: b.kind, text: b.text, latex: b.latex ?? [], rect: b.rect, lines: b.lines, fontSize: b.fontSize, ...(b.align ? { align: b.align } : {}), ...(b.tail ? { tail: b.tail } : {}), ...style(b) } : placeEditBubble(b);
 }
 
 export type EditObjectImage = { x: number; y: number; w: number; h: number; png: Uint8Array }; // x·y = 그림 왼쪽 위(패널 좌표)

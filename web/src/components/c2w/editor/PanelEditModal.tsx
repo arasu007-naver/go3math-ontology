@@ -16,6 +16,7 @@ import type { BubbleKind } from "@/lib/c2w/types";
 import FabricCanvasView, { isHandleRole, type FabricCanvasHandle } from "./FabricCanvas";
 import type { FabricObject } from "./fabricTypes";
 import { CHALKS, EditorModal, EditorToolbar, FontSizeInput, PRIMARY, SECONDARY } from "./EditorParts";
+import { EDITOR_FONTS, DEFAULT_EDITOR_FONT } from "@/lib/c2w/editorFonts";
 import MathInput from "./MathInput";
 import { BOARD_TEXT, NEW_TEXT, useBoardTexts, type RenderBoardTexts } from "./useBoardTexts";
 
@@ -48,8 +49,12 @@ const ALIGNS: { align: TextAlign; label: string; Icon: typeof AlignLeft }[] = [
   { align: "right", label: "오른쪽 정렬", Icon: AlignRight },
 ];
 const MIN_H = 200;
+const BUBBLE_INK = "#111111"; // 글 색이 없는 말풍선의 기본 글자색(서버 INK)
+const BUBBLE_FONT = { min: 8, max: 80 } as const; // Bubble 스키마의 fontSize 범위
+// 다시 그릴 때 글꼴·글자색을 잃지 않게 함께 보낸다(없으면 보내지 않아 기본 그림)
+const styleOf = (p: { fontFamily?: string; color?: string }) => ({ ...(p.fontFamily ? { fontFamily: p.fontFamily } : {}), ...(p.color ? { color: p.color } : {}) });
 
-type Sel = { text: string; kind: BubbleKind; align: TextAlign; tail?: BubbleTail } | null; // tail: speech·thought 의 지금 꼬리(없으면 기본값)
+type Sel = { text: string; kind: BubbleKind; align: TextAlign; fontSize: number; color: string; fontFamily: string; tail?: BubbleTail } | null; // tail: speech·thought 의 지금 꼬리(없으면 기본값)
 
 export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, renderBoard, onCancel, onSave }: {
   width: number;
@@ -165,7 +170,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
 
   const selOf = (o: FabricObject): NonNullable<Sel> => {
     const p = placedOf(o);
-    return { text: p.text, kind: p.kind, align: p.align ?? "center", ...(hasTail(p) ? { tail: tailOf(p.rect, p.tail, height) } : {}) };
+    return { text: p.text, kind: p.kind, align: p.align ?? "center", fontSize: p.fontSize, color: p.color ?? BUBBLE_INK, fontFamily: p.fontFamily ?? DEFAULT_EDITOR_FONT, ...(hasTail(p) ? { tail: tailOf(p.rect, p.tail, height) } : {}) };
   };
   const syncSel = () => {
     const o = fab()?.canvas.getActiveObject();
@@ -229,14 +234,14 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
           const b = tailTarget.current;
           const tail = tailFromHandles(rectOf(b), handleCenter("tail-base"), handleCenter("tail-tip"));
           const p = placedOf(b);
-          void rerender(b, { speaker: p.speaker, kind: p.kind, text: p.text, rect: rectOf(b), align: p.align, fontSize: p.fontSize, tail });
+          void rerender(b, { speaker: p.speaker, kind: p.kind, text: p.text, rect: rectOf(b), align: p.align, fontSize: p.fontSize, tail, ...styleOf(p) });
           return;
         }
         if (o?.role !== "bubble") return;
         if ((o.scaleX ?? 1) === 1 && (o.scaleY ?? 1) === 1) return placeHandles(o, true); // 옮기기만 했으면 핸들을 새 자리에
         const p = placedOf(o);
         // 글자 크기(fontSize)는 그대로 두고 그 글꼴로 줄만 다시 감는다(lines 는 보내지 않는다)
-        void rerender(o, { speaker: p.speaker, kind: p.kind, text: p.text, rect: rectOf(o), align: p.align, fontSize: p.fontSize, tail: p.tail });
+        void rerender(o, { speaker: p.speaker, kind: p.kind, text: p.text, rect: rectOf(o), align: p.align, fontSize: p.fontSize, tail: p.tail, ...styleOf(p) });
       });
       s.canvas.renderAll();
     }
@@ -273,7 +278,17 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
     const text = (next.text ?? sel.text).replace(/\s+$/, "").replace(/^\s*\n/, "");
     if (!text.trim()) return setErr("말풍선 글이 비었습니다. 지우려면 지우기를 누르세요.");
     const align = next.align ?? sel.align;
-    void rerender(o, { speaker: p.speaker, kind: next.kind ?? sel.kind, text, rect: rectOf(o), ...(align === "center" ? {} : { align }), fontSize: p.fontSize, tail: p.tail });
+    void rerender(o, { speaker: p.speaker, kind: next.kind ?? sel.kind, text, rect: rectOf(o), ...(align === "center" ? {} : { align }), fontSize: p.fontSize, tail: p.tail, ...styleOf(p) });
+  };
+
+  // 글자 크기·색·글꼴: 고르면 곧바로 다시 그린다. 크기는 lines 없이 새 fontSize 만 보내 서버가 그 크기로 줄을 감고 필요하면 높이를 키운다
+  const applyStyle = (next: { fontSize?: number; color?: string; fontFamily?: string }) => {
+    const o = fab()?.canvas.getActiveObject();
+    if (!o || o.role !== "bubble") return;
+    const p = placedOf(o);
+    const text = p.text;
+    const merged = { fontFamily: next.fontFamily ?? p.fontFamily, color: next.color ?? p.color };
+    void rerender(o, { speaker: p.speaker, kind: p.kind, text, rect: rectOf(o), align: p.align, fontSize: next.fontSize ?? p.fontSize, tail: p.tail, ...styleOf(merged) });
   };
 
   // 꼬리 방향(왼쪽/오른쪽): dx 부호만 뒤집는다
@@ -282,7 +297,7 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
     if (!o || o.role !== "bubble") return;
     const p = placedOf(o);
     const rect = rectOf(o);
-    void rerender(o, { speaker: p.speaker, kind: p.kind, text: p.text, rect, align: p.align, fontSize: p.fontSize, tail: withTailDir(tailOf(rect, p.tail, height), dir) });
+    void rerender(o, { speaker: p.speaker, kind: p.kind, text: p.text, rect, align: p.align, fontSize: p.fontSize, tail: withTailDir(tailOf(rect, p.tail, height), dir), ...styleOf(p) });
   };
 
   const kept = height - crop.top - crop.bottom;
@@ -413,6 +428,18 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
                       </div>
                     </div>
                   )}
+                  <label className="flex flex-col gap-1">글꼴
+                    <select aria-label="말풍선 글꼴" className="rounded border border-gray-300 bg-white px-1 py-1" value={sel.fontFamily} onChange={(e) => applyStyle({ fontFamily: e.target.value })}>
+                      {EDITOR_FONTS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+                    </select>
+                  </label>
+                  <div className="flex items-center gap-2">크기 <FontSizeInput value={sel.fontSize} min={BUBBLE_FONT.min} max={BUBBLE_FONT.max} onChange={(v) => applyStyle({ fontSize: v })} /></div>
+                  <div className="flex flex-wrap items-center gap-1">색
+                    {COLORS.map((k) => (
+                      <button key={k.value} type="button" aria-label={`말풍선 글 색 ${k.name}`} title={k.name} aria-pressed={sel.color.toLowerCase() === k.value} className={`h-6 w-6 rounded-full border-2 ${sel.color.toLowerCase() === k.value ? "border-blue-500" : "border-gray-300"}`} style={{ background: k.value }} onClick={() => applyStyle({ color: k.value })} />
+                    ))}
+                    <input type="color" aria-label="말풍선 글 색 직접 고르기" className="h-6 w-7 cursor-pointer" value={sel.color} onChange={(e) => applyStyle({ color: e.target.value })} />
+                  </div>
                   <label className="flex flex-col gap-1">글 <span className="text-xs font-normal text-gray-500">Enter 로 줄바꿈</span>
                     <textarea ref={textRef} aria-label="말풍선 글" className="min-h-[96px] rounded border border-gray-300 p-1 text-sm" value={sel.text} onChange={(e) => setSel({ ...sel, text: e.target.value })} />
                   </label>
@@ -435,6 +462,12 @@ export default function PanelEditModal({ width, panel, rawUrl, baseUrl, render, 
                   ) : (
                     <span className="text-xs text-gray-500">{board.sel.count}개를 함께 바꿉니다.</span>
                   )}
+                  <label className="flex flex-col gap-1">글꼴
+                    <select aria-label="칠판 글 글꼴" className="rounded border border-gray-300 bg-white px-1 py-1" value={board.sel.fontFamily} onChange={(e) => e.target.value && void board.patch({ fontFamily: e.target.value })}>
+                      {board.sel.fontFamily === "" && <option value="">(서로 다름)</option>}
+                      {EDITOR_FONTS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+                    </select>
+                  </label>
                   <div className="flex items-center gap-2">크기 <FontSizeInput value={board.sel.fontSize} onChange={(v) => void board.patch({ fontSize: v })} /></div>
                   <div className="flex items-center gap-1">색
                     {CHALKS.map((k) => (

@@ -3,9 +3,11 @@
 // 편집 모달 공통: 모달 틀, 도구 막대(선택·연필·지우개·글·도형·색·굵기·실행 취소·잘라내기·복사·붙이기·지우기)
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { clampFont } from "@/lib/c2w/boardText";
+import { DEFAULT_EDITOR_FONT, EDITOR_FONTS, cssFamilyOf, ensureFontStyle, loadEditorFont, valueOfCss } from "@/lib/c2w/editorFonts";
 import type { DrawTool, FabricCanvasHandle } from "./FabricCanvas";
 
 export function EditorModal({ title, children, footer, onClose, testId }: { title: string; children: ReactNode; footer: ReactNode; onClose: () => void; testId?: string }) {
+  useEffect(() => ensureFontStyle(), []); // 글꼴 @font-face 는 문서에 한 번만(편집 모달 공통)
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -36,13 +38,23 @@ export const CHALKS = [
 const btn = "rounded border border-gray-300 bg-white px-2 py-1 text-sm hover:bg-gray-50 disabled:opacity-40";
 const toolBtn = (active: boolean) => (active ? "rounded border border-gray-800 bg-gray-800 px-2 py-1 text-sm text-white" : btn);
 
-export function EditorToolbar({ canvas, colors, initialColor, extra, onAddText, onColor }: { canvas: RefObject<FabricCanvasHandle | null>; colors: { name: string; value: string }[]; initialColor: string; extra?: ReactNode; onAddText?: () => void /* 글 단추를 대신 처리(칠판 글) */; onColor?: (c: string) => void }) {
+export function EditorToolbar({ canvas, colors, initialColor, initialFont = DEFAULT_EDITOR_FONT, extra, onAddText, onColor }: { canvas: RefObject<FabricCanvasHandle | null>; colors: { name: string; value: string }[]; initialColor: string; initialFont?: string /* 모달의 기본 글꼴(EDITOR_FONTS value) */; extra?: ReactNode; onAddText?: () => void /* 글 단추를 대신 처리(칠판 글) */; onColor?: (c: string) => void }) {
   const [tool, setTool] = useState<DrawTool>("select");
   const [color, setColor] = useState(initialColor);
   const [width, setWidth] = useState(4);
   const [font, setFont] = useState(40);
   const [grid, setGrid] = useState(false);
-  useEffect(() => canvas.current?.onTextSelect((px) => px && setFont(px)), [canvas]);
+  const [family, setFamily] = useState(initialFont);
+  useEffect(() => canvas.current?.onTextSelect((t) => {
+    if (!t) return;
+    setFont(t.fontSize);
+    setFamily(valueOfCss(t.fontFamily)); // 고른 글상자의 글꼴을 보여 준다
+  }), [canvas]);
+  const pickFont = async (v: string) => {
+    setFamily(v);
+    await loadEditorFont(v);
+    await canvas.current?.setFontFamily(cssFamilyOf(v));
+  };
   const pickColor = (v: string) => {
     setColor(v);
     canvas.current?.setColor(v);
@@ -60,6 +72,11 @@ export function EditorToolbar({ canvas, colors, initialColor, extra, onAddText, 
       <button type="button" className={toolBtn(tool === "eraser")} onClick={() => pick("eraser")} title="누르거나 끌어 지나간 객체를 지웁니다">지우개</button>
       <span className="mx-1 h-5 w-px bg-gray-200" />
       <button type="button" className={btn} onClick={() => { setTool("select"); if (onAddText) onAddText(); else c()?.addText(); }}>{onAddText ? "칠판 글 추가" : "글"}</button>
+      {!onAddText && (
+        <select aria-label="글꼴" className="max-w-32 rounded border border-gray-300 bg-white px-1 py-1 text-sm" value={family} onChange={(e) => void pickFont(e.target.value)}>
+          {EDITOR_FONTS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+        </select>
+      )}
       {!onAddText && <FontSizeInput value={font} onChange={(v) => { setFont(v); c()?.setFontSize(v); }} />}
       <button type="button" className={btn} onClick={() => { setTool("select"); c()?.addRect(); }}>사각형</button>
       <button type="button" className={btn} onClick={() => { setTool("select"); c()?.addCircle(); }}>원</button>
@@ -96,11 +113,12 @@ export function EditorToolbar({ canvas, colors, initialColor, extra, onAddText, 
 }
 
 // 글자 크기: −/＋ 와 숫자 입력(Enter 나 칸을 벗어날 때 적용)
-export function FontSizeInput({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+export function FontSizeInput({ value, onChange, min, max }: { value: number; onChange: (v: number) => void; min?: number; max?: number /* 기본: 칠판 글 범위(clampFont) */ }) {
+  const clamp = (v: number) => (min === undefined && max === undefined ? clampFont(v) : Math.min(max ?? Infinity, Math.max(min ?? 0, v)));
   const [text, setText] = useState<string | null>(null); // 치는 중인 값
   const commit = (v: number) => {
     setText(null);
-    if (Number.isFinite(v) && v > 0 && v !== value) onChange(Math.round(clampFont(v)));
+    if (Number.isFinite(v) && v > 0 && v !== value) onChange(Math.round(clamp(v)));
   };
   return (
     <span className="inline-flex items-center" role="group" aria-label="글자 크기">

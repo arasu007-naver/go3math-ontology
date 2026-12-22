@@ -24,7 +24,7 @@ export type TextAlign = "left" | "center" | "right";
 // speech·thought 꼬리: side 변에 붙고, at = rect.x 부터 rect.w 에 대한 밑동 중심 비율(0~1), dx = 밑동 중심에서 끝까지 가로(px), dy = 변에서 바깥쪽 길이(px)
 export type BubbleTail = { side: "top" | "bottom"; at: number; dx: number; dy: number };
 export const defaultTail = (rect: Rect, panelH: number): BubbleTail => ({ side: rect.y + rect.h + 34 <= panelH ? "bottom" : "top", at: 0.3, dx: -24, dy: 30 });
-export type PlacedBubble = { speaker: string | null; kind: BubbleKind; text: string; latex: string[]; rect: Rect; lines: string[]; fontSize: number; align?: TextAlign; tail?: BubbleTail };
+export type PlacedBubble = { speaker: string | null; kind: BubbleKind; text: string; latex: string[]; rect: Rect; lines: string[]; fontSize: number; align?: TextAlign; tail?: BubbleTail; fontFamily?: string; color?: string };
 export type PanelLayer = {
   panelId: string;
   episodeNo: number;

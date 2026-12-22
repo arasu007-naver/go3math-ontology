@@ -4,12 +4,13 @@
 // 끌어 옮기고, 모서리로 글자 크기·좌우 변으로 글 폭을 바꾸고, 오른쪽 칸에서 글·크기·색을 고치면 그 자리에서 다시 받는다.
 import { useRef, useState, type RefObject } from "react";
 import { BOARD, clampFont, scaleBoardText, type BoardText } from "@/lib/c2w/boardText";
+import { DEFAULT_EDITOR_FONT } from "@/lib/c2w/editorFonts";
 import type { FabricCanvasHandle } from "./FabricCanvas";
 import type { FabricObject } from "./fabricTypes";
 
 export type BoardTextImage = { item: BoardText; x: number; y: number; w: number; h: number; url: string };
 export type RenderBoardTexts = (items?: BoardText[]) => Promise<BoardTextImage[]>; // items 없으면 지금 초안의 칠판 글
-export type BoardSel = { count: number; text: string; fontSize: number; color: string };
+export type BoardSel = { count: number; text: string; fontSize: number; color: string; fontFamily: string /* 여러 개가 서로 다르면 빈 값 */ };
 
 export const BOARD_TEXT = "board-text";
 export const NEW_TEXT = "새 글";
@@ -57,7 +58,8 @@ export function useBoardTexts(ref: RefObject<FabricCanvasHandle | null>, render:
     s.forEach(controls); // 실행 취소·붙이기로 되살아난 객체에는 조절점 설정이 없다
     if (!s.length || s.length !== c?.getActiveObjects().length) return setSel(null);
     const t = s.length === 1 ? itemOf(s[0]) : (s[0].data!.item as BoardText);
-    setSel({ count: s.length, text: s.length === 1 ? t.text : "", fontSize: Math.round(t.fontSize), color: t.color });
+    const fams = new Set(s.map((o) => (o.data!.item as BoardText).fontFamily ?? DEFAULT_EDITOR_FONT));
+    setSel({ count: s.length, text: s.length === 1 ? t.text : "", fontSize: Math.round(t.fontSize), color: t.color, fontFamily: fams.size === 1 ? [...fams][0] : "" });
   };
 
   const track = (p: Promise<void>) => {
@@ -113,7 +115,7 @@ export function useBoardTexts(ref: RefObject<FabricCanvasHandle | null>, render:
     async add(at: { x: number; y: number }) {
       await flushText()?.catch(() => undefined);
       const last = sel;
-      const [r] = await render!([{ text: NEW_TEXT, ...at, fontSize: 40, color: last?.color ?? BOARD.chalk }]);
+      const [r] = await render!([{ text: NEW_TEXT, ...at, fontSize: 40, color: last?.color ?? BOARD.chalk, ...(last?.fontFamily ? { fontFamily: last.fontFamily } : {}) }]);
       const o = await make(r);
       const c = cv();
       if (!c) return;
@@ -131,8 +133,8 @@ export function useBoardTexts(ref: RefObject<FabricCanvasHandle | null>, render:
       setSel((s) => s && { ...s, text });
       pending.current = { target: o, text, timer: setTimeout(() => void flushText()?.catch(() => undefined), 350) };
     },
-    // 글자 크기·색을 고른 객체 모두에
-    async patch(p: { fontSize?: number; color?: string }) {
+    // 글자 크기·색·글꼴을 고른 객체 모두에
+    async patch(p: { fontSize?: number; color?: string; fontFamily?: string }) {
       await flushText()?.catch(() => undefined);
       const c = cv();
       const os = selected();
