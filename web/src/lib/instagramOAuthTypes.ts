@@ -1,4 +1,5 @@
 export const INSTAGRAM_OAUTH_MESSAGE_TYPE = "instagram-oauth-result";
+export const INSTAGRAM_TOKEN_CHANGED_EVENT = "instagram-token-changed";
 
 export type InstagramAccountInfo = {
   id: string;

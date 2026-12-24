@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Check, Copy, Eye, EyeOff, MessageCircle, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
+import { INSTAGRAM_TOKEN_CHANGED_EVENT } from "@/lib/instagramOAuthTypes";
 import { handleInstagramMessage } from "@/lib/instagramPopupFlow";
 import {
   type InstagramOAuthMessage,
@@ -76,6 +77,7 @@ export default function ChatAgentModal({ open, onClose }: { open: boolean; onClo
       if (r.kind === "success") {
         popupRef.current = null;
         setIgToken(r.token);
+        window.dispatchEvent(new CustomEvent(INSTAGRAM_TOKEN_CHANGED_EVENT));
         setIgError(null);
       } else {
         setIgError(r.error);
@@ -125,6 +127,8 @@ export default function ChatAgentModal({ open, onClose }: { open: boolean; onClo
   async function handleClearToken() {
     try {
       await api("/api/instagram/auth/token", { method: "DELETE" });
+      setIgToken(null);
+      window.dispatchEvent(new CustomEvent(INSTAGRAM_TOKEN_CHANGED_EVENT));
     } finally {
       setIgToken(null);
       setShowRawToken(false);

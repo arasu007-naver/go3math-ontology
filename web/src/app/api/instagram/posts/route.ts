@@ -24,7 +24,8 @@ export async function GET(req: Request) {
   const id = conceptIdParam(u.searchParams.get("id") ?? "");
   if (!source || !id) return bad();
   try {
-    return NextResponse.json(await instagramState(source, id, await loginOf(req, s.user.id)));
+    const login = await loginOf(req, s.user.id);
+    return NextResponse.json({ ...(await instagramState(source, id, login)), hasToken: login !== null });
   } catch (e) {
     return fail(e);
   }

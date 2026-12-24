@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CAPTION_MAX, validateCaption } from "@/lib/instagram/carousel";
 import { slideSummary } from "@/lib/instagram/labels";
-import { INSTAGRAM_OAUTH_MESSAGE_TYPE } from "@/lib/instagramOAuthTypes";
+import { INSTAGRAM_OAUTH_MESSAGE_TYPE, INSTAGRAM_TOKEN_CHANGED_EVENT } from "@/lib/instagramOAuthTypes";
 
 type Post = { id: number; version: number; status: "publishing" | "published" | "failed"; permalink: string | null; error: string | null; currentVersion: boolean };
 type State = {
   configured: boolean;
+  hasToken?: boolean;
   notConfiguredReason: string | null;
   accounts: { id: string; label: string }[];
   item: { title: string; version: number; panelCount: number; slideCount: number; panelsPerSlide: number; blocked: string | null; blockedMessage?: string | null };
@@ -51,8 +52,13 @@ export default function InstagramPublishButton({ source, itemId, testId, disable
     const onMessage = (e: MessageEvent) => {
       if (e.origin === window.location.origin && e.data?.type === INSTAGRAM_OAUTH_MESSAGE_TYPE && e.data.ok) void load();
     };
+    const onChanged = () => void load();
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    window.addEventListener(INSTAGRAM_TOKEN_CHANGED_EVENT, onChanged);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      window.removeEventListener(INSTAGRAM_TOKEN_CHANGED_EVENT, onChanged);
+    };
   }, [load]);
 
   const publishing = st?.latest?.status === "publishing";
@@ -71,7 +77,7 @@ export default function InstagramPublishButton({ source, itemId, testId, disable
 
   const openDialog = async () => {
     const s = await load(); // 그사이 로그인 계정이 바뀌었거나 해제됐을 수 있다
-    if (!s?.configured) return;
+    if (!s || !(s.configured || s.hasToken)) return;
     setCaption(s.defaultCaption);
     setAccountId(s.accounts.length === 1 ? s.accounts[0].id : "");
     setLicense(false);
@@ -97,8 +103,9 @@ export default function InstagramPublishButton({ source, itemId, testId, disable
     }
   };
 
-  const title = !st?.configured && st ? (st.notConfiguredReason ?? undefined) : done ? "이 버전은 이미 게시했습니다" : undefined;
-  const btnDisabled = !!disabled || !st || !st.configured || publishing || done;
+  const ready = !!st && (st.configured || !!st.hasToken);
+  const title = st && !ready ? (st.notConfiguredReason ?? undefined) : done ? "이 버전은 이미 게시했습니다" : undefined;
+  const btnDisabled = !!disabled || !st || !ready || publishing || done;
 
   return (
     <span className="inline-flex items-center gap-2">
@@ -122,6 +129,7 @@ export default function InstagramPublishButton({ source, itemId, testId, disable
               {slideSummary(st.item.panelCount, st.item.slideCount)}
               {st.item.panelsPerSlide > 1 && ` · 패널 ${st.item.panelsPerSlide}개씩 한 장에 묶습니다`}
             </p>
+            {!st.configured && <p data-testid="ig-not-configured" role="alert" className="text-xs text-amber-300">{st.notConfiguredReason ?? "지금은 게시할 수 없습니다."}</p>}
             {blocked && <p className="text-xs text-red-300" role="alert">{st.item.blockedMessage || "게시할 슬라이드가 없습니다."}</p>}
             {st.accounts.length > 0 && (
               <label className="block text-xs text-gray-300">
@@ -150,7 +158,7 @@ export default function InstagramPublishButton({ source, itemId, testId, disable
             {err && <p className="text-xs text-red-300" role="alert">{err}</p>}
             <div className="flex justify-end gap-2">
               <button type="button" data-testid="ig-cancel" onClick={() => setOpen(false)} className="rounded border border-white/20 px-3 py-1 text-xs hover:bg-white/10">취소</button>
-              <button type="button" data-testid="ig-confirm" disabled={!license || (st.accounts.length > 0 && !accountId) || !capOk || blocked || sending} onClick={() => void confirm()} className="rounded bg-sky-600 px-3 py-1 text-xs text-white disabled:opacity-40">게시</button>
+              <button type="button" data-testid="ig-confirm" disabled={!st.configured || !license || (st.accounts.length > 0 && !accountId) || !capOk || blocked || sending} onClick={() => void confirm()} className="rounded bg-sky-600 px-3 py-1 text-xs text-white disabled:opacity-40">게시</button>
             </div>
           </div>
         </div>
