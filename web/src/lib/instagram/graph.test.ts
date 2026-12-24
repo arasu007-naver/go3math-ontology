@@ -54,6 +54,46 @@ test("item 400 → step=item, 토큰 미포함", async () => {
   const { client } = setup(undefined, true);
   await assert.rejects(client.publishCarousel({ slides, caption: "c", isAiGenerated: true }), (e: unknown) => e instanceof InstagramError && e.step === "item" && e.message.includes("bad image") && !e.message.includes(TOKEN));
 });
+// 첫 item 호출이 errors 를 차례로 돌려준 뒤 성공한다. publishFail 이면 media_publish 가 500
+function flaky(errors: { status: number; error: Record<string, unknown> }[], publishFail = false) {
+  let items = 0, publishes = 0;
+  const j = (o: unknown, ok = true, status = 200) => ({ ok, status, json: async () => o });
+  const client = createGraphClient({
+    baseUrl: "https://g.test/v1", userId: "U", token: TOKEN, pollMs: 0, sleep: async () => {},
+    fetch: async (url, init) => {
+      if (url.endsWith("/media_publish")) { publishes++; return publishFail ? j({}, false, 500) : j({ id: "M1" }); }
+      if (url.includes("fields=")) return j({ status_code: "FINISHED" });
+      if (init?.body?.includes("CAROUSEL")) return j({ id: "C1" });
+      const e = errors[items++];
+      return e ? j({ error: e.error }, false, e.status) : j({ id: `I${items}` });
+    },
+  });
+  return { run: () => client.publishCarousel({ slides, caption: "c", isAiGenerated: true }), items: () => items, publishes: () => publishes };
+}
+const fetchFail = { status: 400, error: { code: 9004, message: "Only photo or video can be accepted as media type." } };
+
+test("이미지 내려받기 일시 실패(9004)는 다시 시도해 게시한다", async () => {
+  const f = flaky([fetchFail, fetchFail]);
+  assert.equal((await f.run()).mediaId, "M1");
+  assert.equal(f.items(), 5);
+});
+
+test("9004 가 계속되면 3번 만에 멈추고 슬라이드 번호를 알린다", async () => {
+  const f = flaky([fetchFail, fetchFail, fetchFail]);
+  await assert.rejects(f.run(), (e: InstagramError) => e.step === "item" && /^슬라이드 1: Only photo/.test(e.message));
+  assert.equal(f.items(), 3);
+  assert.equal(f.publishes(), 0);
+});
+
+test("권한 오류는 재시도하지 않고, 게시 단계는 500 이어도 한 번만 부른다", async () => {
+  const denied = flaky([{ status: 400, error: { code: 10, message: "no permission" } }]);
+  await assert.rejects(denied.run(), /no permission/);
+  assert.equal(denied.items(), 1);
+  const pub = flaky([], true);
+  await assert.rejects(pub.run(), (e: InstagramError) => e.step === "publish");
+  assert.equal(pub.publishes(), 1);
+});
+
 test("mock 클라이언트", async () => {
   const m = mockGraphClient();
   const r = await m.publishCarousel({ slides, caption: "c", isAiGenerated: true });
