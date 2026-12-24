@@ -21,8 +21,11 @@ test("ASPECTS 는 모두 허용 범위 안이고 세로는 4:5", () => {
 
 test("panelHeightRange·panelHeightError: 폭 800 은 419~1000px", () => {
   assert.deepEqual(panelHeightRange(800), { min: 419, max: 1000 });
-  assert.equal(panelHeightRange(1080).max, 1350);
+  assert.equal(panelHeightRange(1080).max, 1000);
   for (const h of [419, 600, 1000]) assert.equal(panelHeightError(800, h), null);
+  assert.match(panelHeightError(1080, 1001)!, /최대 1000px/);
+  assert.equal(panelHeightError(1080, 1000), null);
+  for (let w = 1; w <= 2000; w++) { const r = panelHeightRange(w); assert.ok(r.min <= r.max && r.max <= 1000); }
   for (const h of [418, 1001]) assert.match(panelHeightError(800, h)!, /419~1000px/);
 });
 

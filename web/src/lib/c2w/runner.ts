@@ -2,7 +2,7 @@ import { sha256 } from "../e2c/hash.ts";
 import type { Pricing } from "../e2c/config.ts";
 import { callCost } from "../p2c/cost.ts";
 import { buildBundle, type RawConceptData } from "./bundle.ts";
-import { panelHeightRange } from "./editLimits.ts";
+import { panelRatioHeightRange } from "./editLimits.ts";
 import { BOARD_WIDTH, COMPOSE_VERSION, LAYOUT, layoutStoryboard, ratio, RASTER_VERSION, SEGMENT_MAX_BYTES, textLayerCovers, type Layout } from "./layout.ts";
 import type { Rasterizer } from "./raster.ts";
 import type { BoardText } from "./boardText.ts";
@@ -475,7 +475,7 @@ export async function runRender(ctx: RunCtx, conceptId: number): Promise<RenderO
 export const BOARD_VERSION = "c2w-board-v2"; // v2: 판서 글꼴 최대 96px
 export const boardHash = (p: Panel, src: string) => sha256(JSON.stringify([p.id, p.board, p.aspect, src, BOARD_VERSION]));
 export function boardSize(aspect: string) {
-  const { min, max } = panelHeightRange(BOARD_WIDTH);
+  const { min, max } = panelRatioHeightRange(BOARD_WIDTH);
   return { width: BOARD_WIDTH, height: Math.min(max, Math.max(min, Math.round(BOARD_WIDTH / ratio(aspect)))) };
 }
 
