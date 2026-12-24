@@ -9,7 +9,7 @@ import remarkGfm from "remark-gfm";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import { baseMdComponents } from "@/components/md-viewer/mdComponents";
-import type { MdChunk } from "@/lib/mdViewer";
+import { normalizeMathForRender, type MdChunk } from "@/lib/mdViewer";
 
 // md-viewer·md2cartoon 공용: 라인넘버가 붙은 Markdown+KaTeX 청크 렌더러
 
@@ -22,8 +22,10 @@ type HastNode = {
 };
 
 // root 의 최상위 element 를 원문 라인 범위가 담긴 div 로 감싼다 (position 없는 노드는 직전 블록에 붙인다)
-function rehypeLineBlocks(options?: { offset?: number }) {
+function rehypeLineBlocks(options?: { offset?: number; lineMap?: number[] }) {
   const offset = options?.offset ?? 0;
+  const lineMap = options?.lineMap;
+  const mapLine = (line: number) => (lineMap ? (lineMap[line] ?? line) : line) + offset;
   return (tree: HastNode) => {
     const out: HastNode[] = [];
     let last: HastNode | null = null;
@@ -45,8 +47,8 @@ function rehypeLineBlocks(options?: { offset?: number }) {
         tagName: "div",
         properties: {
           className: ["md-line-block"],
-          dataLineStart: child.position.start.line + offset,
-          dataLineEnd: child.position.end.line + offset,
+          dataLineStart: mapLine(child.position.start.line),
+          dataLineEnd: mapLine(child.position.end.line),
         },
         children: [child],
       };
@@ -100,9 +102,10 @@ export function initialMountCount(chunks: MdChunk[]): number {
 }
 
 const MdChunkView = memo(function MdChunkView({ text, startLine }: { text: string; startLine: number }) {
+  const normalized = useMemo(() => normalizeMathForRender(text), [text]);
   const rehypePlugins = useMemo<PluggableList>(
-    () => [rehypeKatex, [rehypeLineBlocks, { offset: startLine - 1 }]],
-    [startLine],
+    () => [rehypeKatex, [rehypeLineBlocks, { offset: startLine - 1, lineMap: normalized.lineMap }]],
+    [startLine, normalized.lineMap],
   );
   const lineCount = text.split("\n").length;
   return (
@@ -113,7 +116,7 @@ const MdChunkView = memo(function MdChunkView({ text, startLine }: { text: strin
       style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${lineCount * 24}px` }}
     >
       <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={mdComponents}>
-        {text}
+        {normalized.text}
       </ReactMarkdown>
     </div>
   );

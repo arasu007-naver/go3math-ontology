@@ -130,3 +130,10 @@ test("prompts pdf: unchanged image wording", () => {
   assert.ok(episodePrompt("x", "pdf").includes("원본 이미지를 기반으로 단독 클로즈업 컷에 그려야 할"));
   assert.ok(conceptPrompt("x", "pdf").includes("원본 그래프·도형·다이어그램을 단독 클로즈업으로 선명하게 배치한 구도"));
 });
+
+test("conceptPrompt: 만화다운 글씨체·말풍선 다양화 규칙 포함", () => {
+  const c = conceptPrompt("극한");
+  for (const t of ["6. 만화다운 글씨체·말풍선·연출", "강원교육모두체", "[일반]", "[생각]", "[외침]", "[나레이션]"]) {
+    assert.ok(c.includes(t), t);
+  }
+});

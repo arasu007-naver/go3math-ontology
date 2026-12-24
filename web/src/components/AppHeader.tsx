@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 const NAV = [
   { href: "/graph", label: "KG 그래프" },
   { href: "/md-viewer", label: "MD 뷰어" },
+  { href: "/qa-grouping", label: "Q&A 묶음" },
   { href: "/md2cartoon", label: "MD 카툰" },
   { href: "/legacy2ontology", label: "Legacy→KG" },
   { href: "/problem2concepts", label: "Problem→Concepts" },

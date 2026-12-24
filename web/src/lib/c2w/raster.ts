@@ -8,8 +8,8 @@ import { serverFamilyOf } from "./editorFonts.ts";
 // §10~§11 합성 래스터화(sharp). 원본 패널 그림 위에 말풍선·내레이션·수식 SVG 를 얹고, 화 스트립·세그먼트·썸네일을 만든다.
 // 글자는 SVG <text>(librsvg + fontconfig)로, 수식은 MathJax 경로 SVG 로 그린다. 이미지 모델은 글자를 그리지 않는다.
 
-// 글꼴(§10): Noto Sans KR 우선. 서버에 없으면 fontconfig 가 다음 후보로 대신한다(배포 이미지에는 Noto CJK 설치 필요).
-export const FONT_FAMILY = process.env.C2W_FONT_FAMILY || "Noto Sans KR, Noto Sans CJK KR, Apple SD Gothic Neo, NanumGothic, sans-serif";
+// 글꼴(§10): 만화·교육 손글씨체(강원교육모두체 → 교보손글씨)를 우선 쓰고, 없으면 Noto Sans KR 로 대체한다.
+export const FONT_FAMILY = process.env.C2W_FONT_FAMILY || "GangwonEdu_OTFBoldA, KyoboHand, Noto Sans KR, Noto Sans CJK KR, Apple SD Gothic Neo, NanumGothic, sans-serif";
 export { RASTER_VERSION, SEGMENT_MAX_BYTES };
 const WEBP_MAX_DIM = 16383;
 const INK = "#111111";
@@ -18,50 +18,85 @@ const STROKE = "#222222";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const n = (v: number) => Number(v.toFixed(1));
 
-// 말풍선 모양(§10): speech 둥근 꼬리, thought 구름, shout 뾰족, narration 사각 박스
+// 말풍선 모양(§10): speech 유기적 타원 곡선+곡선 꼬리, thought 몽글 구름, shout 뾰족 폭발, narration 노트 박스
 export function bubbleShape(b: PlacedBubble, panelH: number): string {
   const { x, y, w, h } = b.rect;
-  const attrs = `fill="#ffffff" stroke="${STROKE}" stroke-width="3" stroke-linejoin="round"`;
-  if (b.kind === "narration") return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff8dc" stroke="#333333" stroke-width="2"/>`;
+  const attrs = `fill="#ffffff" stroke="${STROKE}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"`;
+  if (b.kind === "narration") return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" ry="6" fill="#fff8dc" stroke="#333333" stroke-width="2.5"/>`;
   if (b.kind === "shout") {
     const pts: string[] = [];
     const cx = x + w / 2, cy = y + h / 2, rx = w / 2, ry = h / 2;
     const spikes = 18;
     for (let i = 0; i < spikes * 2; i++) {
       const a = (Math.PI * i) / spikes;
-      const k = i % 2 ? 0.8 : 1; // 꼭짓점이 말풍선 칸 안에 머물게
+      const k = i % 2 ? 0.78 : 1; // 꼭짓점이 말풍선 칸 안에 머물게
       pts.push(`${n(cx + Math.cos(a) * rx * k)},${n(cy + Math.sin(a) * ry * k)}`);
     }
     return `<polygon points="${pts.join(" ")}" ${attrs}/>`;
   }
   const t = b.tail ?? defaultTail(b.rect, panelH);
   const down = t.side === "bottom";
-  const cx = Math.max(x + 14, Math.min(x + w - 14, x + w * t.at));
+  const cx = Math.max(x + 18, Math.min(x + w - 18, x + w * t.at));
   if (b.kind === "thought") {
-    const r = h / 2;
     const base = down ? y + h : y;
     const sg = down ? 1 : -1;
     const tail = `<circle cx="${n(cx + t.dx * 0.25)}" cy="${n(base + sg * t.dy * 14 / 30)}" r="8" ${attrs}/><circle cx="${n(cx + t.dx * 0.75)}" cy="${n(base + sg * t.dy)}" r="5" ${attrs}/>`;
-    return `${tail}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${n(r)}" ry="${n(r)}" ${attrs}/>`;
+    return `${tail}<path d="${thoughtCloudPath(b.rect)}" ${attrs}/>`;
   }
   return `<path d="${speechPath(b.rect, cx, t)}" ${attrs}/>`;
 }
 
-// speech 말풍선: 둥근 몸통과 꼬리를 한 윤곽선으로(꼬리가 붙는 자리에 테두리선이 생기지 않게).
-// 꼬리 밑변은 cx±14, 끝은 (cx+dx, 변±dy). 모서리 반지름은 꼬리 밑변이 곧은 변 위에 오도록 줄인다.
+// thought 구름 말풍선: 사각 알약 대신 몽글몽글한 구름 윤곽선
+function thoughtCloudPath({ x, y, w, h }: Rect): string {
+  const mx = x + w / 2, my = y + h / 2;
+  const rx = w / 2, ry = h / 2;
+  const bumps = Math.max(10, Math.min(18, Math.round((w + h) / 42) * 2));
+  const p = (a: number, c: number) => `${n(a)} ${n(c)}`;
+  const pts: [number, number][] = [];
+  for (let i = 0; i < bumps; i++) {
+    const th = (Math.PI * 2 * i) / bumps;
+    pts.push([mx + Math.cos(th) * rx * 0.92, my + Math.sin(th) * ry * 0.9]);
+  }
+  const segs = [`M ${p(pts[0][0], pts[0][1])}`];
+  for (let i = 0; i < bumps; i++) {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % bumps];
+    const midAngle = (Math.PI * 2 * (i + 0.5)) / bumps;
+    const ctrlX = mx + Math.cos(midAngle) * rx * 1.04;
+    const ctrlY = my + Math.sin(midAngle) * ry * 1.06;
+    segs.push(`Q ${p(ctrlX, ctrlY)} ${p(x2, y2)}`);
+  }
+  segs.push("Z");
+  return segs.join(" ");
+}
+
+// speech 말풍선: 단순 둥근 사각형 대신 완만한 곡선 타원(슈퍼엘립스) 몸통 + 부드럽게 휘어진 꼬리를 한 윤곽선으로.
+// 꼬리 밑변은 cx±14, 끝은 (cx+dx, 변±dy). 몸통과 꼬리 접합부에 선이 남지 않는다.
 function speechPath({ x, y, w, h }: Rect, cx: number, t: BubbleTail): string {
   const down = t.side === "bottom";
-  const r = Math.max(0, Math.min(28, h / 2, cx - 14 - x, x + w - (cx + 14)));
-  const tl = cx - 14, tr = cx + 14, tx = cx + t.dx, dy = t.dy;
+  const cX = Math.min(w * 0.22, 44);
+  const cY = Math.min(h * 0.36, 40);
+  const tl = Math.max(x + cX, cx - 14);
+  const tr = Math.min(x + w - cX, cx + 14);
+  const tx = cx + t.dx, dy = t.dy;
   const p = (a: number, c: number) => `${n(a)} ${n(c)}`;
-  const arc = (a: number, c: number) => `A ${n(r)} ${n(r)} 0 0 1 ${p(a, c)}`;
-  const topEdge = down ? `L ${p(x + w - r, y)}` : `L ${p(tl, y)} L ${p(tx, y - dy)} L ${p(tr, y)} L ${p(x + w - r, y)}`;
-  const bottomEdge = down ? `L ${p(tr, y + h)} L ${p(tx, y + h + dy)} L ${p(tl, y + h)} L ${p(x + r, y + h)}` : `L ${p(x + r, y + h)}`;
+  const topEdge = down
+    ? `Q ${p(x + w / 2, y - 4)} ${p(x + w - cX, y)}`
+    : `L ${p(tl, y)} Q ${p(tl + t.dx * 0.35, y - dy * 0.55)} ${p(tx, y - dy)} Q ${p(tr + t.dx * 0.15, y - dy * 0.45)} ${p(tr, y)} L ${p(x + w - cX, y)}`;
+  const bottomEdge = down
+    ? `L ${p(tr, y + h)} Q ${p(tr + t.dx * 0.15, y + h + dy * 0.45)} ${p(tx, y + h + dy)} Q ${p(tl + t.dx * 0.35, y + h + dy * 0.55)} ${p(tl, y + h)} L ${p(x + cX, y + h)}`
+    : `Q ${p(x + w / 2, y + h + 4)} ${p(x + cX, y + h)}`;
   return [
-    `M ${p(x + r, y)}`, topEdge, arc(x + w, y + r),
-    `L ${p(x + w, y + h - r)}`, arc(x + w - r, y + h),
-    bottomEdge, arc(x, y + h - r),
-    `L ${p(x, y + r)}`, arc(x + r, y), "Z",
+    `M ${p(x + cX, y)}`,
+    topEdge,
+    `Q ${p(x + w + 2, y)} ${p(x + w, y + cY)}`,
+    `Q ${p(x + w + 4, y + h / 2)} ${p(x + w, y + h - cY)}`,
+    `Q ${p(x + w + 2, y + h)} ${p(x + w - cX, y + h)}`,
+    bottomEdge,
+    `Q ${p(x - 2, y + h)} ${p(x, y + h - cY)}`,
+    `Q ${p(x - 4, y + h / 2)} ${p(x, y + cY)}`,
+    `Q ${p(x - 2, y)} ${p(x + cX, y)}`,
+    "Z",
   ].join(" ");
 }
 

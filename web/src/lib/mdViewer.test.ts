@@ -1,4 +1,4 @@
-import { isQoollaStorageUrl, collectImageRefs, rewriteImageRefs, directMdImageKeyOf, uniqueImageFileName, imageFileNameFromUrl, migrateImagesCore, type MigrateImagesDeps } from "./mdViewer.ts";
+import { isQoollaStorageUrl, collectImageRefs, rewriteImageRefs, directMdImageKeyOf, uniqueImageFileName, imageFileNameFromUrl, migrateImagesCore, normalizeMathForRender, type MigrateImagesDeps } from "./mdViewer.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DIRECT_MD_PREFIX, directMdKeyOf, normalizeDirectMdFileName, paginateDirectMdObjects } from "./mdViewer.ts";
@@ -270,4 +270,53 @@ test("migrate: 이름 충돌 -2는 문서 순서", async () => {
   });
   await migrateImagesCore({ fileName: "a.md", content: "![](https://a.com/x/p.png) ![](https://b.com/y/p.png)" }, m.deps);
   assert.deepEqual(m.puts.map((p) => p.key), ["direct-md-files/a/p.png", "direct-md-files/a/p-2.png"]);
+});
+
+test("normalizeMathForRender: 4칸 들여쓰기와 접두사 $$ 분리 및 원문 라인 매핑 유지", () => {
+  const input = [
+    "    (3) $$",
+    "\\begin{aligned}",
+    "x &= 1",
+    "\\end{aligned}",
+    "$$",
+    "",
+    "(2) $$",
+    "y = 2",
+    "$$",
+    "후속 텍스트",
+  ].join("\n");
+  const { text, lineMap } = normalizeMathForRender(input);
+  assert.equal(
+    text,
+    [
+      "(3)",
+      "$$",
+      "\\begin{aligned}",
+      "x &= 1",
+      "\\end{aligned}",
+      "$$",
+      "",
+      "(2)",
+      "$$",
+      "y = 2",
+      "$$",
+      "후속 텍스트",
+    ].join("\n"),
+  );
+  // 1-based lineMap: 추가된 줄은 원래 줄 번호를 가리키고, 이후 줄은 밀리지 않는다
+  assert.deepEqual(lineMap, [0, 1, 1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10]);
+});
+
+test("normalizeMathForRender: 펜스 코드 블록과 단일 줄 $$ 수식은 보존", () => {
+  const input = [
+    "```txt",
+    "    (3) $$",
+    "```",
+    "인라인 $$a+b$$ 수식",
+    "- 항목",
+    "    - 하위 항목",
+  ].join("\n");
+  const { text, lineMap } = normalizeMathForRender(input);
+  assert.equal(text, input);
+  assert.deepEqual(lineMap, [0, 1, 2, 3, 4, 5, 6]);
 });

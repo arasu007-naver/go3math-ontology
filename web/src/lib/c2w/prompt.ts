@@ -26,6 +26,7 @@ ${AUDIENCE}
   판서 패널은 characters·bubbles·formulas 를 빈 배열, narration 은 null, imagePrompt 는 빈 문자열로 둔다. 판서 장면의 대사는 앞뒤 패널에 둔다.
 - 대사·내레이션의 수식은 $...$ 로 감싼 LaTeX. formulas[].latex 도 LaTeX(backtick·AsciiMath 금지).
 - 패널마다 말풍선 최대 ${MAX_BUBBLES}개. reservedAreas 는 말풍선·수식이 올라갈 빈 영역(0~1 비율).
+- 말풍선 kind(speech/thought/shout/narration)를 장면 감정에 맞게 적극 다양화한다(궁금함·속마음은 thought, 핵심 발견·함정 경고·놀람은 shout, 상황 전환·요약은 narration). 원고에 \`[일반]\`/\`[생각]\`/\`[외침]\`/\`[나레이션]\` 태그가 있으면 그대로 따른다.
 - aspect 는 ${ASPECTS.join(", ")} 중 하나.
 - summary_quiz 는 문제 패널(quizRole "question")과 답 패널(quizRole "answer")을 나눈다.
 - altText 는 장면 + 대사 요약(한국어).`;

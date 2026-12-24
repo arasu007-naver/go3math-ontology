@@ -15,6 +15,7 @@ import {
   Upload,
   HelpCircle,
   Image as ImageIcon,
+  Save,
 } from "lucide-react";
 import "katex/dist/katex.min.css";
 import TocBuilder, { type PickTarget, type TocData } from "@/components/md-viewer/TocBuilder";
@@ -23,6 +24,8 @@ import { DocListBar, DirectFilesBar, type DocEntry, type DirectEntry } from "@/c
 import { SAMPLE_MD_MATH } from "@/components/md-viewer/sampleMd";
 import { MdRenderedView, MD_MOUNT_BATCH, initialMountCount } from "@/components/md-viewer/MdRender";
 import ImageSourceModal from "@/components/md-viewer/ImageSourceModal";
+import GroupedPipelineBar from "@/components/md-viewer/GroupedPipelineBar";
+import { pickLocalMdFileWithHandle, writeToLocalFileHandle, type WritableFileHandle } from "@/lib/localFileAccess";
 import { COMIC_KIND_LABELS, defaultMdFileName } from "@/lib/comicPrompts";
 import { commentaryList, stripExt } from "@/lib/toc";
 import { lineStartOffset, sliceLines, stripImageLinkPaths, extractRemoteImageUrls, splitMdChunks } from "@/lib/mdViewer";
@@ -79,6 +82,11 @@ export default function MdViewerPage() {
   const [urlInput, setUrlInput] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadedFileName, setLoadedFileName] = useState<string>("sample-math.md");
+  const [activeGroupedName, setActiveGroupedName] = useState<string | null>(null);
+  const [editableSource, setEditableSource] = useState<"local" | "grouped" | null>(null);
+  const [savedOriginContent, setSavedOriginContent] = useState<string | null>(null);
+  const [savingOrigin, setSavingOrigin] = useState<boolean>(false);
+  const localFileHandleRef = useRef<WritableFileHandle | null>(null);
   const [isImageModalOpen, setIsImageModalOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" | "info" } | null>(null);
   const [directEntries, setDirectEntries] = useState<DirectEntry[]>([]);
@@ -539,6 +547,10 @@ export default function MdViewerPage() {
       if (typeof content === "string") {
         replaceDoc(content);
         setLoadedFileName(fileName);
+        setActiveGroupedName(null);
+        localFileHandleRef.current = null;
+        setEditableSource("local");
+        setSavedOriginContent(content);
         clearSelection();
         loadLocalToc(fileName, content);
         showToast(`'${fileName}' 파일을 불러왔습니다. (${content.length.toLocaleString()} 자)`, "success");
@@ -557,8 +569,71 @@ export default function MdViewerPage() {
     }
   };
 
-  const triggerFileSelect = () => {
+  const triggerFileSelect = async () => {
+    const picked = await pickLocalMdFileWithHandle();
+    if (picked === "cancelled") return;
+    if (picked) {
+      replaceDoc(picked.content);
+      setLoadedFileName(picked.fileName);
+      setActiveGroupedName(null);
+      localFileHandleRef.current = picked.handle;
+      setEditableSource("local");
+      setSavedOriginContent(picked.content);
+      clearSelection();
+      loadLocalToc(picked.fileName, picked.content);
+      showToast(`'${picked.fileName}' 파일을 불러왔습니다. (${picked.content.length.toLocaleString()} 자)`, "success");
+      void saveDirect(picked.fileName, picked.content);
+      return;
+    }
     fileInputRef.current?.click();
+  };
+
+  // 원본 파일로 재저장 ('파일 선택' / 'Grouped File 선택'으로 로드된 파일 대상)
+  const isOriginDirty = editableSource !== null && savedOriginContent !== null && mdContent !== savedOriginContent;
+  const handleSaveOrigin = async () => {
+    if (!editableSource) {
+      showToast("'파일 선택' 또는 'Grouped File 선택'으로 로드된 파일만 원본 저장할 수 있습니다.", "info");
+      return;
+    }
+    setSavingOrigin(true);
+    try {
+      // 1) File System Access handle 이 있으면 로컬 원본 파일에 직접 덮어쓰기
+      if (localFileHandleRef.current) {
+        await writeToLocalFileHandle(localFileHandleRef.current, mdContent);
+        setSavedOriginContent(mdContent);
+        showToast(`원본 파일 '${localFileHandleRef.current.name}'에 저장했습니다.`, "success");
+        return;
+      }
+      // 2) docs/ontology/qa-groups/ 워크스페이스 Grouped 파일이면 서버 API 로 원본 덮어쓰기
+      if (activeGroupedName) {
+        const res = await fetch("/api/md-viewer/grouped-files", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: activeGroupedName, content: mdContent }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        setSavedOriginContent(mdContent);
+        showToast(`원본 '${activeGroupedName}'에 저장했습니다.`, "success");
+        return;
+      }
+      // 3) File System Access 미지원 브라우저 폴백: 동일 파일명으로 다운로드 저장
+      const blob = new Blob([mdContent], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = loadedFileName || "document.md";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setSavedOriginContent(mdContent);
+      showToast(`'${a.download}' 파일로 저장(다운로드)했습니다.`, "success");
+    } catch (err) {
+      showToast(`원본 저장 실패: ${err instanceof Error ? err.message : String(err)}`, "error");
+    } finally {
+      setSavingOrigin(false);
+    }
   };
 
   // 2. URL Load 핸들러
@@ -664,6 +739,10 @@ export default function MdViewerPage() {
     if (window.confirm("편집기 내용을 모두 비우시겠습니까?")) {
       replaceDoc("");
       setLoadedFileName("");
+      setActiveGroupedName(null);
+      setEditableSource(null);
+      setSavedOriginContent(null);
+      localFileHandleRef.current = null;
       clearSelection();
       setSelectedDirectKey(null);
       loadLocalToc("", "");
@@ -675,6 +754,10 @@ export default function MdViewerPage() {
   const handleLoadSample = () => {
     replaceDoc(SAMPLE_MD_MATH);
     setLoadedFileName("sample-math.md");
+    setActiveGroupedName(null);
+    setEditableSource(null);
+    setSavedOriginContent(null);
+    localFileHandleRef.current = null;
     clearSelection();
     setSelectedDirectKey(null);
     loadLocalToc("sample-math.md", SAMPLE_MD_MATH);
@@ -765,6 +848,25 @@ export default function MdViewerPage() {
         <DirectFilesBar
           entries={directEntries} loading={directLoading} selectedKey={selectedDirectKey} chipLoadingKey={directChipLoadingKey} onSelect={handleSelectDirect}
           total={directTotal} page={directPage} totalPages={directTotalPages} onPage={loadDirectPage}
+        />
+
+        {/* Grouped File 선택 & 만화 생성·게시 자동화 파이프라인 바 */}
+        <GroupedPipelineBar
+          mdContent={mdContent}
+          loadedFileName={loadedFileName}
+          activeGroupedName={activeGroupedName}
+          onSelectGroupedFile={(fileName, content, isWorkspaceFile, fileHandle) => {
+            replaceDoc(content);
+            setLoadedFileName(fileName);
+            setActiveGroupedName(isWorkspaceFile ? fileName : null);
+            localFileHandleRef.current = fileHandle ?? null;
+            setEditableSource("grouped");
+            setSavedOriginContent(content);
+            clearSelection();
+            setSelectedDirectKey(null);
+            loadLocalToc(fileName, content);
+          }}
+          onNotify={showToast}
         />
 
         {/* ======================================================== */}
@@ -902,6 +1004,27 @@ export default function MdViewerPage() {
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-orange-400" />
                 <span className="text-xs font-bold text-gray-200">Markdown 원문 편집기 (24줄)</span>
+                <button
+                  type="button"
+                  data-testid="md-editor-save"
+                  disabled={!editableSource || savingOrigin || !isOriginDirty}
+                  onClick={() => void handleSaveOrigin()}
+                  className={`flex items-center gap-1 px-2.5 py-0.5 rounded-md border text-[11px] font-semibold transition-all ${
+                    isOriginDirty
+                      ? "bg-emerald-500/25 border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/35 cursor-pointer"
+                      : "bg-white/5 border-white/10 text-gray-500 cursor-not-allowed"
+                  }`}
+                  title={
+                    !editableSource
+                      ? "'파일 선택' 또는 'Grouped File 선택'으로 연 파일에서 편집 시 활성화됩니다."
+                      : isOriginDirty
+                      ? "편집한 내용을 원본 파일에 다시 저장합니다."
+                      : "변경된 내용이 없습니다."
+                  }
+                >
+                  {savingOrigin ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+                  <span>저장</span>
+                </button>
                 <span className="text-[10px] text-gray-500 font-mono">
                   {stats.lines}줄 · {stats.chars.toLocaleString()}자 · 수식 {stats.mathBlocks + stats.inlineMath}개
                 </span>

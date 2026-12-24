@@ -1,0 +1,591 @@
+{
+  "docId": "대수",
+  "title": "대수 개념 Q&A",
+  "groups": [
+    {
+      "id": "alg-ep-01",
+      "section": "01~02 지수",
+      "title": "거듭제곱과 거듭제곱근의 뜻",
+      "rationale": "x^n=a를 만족하는 수로서의 거듭제곱근 기본 정의",
+      "itemIds": [
+        "대수:1"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-02",
+      "section": "01~02 지수",
+      "title": "a의 n제곱근 중 실수의 개수와 용어 함정",
+      "rationale": "n의 홀짝·a의 부호별 실수 개수와 'a의 n제곱근' vs 'n제곱근 a' 구별",
+      "itemIds": [
+        "대수:2",
+        "대수:3"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-03",
+      "section": "01~02 지수",
+      "title": "거듭제곱근의 성질과 밑>0 조건",
+      "rationale": "거듭제곱근 연산 법칙과 밑이 음수일 때 생기는 모순 반례",
+      "itemIds": [
+        "대수:4",
+        "대수:5"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-04",
+      "section": "01~02 지수",
+      "title": "지수의 정수 확장 (a⁰=1, a⁻ⁿ)",
+      "rationale": "지수법칙의 일관성을 유지하기 위한 0과 음의 정수 지수 정의",
+      "itemIds": [
+        "대수:6",
+        "대수:7"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-05",
+      "section": "01~02 지수",
+      "title": "지수의 유리수·실수 확장과 a>0 조건",
+      "rationale": "분수 지수 정의, 밑 a>0이 필수인 이유, 실수 지수법칙 완성",
+      "itemIds": [
+        "대수:8",
+        "대수:9",
+        "대수:10",
+        "대수:11"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-06",
+      "section": "03~04 로그",
+      "title": "로그의 탄생과 밑·진수 조건",
+      "rationale": "a^x=N에서 x를 꺼내는 로그 정의와 밑(a>0,a≠1)·진수(N>0) 조건",
+      "itemIds": [
+        "대수:12",
+        "대수:13"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-07",
+      "section": "03~04 로그",
+      "title": "로그의 성질과 흔한 계산 실수",
+      "rationale": "곱→합, 나눗셈→차 성질, 암기 팁과 log(x+y)≠log x+log y 함정",
+      "itemIds": [
+        "대수:14",
+        "대수:15",
+        "대수:16"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-08",
+      "section": "03~04 로그",
+      "title": "로그의 밑의 변환 공식과 파생 공식",
+      "rationale": "서로 다른 밑을 통일하는 밑 변환 공식과 역수·지수 이동 파생식",
+      "itemIds": [
+        "대수:17",
+        "대수:18"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-09",
+      "section": "03~04 로그",
+      "title": "상용로그와 정수·소수 부분의 비밀",
+      "rationale": "상용로그표 활용, 음수 상용로그 소수 부분 함정, 자릿수·숫자 배열 정보",
+      "itemIds": [
+        "대수:19",
+        "대수:20",
+        "대수:21",
+        "대수:22",
+        "대수:23"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-10",
+      "section": "05~06 지수함수",
+      "title": "지수함수의 뜻·밑 조건과 그래프 성질",
+      "rationale": "a>0, a≠1인 이유와 증가(a>1)·감소(0<a<1) 그래프·점근선 성질",
+      "itemIds": [
+        "대수:24",
+        "대수:25",
+        "대수:26",
+        "대수:27"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-11",
+      "section": "05~06 지수함수",
+      "title": "밑의 변화·y축 대칭과 지수함수의 이동",
+      "rationale": "밑 크기에 따른 곡선 기울기, a^x vs (1/a)^x 대칭, 평행·대칭이동",
+      "itemIds": [
+        "대수:28",
+        "대수:29",
+        "대수:30"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-12",
+      "section": "05~06 지수함수",
+      "title": "지수함수의 최댓값과 최솟값",
+      "rationale": "단조증가·감소를 이용한 최대·최소와 a^x=t 치환(t>0 범위 주의)",
+      "itemIds": [
+        "대수:31",
+        "대수:32"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-13",
+      "section": "05~06 지수함수",
+      "title": "지수방정식과 지수부등식",
+      "rationale": "밑 통일·치환 풀이와 0<a<1일 때 부등호 방향 반전 함정",
+      "itemIds": [
+        "대수:33",
+        "대수:34"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-14",
+      "section": "07~08 로그함수",
+      "title": "로그함수의 뜻과 지수함수와의 역함수 관계",
+      "rationale": "지수함수의 역함수로 탄생하는 로그함수와 y=x 대칭",
+      "itemIds": [
+        "대수:35",
+        "대수:36"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-15",
+      "section": "07~08 로그함수",
+      "title": "로그함수의 그래프와 핵심 성질",
+      "rationale": "a>1 vs 0<a<1 그래프 개형, 정의역 x>0, 정점 (1,0), 점근선 y축",
+      "itemIds": [
+        "대수:37",
+        "대수:38"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-16",
+      "section": "07~08 로그함수",
+      "title": "밑에 따른 로그함수 그래프 변화와 x축 대칭",
+      "rationale": "밑 크기에 따른 축 접근 정도와 log_a x vs log_(1/a) x의 x축 대칭",
+      "itemIds": [
+        "대수:39",
+        "대수:40"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-17",
+      "section": "07~08 로그함수",
+      "title": "로그함수 그래프의 평행이동과 대칭이동",
+      "rationale": "평행·대칭이동에 따른 정의역·점근선 변화 추적",
+      "itemIds": [
+        "대수:41"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-18",
+      "section": "07~08 로그함수",
+      "title": "로그함수의 최대·최소와 로그방정식·부등식",
+      "rationale": "단조성·치환 최대최소와 방정식·부등식에서 반드시 챙길 진수 조건",
+      "itemIds": [
+        "대수:42",
+        "대수:43",
+        "대수:44",
+        "대수:45"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-19",
+      "section": "09~11 삼각함수",
+      "title": "시초선과 동경의 의미",
+      "rationale": "각을 회전 운동으로 바라보는 시초선·동경·양의 각/음의 각",
+      "itemIds": [
+        "대수:46"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-20",
+      "section": "09~11 삼각함수",
+      "title": "일반각과 좌표평면 위의 사분면",
+      "rationale": "360°×n+α 일반각 표현과 동경이 속한 사분면 판별",
+      "itemIds": [
+        "대수:47",
+        "대수:48"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-21",
+      "section": "09~11 삼각함수",
+      "title": "호도법(라디안)과 일반각 표현",
+      "rationale": "1라디안의 정의, 육십분법↔호도법 변환, 2nπ+θ 일반각",
+      "itemIds": [
+        "대수:49",
+        "대수:50",
+        "대수:51"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-22",
+      "section": "09~11 삼각함수",
+      "title": "호도법으로 구하는 부채꼴의 호의 길이와 넓이",
+      "rationale": "l=rθ, S=½r²θ=½rl 공식의 간결한 유도",
+      "itemIds": [
+        "대수:52"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-23",
+      "section": "09~11 삼각함수",
+      "title": "삼각함수의 정의와 사분면 부호",
+      "rationale": "단위원 좌표로 확장한 sin·cos·tan와 사분면별 부호 규칙",
+      "itemIds": [
+        "대수:53",
+        "대수:54"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-24",
+      "section": "09~11 삼각함수",
+      "title": "삼각함수 사이의 관계",
+      "rationale": "tanθ=sinθ/cosθ와 sin²θ+cos²θ=1의 유도 및 활용",
+      "itemIds": [
+        "대수:55"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-25",
+      "section": "12 삼각함수의 그래프",
+      "title": "주기와 주기함수",
+      "rationale": "f(x+p)=f(x)를 만족하는 최소 양수 p로서의 주기와 성질",
+      "itemIds": [
+        "대수:56",
+        "대수:57"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-26",
+      "section": "12 삼각함수의 그래프",
+      "title": "사인함수 y=a sin(bx) 그래프",
+      "rationale": "기본 sin 그래프에서 진폭 |a|와 주기 2π/|b|의 역할",
+      "itemIds": [
+        "대수:58",
+        "대수:59",
+        "대수:60"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-27",
+      "section": "12 삼각함수의 그래프",
+      "title": "코사인함수 y=a cos(bx) 그래프",
+      "rationale": "기본 cos 그래프(y축 대칭)에서 진폭 |a|와 주기 2π/|b|",
+      "itemIds": [
+        "대수:61",
+        "대수:62",
+        "대수:63"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-28",
+      "section": "12 삼각함수의 그래프",
+      "title": "탄젠트함수 y=a tan(bx) 그래프와 점근선",
+      "rationale": "주기 π, 최댓값·최솟값 없음, 점근선 x=nπ+π/2의 변화",
+      "itemIds": [
+        "대수:64",
+        "대수:65",
+        "대수:66"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-29",
+      "section": "12 삼각함수의 그래프",
+      "title": "삼각함수 그래프의 평행이동",
+      "rationale": "x축·y축 평행이동 시 최대·최소·치역·주기·점근선 변화 정리",
+      "itemIds": [
+        "대수:67"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-30",
+      "section": "13~14 삼각함수의 성질",
+      "title": "주기(2nπ+θ)와 음각(-θ)의 삼각함수",
+      "rationale": "한 바퀴 회전 무시와 홀함수(sin·tan)·짝함수(cos) 대칭성",
+      "itemIds": [
+        "대수:68",
+        "대수:69"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-31",
+      "section": "13~14 삼각함수의 성질",
+      "title": "π±θ 꼴의 삼각함수 변환",
+      "rationale": "x축 대칭·원점 대칭으로 보는 π±θ 부호 변환",
+      "itemIds": [
+        "대수:70"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-32",
+      "section": "13~14 삼각함수의 성질",
+      "title": "π/2±θ 꼴의 삼각함수 변환",
+      "rationale": "sin↔cos가 바뀌는 π/2±θ 원리와 각 변환 규칙 완성",
+      "itemIds": [
+        "대수:71"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-33",
+      "section": "13~14 삼각함수의 성질",
+      "title": "삼각방정식과 삼각부등식",
+      "rationale": "단위원 또는 삼각함수 그래프와 직선 y=k의 교점·범위로 풀기",
+      "itemIds": [
+        "대수:72",
+        "대수:73"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-34",
+      "section": "15~16 삼각함수의 활용",
+      "title": "사인법칙과 외접원·변의 비",
+      "rationale": "a/sinA=2R 공식, 사용 상황(대변·대각·외접원)과 a:b:c=sinA:sinB:sinC",
+      "itemIds": [
+        "대수:74",
+        "대수:75",
+        "대수:76"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-35",
+      "section": "15~16 삼각함수의 활용",
+      "title": "코사인법칙과 각 구하기 변형",
+      "rationale": "두 변과 끼인각 → 나머지 변, 세 변 → cosA 변형 공식",
+      "itemIds": [
+        "대수:77",
+        "대수:78",
+        "대수:79"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-36",
+      "section": "15~16 삼각함수의 활용",
+      "title": "삼각형의 넓이 (끼인각·외접원·내접원)",
+      "rationale": "S=½ab sinC에서 외접원 반지름 R, 내접원 반지름 r 공식까지",
+      "itemIds": [
+        "대수:80",
+        "대수:81",
+        "대수:82"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-37",
+      "section": "15~16 삼각함수의 활용",
+      "title": "세 변의 넓이(헤론의 공식)와 사각형의 넓이",
+      "rationale": "코사인법칙 연계 넓이, 헤론의 공식, 평행사변형·일반 사각형 넓이",
+      "itemIds": [
+        "대수:83",
+        "대수:84",
+        "대수:85"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-38",
+      "section": "17~18 등차수열과 등비수열",
+      "title": "수열과 일반항 (자연수 정의역 함수)",
+      "rationale": "수열의 뜻, 일반항 a_n, 규칙 없는 수열, 함수 관점의 수열",
+      "itemIds": [
+        "대수:86",
+        "대수:87",
+        "대수:88",
+        "대수:89"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-39",
+      "section": "17~18 등차수열과 등비수열",
+      "title": "등차수열의 뜻·일반항과 등차중항",
+      "rationale": "일정한 공차 d, a_(n+1)-a_n=d, 일반항 a+(n-1)d, 등차중항",
+      "itemIds": [
+        "대수:90",
+        "대수:91",
+        "대수:92",
+        "대수:93"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-40",
+      "section": "17~18 등차수열과 등비수열",
+      "title": "등차수열의 합과 a_n = S_n - S_(n-1) 함정",
+      "rationale": "가우스 합 공식과 n≥2 조건·a_1=S_1 따로 확인해야 하는 이유",
+      "itemIds": [
+        "대수:94",
+        "대수:95",
+        "대수:96"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-41",
+      "section": "17~18 등차수열과 등비수열",
+      "title": "등비수열의 뜻·일반항과 등비중항",
+      "rationale": "일정한 공비 r, 일반항 ar^(n-1), 등비중항 b²=ac",
+      "itemIds": [
+        "대수:97",
+        "대수:98",
+        "대수:99",
+        "대수:100"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-42",
+      "section": "17~18 등차수열과 등비수열",
+      "title": "등비수열의 합 (r=1 vs r≠1)",
+      "rationale": "공비 r=1일 때와 r≠1일 때의 합 공식 유도 및 분류",
+      "itemIds": [
+        "대수:101"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-43",
+      "section": "19~20 수열의 합",
+      "title": "합의 기호 Σ의 뜻·성질과 곱셈 함정",
+      "rationale": "Σ 표기, 합·차·실수배 성질과 곱셈·나눗셈 분리 불가 함정",
+      "itemIds": [
+        "대수:102",
+        "대수:103",
+        "대수:104"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-44",
+      "section": "19~20 수열의 합",
+      "title": "자연수 거듭제곱의 합 (Σk, Σk², Σk³)",
+      "rationale": "1차·2차·3차 자연수 거듭제곱 합 공식 정리",
+      "itemIds": [
+        "대수:105",
+        "대수:106",
+        "대수:107"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-45",
+      "section": "19~20 수열의 합",
+      "title": "소거형 수열의 합 (부분분수·근호 유리화)",
+      "rationale": "앞뒤 항이 연쇄 소거되는 망원급수(부분분수·분모 유리화) 전략",
+      "itemIds": [
+        "대수:108",
+        "대수:109"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-46",
+      "section": "21~22 수학적 귀납법",
+      "title": "수열의 귀납적 정의와 등차·등비 점화식",
+      "rationale": "첫째항과 이웃항 관계식(점화식)의 의미 및 등차·등비 표현",
+      "itemIds": [
+        "대수:110",
+        "대수:111",
+        "대수:112",
+        "대수:113"
+      ],
+      "status": "draft",
+      "source": "ai"
+    },
+    {
+      "id": "alg-ep-47",
+      "section": "21~22 수학적 귀납법",
+      "title": "도미노 원리: 수학적 귀납법",
+      "rationale": "n=1 성립 + k→k+1 전이로 모든 자연수 증명 및 일반 귀납법과 차이",
+      "itemIds": [
+        "대수:114",
+        "대수:115"
+      ],
+      "status": "draft",
+      "source": "ai"
+    }
+  ]
+}

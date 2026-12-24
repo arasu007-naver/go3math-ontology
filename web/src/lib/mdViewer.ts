@@ -386,3 +386,82 @@ export async function migrateImagesCore(
   failed.sort((a, b) => urls.indexOf(a.url) - urls.indexOf(b.url));
   return { content: rewriteImageRefs(content, map), images: { total: urls.length, migrated: newUrls.size, failed } };
 }
+
+/**
+ * Mathpix OCR 마크다운의 블록 수식 깨짐을 렌더링 전에 정규화한다.
+ * - 펜스 코드 블록 밖의 4칸 이상 들여쓰기(리스트 제외)가 코드 블록으로 오인되는 것을 방지한다.
+ * - `(2) $$` 처럼 같은 줄 앞/뒤 텍스트와 붙은 블록 수식 구분자 `$$` 를 단독 줄로 분리한다.
+ * - `lineMap[newLine1Based] = origLine1Based` 를 반환해 원문 라인 번호 표시를 유지한다.
+ */
+export function normalizeMathForRender(text: string): { text: string; lineMap: number[] } {
+  const srcLines = text.split("\n");
+  const out: string[] = [];
+  const lineMap: number[] = [0]; // 1-indexed
+  let fenceChar = "";
+  let fenceLen = 0;
+  let inMath = false;
+
+  const emit = (line: string, origLine: number) => {
+    out.push(line);
+    lineMap.push(origLine);
+  };
+
+  for (let i = 0; i < srcLines.length; i++) {
+    const origLine = i + 1;
+    let line = srcLines[i];
+
+    // 펜스 코드 블록 처리
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fenceChar) {
+      emit(line, origLine);
+      if (fenceMatch && fenceMatch[1][0] === fenceChar && fenceMatch[1].length >= fenceLen) {
+        fenceChar = "";
+        fenceLen = 0;
+      }
+      continue;
+    }
+    if (!inMath && fenceMatch) {
+      fenceChar = fenceMatch[1][0];
+      fenceLen = fenceMatch[1].length;
+      emit(line, origLine);
+      continue;
+    }
+
+    if (inMath) {
+      const ddIdx = line.indexOf("$$");
+      if (ddIdx === -1) {
+        emit(line, origLine);
+        continue;
+      }
+      const before = line.slice(0, ddIdx).trimEnd();
+      const after = line.slice(ddIdx + 2).trimStart();
+      if (before.trim() !== "") emit(before, origLine);
+      emit("$$", origLine);
+      if (after !== "") emit(after, origLine);
+      inMath = false;
+      continue;
+    }
+
+    // 펜스·수식 밖: 중첩 리스트가 아닌 4칸 이상 들여쓰기 제거 (CommonMark 코드 블록 오인 방지)
+    if (/^ {4,}(?![-*+]\s|\d+\.\s)/.test(line)) {
+      line = line.replace(/^ +/, "");
+    }
+
+    const ddCount = line.split("$$").length - 1;
+    if (ddCount % 2 === 1) {
+      // 블록 수식 시작(또는 홀수 개 $$): 마지막 $$ 를 블록 여는 구분자로 분리
+      const ddIdx = line.lastIndexOf("$$");
+      const before = line.slice(0, ddIdx).trimEnd();
+      const after = line.slice(ddIdx + 2).trimStart();
+      if (before.trim() !== "") emit(before, origLine);
+      emit("$$", origLine);
+      if (after !== "") emit(after, origLine);
+      inMath = true;
+      continue;
+    }
+
+    emit(line, origLine);
+  }
+
+  return { text: out.join("\n"), lineMap };
+}
