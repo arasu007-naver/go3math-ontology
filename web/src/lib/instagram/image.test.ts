@@ -58,7 +58,7 @@ test("쌓은 높이가 slideH 이하이면 가운데 배치, 높이는 slideH", 
   const m = await sharp(out).metadata();
   assert.equal(m.height, 1350);
   const d = await raw(out);
-  assert.ok(!white(d, 1080, 0, 675) && white(d, 1080, 540, 5));
+  assert.ok(!white(d, 1080, 0, 300) && white(d, 1080, 540, 5));
 });
 test("쌓은 높이가 slideH 를 넘으면 contain 으로 줄이고 높이는 slideH", async () => {
   const out = await composeSlide([await png(800, 1000), await png(800, 1000)], 1350);
