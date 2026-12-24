@@ -6,7 +6,7 @@ import { slideSummary } from "@/lib/instagram/labels";
 import { buttonState, isReady, notConfiguredText } from "@/lib/instagram/publishButtonState";
 import { INSTAGRAM_OAUTH_MESSAGE_TYPE, INSTAGRAM_TOKEN_CHANGED_EVENT } from "@/lib/instagramOAuthTypes";
 
-type Post = { id: number; version: number; status: "publishing" | "published" | "failed"; permalink: string | null; error: string | null; currentVersion: boolean };
+type Post = { id: number; version: number; status: "publishing" | "published" | "failed"; permalink: string | null; error: string | null; createdAt: string; currentVersion: boolean };
 type State = {
   configured: boolean;
   hasToken?: boolean;
@@ -118,7 +118,7 @@ export default function InstagramPublishButton({ source, itemId, testId, disable
           {latest?.permalink && <a data-testid="ig-permalink" href={latest.permalink} target="_blank" rel="noopener noreferrer" className="text-sky-300 underline">링크</a>}
         </span>
       )}
-      {latest?.status === "failed" && <span data-testid="ig-status" role="alert" className="text-xs text-red-300">게시 실패: {latest.error ?? "알 수 없는 오류"}</span>}
+      {latest?.status === "failed" && <span data-testid="ig-status" role="alert" className="text-xs text-red-300">지난 게시 실패({new Date(latest.createdAt).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" })}): {latest.error ?? "알 수 없는 오류"} · 버튼을 눌러 다시 게시할 수 있습니다</span>}
       {open && st && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div role="dialog" aria-modal="true" aria-label="인스타그램 게시" data-testid="ig-dialog" className="w-full max-w-lg space-y-3 rounded-lg border border-white/20 bg-gray-900 p-4 text-sm text-gray-100">
