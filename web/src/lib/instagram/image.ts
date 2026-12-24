@@ -1,33 +1,51 @@
 import sharp from "sharp";
 import { SLIDE_H, SLIDE_W } from "./carousel.ts";
 
-const MARGIN = 40;
 const GAP = 24;
 const MAX_BYTES = 8 * 1024 * 1024;
-const INNER_W = SLIDE_W - MARGIN * 2;
-const INNER_H = SLIDE_H - MARGIN * 2;
+const MIN_H = Math.ceil(SLIDE_W / 1.91);
+const MAX_H = SLIDE_H;
 const WHITE = { r: 255, g: 255, b: 255 };
 
-export async function composeSlide(pngs: Uint8Array[]): Promise<Uint8Array> {
-  // 패널을 안쪽 폭에 맞춰 세로로 쌓은 뒤 전체를 안쪽 영역에 contain 으로 맞춘다
-  const metas = await Promise.all(pngs.map(async (b) => {
-    const m = await sharp(b).metadata();
-    return { b, w: m.width ?? 1, h: m.height ?? 1 };
-  }));
-  const maxW = Math.max(...metas.map((m) => m.w));
-  const parts = await Promise.all(metas.map(async (m) => {
-    const w = maxW;
-    const h = Math.max(1, Math.round((m.h * maxW) / m.w));
-    return { buf: await sharp(m.b).flatten({ background: WHITE }).resize(w, h).png().toBuffer(), h };
+const scaledH = (s: { w: number; h: number }) => Math.max(1, Math.round((s.h * SLIDE_W) / s.w));
+
+export function slideHeightFor(slides: { w: number; h: number }[][]): number {
+  let max = 0;
+  for (const sl of slides) {
+    const t = sl.reduce((a, s) => a + scaledH(s), 0) + (sl.length > 1 ? GAP * (sl.length - 1) : 0);
+    if (t > max) max = t;
+  }
+  return Math.min(MAX_H, Math.max(MIN_H, max));
+}
+
+export async function readPanelSize(b: Uint8Array): Promise<{ w: number; h: number }> {
+  const m = await sharp(b).metadata();
+  return { w: m.width ?? 1, h: m.height ?? 1 };
+}
+
+export async function composeSlide(pngs: Uint8Array[], slideH: number): Promise<Uint8Array> {
+  // 패널을 가로 1080px 에 맞춰 쌓고, 높이를 넘을 때만 contain 으로 줄인다
+  const parts = await Promise.all(pngs.map(async (b) => {
+    const m = await readPanelSize(b);
+    const h = scaledH(m);
+    return { buf: await sharp(b).flatten({ background: WHITE }).resize(SLIDE_W, h).png().toBuffer(), h };
   }));
   const totalH = parts.reduce((a, p) => a + p.h, 0) + GAP * (parts.length - 1);
   let y = 0;
-  const stack = await sharp({ create: { width: maxW, height: totalH, channels: 3, background: WHITE } })
+  const stack = await sharp({ create: { width: SLIDE_W, height: totalH, channels: 3, background: WHITE } })
     .composite(parts.map((p) => { const top = y; y += p.h + GAP; return { input: p.buf, left: 0, top }; }))
     .png()
     .toBuffer();
-  const fitted = await sharp(stack).resize(INNER_W, INNER_H, { fit: "contain", background: WHITE }).png().toBuffer();
-  const canvas = sharp({ create: { width: SLIDE_W, height: SLIDE_H, channels: 3, background: WHITE } }).composite([{ input: fitted, left: MARGIN, top: MARGIN }]);
+  let input = stack;
+  let left = 0;
+  let top = Math.floor((slideH - totalH) / 2);
+  if (totalH > slideH) {
+    const { data, info } = await sharp(stack).resize(SLIDE_W, slideH, { fit: "contain", background: WHITE }).png().toBuffer({ resolveWithObject: true });
+    input = data;
+    left = Math.floor((SLIDE_W - info.width) / 2);
+    top = 0;
+  }
+  const canvas = sharp({ create: { width: SLIDE_W, height: slideH, channels: 3, background: WHITE } }).composite([{ input, left, top }]);
   const flat = await canvas.png().toBuffer();
   for (const quality of [90, 80, 70]) {
     const out = await sharp(flat).jpeg({ quality }).toBuffer();
