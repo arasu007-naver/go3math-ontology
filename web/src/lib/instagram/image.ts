@@ -53,3 +53,11 @@ export async function composeSlide(pngs: Uint8Array[], slideH: number): Promise<
   }
   throw new Error("image_too_large");
 }
+
+// 캐러셀 전체: 모든 슬라이드의 패널 크기로 높이 H 를 먼저 구하고 같은 H 로 합성한다
+export async function composeCarousel(all: Uint8Array[][]): Promise<{ height: number; jpgs: Uint8Array[] }> {
+  const height = slideHeightFor(await Promise.all(all.map((p) => Promise.all(p.map(readPanelSize)))));
+  const jpgs: Uint8Array[] = [];
+  for (const pngs of all) jpgs.push(await composeSlide(pngs, height));
+  return { height, jpgs };
+}

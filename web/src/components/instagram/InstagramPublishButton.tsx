@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CAPTION_MAX, validateCaption } from "@/lib/instagram/carousel";
+import { slideSummary } from "@/lib/instagram/labels";
 import { INSTAGRAM_OAUTH_MESSAGE_TYPE } from "@/lib/instagramOAuthTypes";
 
 type Post = { id: number; version: number; status: "publishing" | "published" | "failed"; permalink: string | null; error: string | null; currentVersion: boolean };
@@ -118,7 +119,7 @@ export default function InstagramPublishButton({ source, itemId, testId, disable
             <h2 className="font-semibold">인스타그램에 게시</h2>
             <p>{st.item.title} <span className="text-xs text-gray-400">v{st.item.version}</span></p>
             <p className="text-xs text-gray-300">
-              패널 {st.item.panelCount}개 → 슬라이드 {st.item.slideCount}장(가로 1080px, 좌우 여백 없음)
+              {slideSummary(st.item.panelCount, st.item.slideCount)}
               {st.item.panelsPerSlide > 1 && ` · 패널 ${st.item.panelsPerSlide}개씩 한 장에 묶습니다`}
             </p>
             {blocked && <p className="text-xs text-red-300" role="alert">{st.item.blockedMessage || "게시할 슬라이드가 없습니다."}</p>}

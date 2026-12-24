@@ -9,7 +9,7 @@ import { imageMode, mockStorage, webStorage } from "@/lib/server/c2wImageService
 import { pgMdCartoonRepo } from "@/lib/server/mdCartoonRepo";
 import { parseManifest } from "@/lib/md2cartoon/publish";
 import { defaultCaption, PlanError, planSlides, validateCaption, type PlanCode, type Slide } from "@/lib/instagram/carousel";
-import { composeSlide, readPanelSize, slideHeightFor } from "@/lib/instagram/image";
+import { composeCarousel } from "@/lib/instagram/image";
 import { pickAccount, resolveInstagramAuth, type IgLogin } from "@/lib/instagram/credentials";
 import { createGraphClient, InstagramError, mockGraphClient, type GraphClient } from "@/lib/instagram/graph";
 
@@ -222,9 +222,9 @@ async function runPost(id: number, source: IgSource, itemId: number, src: Source
       }
       all.push(pngs);
     }
-    const slideH = slideHeightFor(await Promise.all(all.map((p) => Promise.all(p.map(readPanelSize)))));
+    const { jpgs } = await composeCarousel(all);
     for (let i = 0; i < slides.length; i++) {
-      const jpg = await composeSlide(all[i], slideH);
+      const jpg = jpgs[i];
       const key = `instagram/${source}/${itemId}/v${src.version}/slide-${String(i + 1).padStart(2, "0")}.jpg`;
       await src.storage.put(key, jpg, "image/jpeg");
       out.push({ imageUrl: mock ? `mock://instagram/${key}` : await signedUrl(env, key, ttl), altText: slides[i].alt });
