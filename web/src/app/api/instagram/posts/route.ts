@@ -4,6 +4,7 @@ import { conceptIdParam, errorResponse } from "@/app/api/c2w/respond";
 import { IgHttpError, instagramState, startInstagramPost, type IgSource } from "@/lib/server/instagramService";
 import { getInstagramOAuthConfig } from "@/lib/server/instagramOAuth";
 import { instagramLoginOf } from "@/lib/server/instagramAuthHandlers";
+import { withHasToken } from "@/lib/instagram/publishButtonState";
 import type { IgLogin } from "@/lib/instagram/credentials";
 
 const sourceOf = (v: unknown): IgSource | null => (v === "c2w" || v === "md2cartoon" ? v : null);
@@ -25,7 +26,7 @@ export async function GET(req: Request) {
   if (!source || !id) return bad();
   try {
     const login = await loginOf(req, s.user.id);
-    return NextResponse.json({ ...(await instagramState(source, id, login)), hasToken: login !== null });
+    return NextResponse.json(withHasToken(await instagramState(source, id, login), login));
   } catch (e) {
     return fail(e);
   }
