@@ -178,6 +178,8 @@
 
 - **api**: `web/src/lib/api.ts`
 - **conceptUnit**: `web/src/lib/server/conceptUnit.ts`
+- **legacySyncRoute**: `web/src/app/api/external/legacy-sync/route.ts` (별칭: 외부 동기화 API, admin-web 수정 전파)
+- **legacySyncService**: `web/src/lib/server/legacySyncService.ts` (별칭: syncLegacySource)
 - **graphConceptUnitRoute**: `web/src/app/api/graph/concept-unit/route.ts` (별칭: 개념 단원 변경 API)
 - **ocrApi**: `web/src/lib/ocrApi.ts`
 - **officeManager**: `web/src/lib/server/officeManager.ts`
