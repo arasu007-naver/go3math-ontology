@@ -110,6 +110,7 @@
 - **GraphExplorer**: `web/src/components/graph/GraphExplorer.tsx`
 - **GraphCanvas**: `web/src/components/graph/GraphCanvas.tsx`
 - **GraphInspector**: `web/src/components/graph/GraphInspector.tsx`
+- **ConceptProblemsModal**: `web/src/components/graph/ConceptProblemsModal.tsx` (별칭: 개념 예제 문제 보기 모달)
 - **UnitChanger**: `web/src/components/graph/UnitChanger.tsx` (별칭: 단원 변경 버튼)
 - **GraphLeftSidebar**: `web/src/components/graph/GraphLeftSidebar.tsx`
 - **GraphLegendBar**: `web/src/components/graph/GraphLegendBar.tsx`
@@ -138,6 +139,9 @@
 - **db-setup-i2c**: `web/scripts/db-setup-i2c.mjs`
 - **c2w-schema.sql**: `web/db/c2w-schema.sql`
 - **c2w-worklog.sql**: `web/db/c2w-worklog.sql`
+- **problems-schema.sql**: `web/db/problems-schema.sql` (별칭: 중·고등 통합 문제·계층구조 1·2 KG 스키마)
+- **db-setup-problems**: `web/scripts/db-setup-problems.mjs` (별칭: 문제·계층구조 1·2 스키마 DDL 적용)
+- **db-import-middle-kg**: `web/scripts/db-import-middle-kg.ts` (별칭: 중등 3종 통합 온톨로지 MariaDB·KG 적재)
 - **c2w-schema.md**: `docs/c2w-schema.md`
 - **c2wSchemaNames**: `web/src/lib/c2w/schema-names.ts`
 - **db-setup-c2w**: `web/scripts/db-setup-c2w.mjs`
@@ -181,6 +185,10 @@
 - **legacySyncRoute**: `web/src/app/api/external/legacy-sync/route.ts` (별칭: 외부 동기화 API, admin-web 수정 전파)
 - **legacySyncService**: `web/src/lib/server/legacySyncService.ts` (별칭: syncLegacySource)
 - **graphConceptUnitRoute**: `web/src/app/api/graph/concept-unit/route.ts` (별칭: 개념 단원 변경 API)
+- **graphConceptProblemsRoute**: `web/src/app/api/graph/concept-problems/route.ts` (별칭: 개념 연관 문제 목록 API)
+- **graphProblemFixRequestRoute**: `web/src/app/api/graph/problem-fix-request/route.ts` (별칭: 문제 수정 요청 API, coo.qoolla.com apiv3 전달 + kg.problem_fix_requests)
+- **graphSyncLegacyRoute**: `web/src/app/api/graph/sync-legacy/route.ts` (별칭: MariaDB 원본 수정 KG 전파 API)
+- **problemLegacySync**: `web/src/lib/server/problemLegacySync.ts` (별칭: MariaDB question_units → kg.problems 원본 동기화)
 - **ocrApi**: `web/src/lib/ocrApi.ts`
 - **officeManager**: `web/src/lib/server/officeManager.ts`
 - **mathpix**: `web/src/lib/server/mathpix.ts`
@@ -367,6 +375,7 @@
 - **comicPrompts**: `web/src/lib/comicPrompts.ts`
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`
 - **textbookQa**: `web/src/lib/textbookQa.ts`
+- **mathjaxHtml**: `web/src/lib/mathjaxHtml.ts` (별칭: Markdown→MathJax HTML 변환 및 MathJaxWrapper 검증기)
 - **textbookSource**: `web/src/lib/textbookSource.ts`
 - **format**: `web/src/lib/format.ts`
 - **toc**: `web/src/lib/toc.ts`
@@ -437,6 +446,7 @@
 - **legacy2ontology: 선택한 개념들을 한 단원에 연결하는 ChapterDecisionDialog**: `docs/specs/chapter-decision-dialog.md`
 - **ChapterDecisionDialog Implementation Plan**: `docs/superpowers/plans/2026-12-05-chapter-decision-dialog.md`
 - **교과서 문답 → KG 개념 반영 설계**: `docs/superpowers/specs/2026-12-20-textbook-qa-concepts-design.md`
+- **중·고등 수학 통합 온톨로지(계층구조 1·2) Knowledge Graph DB 설계**: `docs/superpowers/specs/2026-12-25-middle-kg-problems-design.md`
 - **교과서 문답 → KG 개념 반영 Implementation Plan**: `docs/superpowers/plans/2026-12-20-textbook-qa-concepts.md`
 - **교과서 문답 분류 검토표**: `docs/textbook-qa-review.csv`
 - **실행 가이드: NotebookLM 단원 콘텐츠 자동화**: `specs/execution-spec.md`

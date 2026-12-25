@@ -664,12 +664,13 @@ export async function getNodeSubgraph(opts: {
               is_primary: boolean;
               confidence: string | null;
               judged_by: string | null;
-              level: number;
+              level: number | null;
               name: string;
               category: string | null;
             }>(`
               SELECT ce.unit_id, ce.is_primary, ce.confidence::text, ce.judged_by,
-                     (n.props->>'level')::int AS level, n.props->>'name' AS name, n.props->>'category' AS category
+                     CASE WHEN n.props->>'level' ~ '^[0-9]+$' THEN (n.props->>'level')::int END AS level,
+                     n.props->>'name' AS name, n.props->>'category' AS category
                 FROM kg.concept_unit_edges ce
                 JOIN kg.nodes n ON n.id = ce.unit_id
                WHERE ce.concept_id = $1 AND ce.is_active = true
@@ -680,7 +681,7 @@ export async function getNodeSubgraph(opts: {
               id: u.unit_id,
               nodeType: u.category === "TOC" ? "level_toc" : "level",
               label: u.name,
-              level: u.level,
+              level: u.level ?? undefined,
               category: u.category,
             });
             addEdge({
@@ -869,11 +870,13 @@ export async function getNodeSubgraph(opts: {
 export async function getGraphNodeDetail(id: string) {
   return withReadOnly(async (c) => {
     const reg = (
-      await c.query<{ mc: boolean; cue: boolean; cp: boolean; ca: boolean }>(`
+      await c.query<{ mc: boolean; cue: boolean; cp: boolean; ca: boolean; prob: boolean; pce: boolean }>(`
         SELECT to_regclass('kg.math_concepts') IS NOT NULL AS mc,
                to_regclass('kg.concept_unit_edges') IS NOT NULL AS cue,
                to_regclass('kg.concept_prerequisites') IS NOT NULL AS cp,
-               to_regclass('kg.concept_achievements') IS NOT NULL AS ca
+               to_regclass('kg.concept_achievements') IS NOT NULL AS ca,
+               to_regclass('kg.problems') IS NOT NULL AS prob,
+               to_regclass('kg.problem_concept_edges') IS NOT NULL AS pce
       `)
     ).rows[0];
 
@@ -925,7 +928,7 @@ export async function getGraphNodeDetail(id: string) {
               created_at: string;
             }>(`
               SELECT ce.id::int, ce.unit_id, COALESCE(n.props->>'name', ce.unit_id) AS unit_name,
-                     COALESCE((n.props->>'level')::int, 3) AS unit_level,
+                     COALESCE(CASE WHEN n.props->>'level' ~ '^[0-9]+$' THEN (n.props->>'level')::int END, 3) AS unit_level,
                      ce.is_primary, ce.is_active, ce.confidence::text, ce.judged_by, ce.rationale,
                      ce.created_at::text
                 FROM kg.concept_unit_edges ce
@@ -963,10 +966,23 @@ export async function getGraphNodeDetail(id: string) {
           ).rows
         : [];
 
+      const problemCount =
+        reg.prob && reg.pce
+          ? (
+              await c.query<{ n: number }>(`
+                SELECT COUNT(*)::int AS n
+                  FROM kg.problem_concept_edges pce
+                  JOIN kg.problems p ON p.id = pce.problem_id AND p.is_active = true
+                 WHERE pce.concept_id = $1 AND pce.is_active = true
+              `, [cid])
+            ).rows[0].n
+          : 0;
+
       const v = conceptStatementView(row.statement, row.html_statement, row.img_path);
       return {
         id,
         nodeType: "concept" as const,
+        problemCount,
         concept: {
           id: row.id,
           sourceId: row.source_id,
@@ -1137,8 +1153,8 @@ export async function getGraphNodeDetail(id: string) {
       `, [id])
     ).rows;
 
-    // Level / Level TOC 노드이면 매핑된 개념 목록 + 교재 TOC 등록 목록 + 연관 사전·퀴즈도 함께 조회
-    if (nodeRow.type === "level") {
+    // Level / Level TOC / Curriculum(중학 학년 과목 등) 노드이면 매핑된 개념 목록 + 교재 TOC 등록 목록 + 연관 사전·퀴즈도 함께 조회
+    if (nodeRow.type === "level" || nodeRow.type === "curriculum") {
       const concepts =
         reg.mc && reg.cue
           ? (
@@ -1329,14 +1345,14 @@ export async function searchGraphNodes(query: string, limit = 30): Promise<Graph
                type,
                COALESCE(props->>'name', props->>'label', props->>'title', id) AS name,
                props->>'category' AS category,
-               (props->>'level')::int AS level,
-               (props->>'grade')::int AS grade
+               CASE WHEN props->>'level' ~ '^[0-9]+$' THEN (props->>'level')::int END AS level,
+               CASE WHEN props->>'grade' ~ '^[0-9]+$' THEN (props->>'grade')::int END AS grade
           FROM kg.nodes
          WHERE id ILIKE $1
             OR props->>'name' ILIKE $1
             OR props->>'label' ILIKE $1
             OR props->>'title' ILIKE $1
-         ORDER BY (type = 'level') DESC, COALESCE((props->>'level')::int, 9), id
+         ORDER BY (type = 'level') DESC, COALESCE(CASE WHEN props->>'level' ~ '^[0-9]+$' THEN (props->>'level')::int END, 9), id
          LIMIT $2
       `, [like, Math.ceil(limit / 2)])
     ).rows;
@@ -1417,6 +1433,110 @@ export async function searchGraphNodes(query: string, limit = 30): Promise<Graph
     }
 
     return out.slice(0, limit);
+  });
+}
+
+export type ConceptProblemDTO = {
+  id: number;
+  externalId: string;
+  legacyQuestionUnitId: number | null;
+  sourceBook: string;
+  sectionType: string;
+  sectionLabel: string;
+  questionFormat: string;
+  grade: string | null;
+  highSchoolLink: string | null;
+  examTag: string | null;
+  problemNum: number | null;
+  relationKind: string;
+  isPrimary: boolean;
+  displayOrder: number;
+  problemHtml: string;
+  keyPointHtml: string | null;
+  hintHtml: string | null;
+  answerHtml: string;
+  solutionHtml: string;
+};
+
+export async function getConceptProblems(conceptId: number): Promise<ConceptProblemDTO[]> {
+  return withReadOnly(async (c) => {
+    const reg = (
+      await c.query<{ prob: boolean; pce: boolean }>(`
+        SELECT to_regclass('kg.problems') IS NOT NULL AS prob,
+               to_regclass('kg.problem_concept_edges') IS NOT NULL AS pce
+      `)
+    ).rows[0];
+    if (!reg.prob || !reg.pce) return [];
+
+    const rows = (
+      await c.query<{
+        id: number;
+        external_id: string;
+        legacy_question_unit_id: number | null;
+        source_book: string;
+        section_type: string;
+        section_label: string;
+        question_format: string;
+        grade: string | null;
+        high_school_link: string | null;
+        exam_tag: string | null;
+        problem_num: number | null;
+        relation_kind: string;
+        is_primary: boolean;
+        display_order: number;
+        problem_html: string;
+        key_point_html: string | null;
+        hint_html: string | null;
+        answer_html: string;
+        solution_html: string;
+      }>(`
+        SELECT p.id::int AS id,
+               p.external_id,
+               p.legacy_question_unit_id::int AS legacy_question_unit_id,
+               p.source_book,
+               p.section_type,
+               p.section_label,
+               p.question_format,
+               p.grade,
+               p.high_school_link,
+               p.exam_tag,
+               p.problem_num,
+               pce.relation_kind,
+               pce.is_primary,
+               pce.display_order,
+               COALESCE(NULLIF(p.problem_html, ''), p.problem_md) AS problem_html,
+               COALESCE(NULLIF(p.key_point_html, ''), p.key_point) AS key_point_html,
+               COALESCE(NULLIF(p.hint_html, ''), p.hint) AS hint_html,
+               COALESCE(NULLIF(p.answer_html, ''), p.answer_md) AS answer_html,
+               COALESCE(NULLIF(p.solution_html, ''), p.solution_md) AS solution_html
+          FROM kg.problem_concept_edges pce
+          JOIN kg.problems p ON p.id = pce.problem_id AND p.is_active = true
+         WHERE pce.concept_id = $1 AND pce.is_active = true
+         ORDER BY pce.is_primary DESC, pce.display_order ASC, p.id ASC
+      `, [conceptId])
+    ).rows;
+
+    return rows.map((r) => ({
+      id: r.id,
+      externalId: r.external_id,
+      legacyQuestionUnitId: r.legacy_question_unit_id,
+      sourceBook: r.source_book,
+      sectionType: r.section_type,
+      sectionLabel: r.section_label,
+      questionFormat: r.question_format,
+      grade: r.grade,
+      highSchoolLink: r.high_school_link,
+      examTag: r.exam_tag,
+      problemNum: r.problem_num,
+      relationKind: r.relation_kind,
+      isPrimary: r.is_primary,
+      displayOrder: r.display_order,
+      problemHtml: r.problem_html,
+      keyPointHtml: r.key_point_html,
+      hintHtml: r.hint_html,
+      answerHtml: r.answer_html,
+      solutionHtml: r.solution_html,
+    }));
   });
 }
 

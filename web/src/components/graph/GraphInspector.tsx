@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import type { GraphEdgeDTO, GraphNodeDTO } from "@/lib/server/kgGraphQueries";
 import { C2wStatusLine, useC2wAdd } from "@/components/c2w/CartoonFab";
 import UnitChanger from "./UnitChanger";
+import ConceptProblemsModal from "./ConceptProblemsModal";
 import { AREA_COLOR, AREA_NAMES, LEVEL_NAME } from "./layouts";
 
 const CATEGORY_RANK: Record<string, number> = { 소단원: 1, 대단원: 2, 과목: 3 };
@@ -519,6 +520,7 @@ export default function GraphInspector({
 
 type ConceptDetailData = {
   id: string;
+  problemCount?: number;
   concept: {
     id: number;
     sourceId: number;
@@ -564,6 +566,13 @@ function ConceptInspectorView({
   onChanged: () => Promise<void>;
 }) {
   const c = detail.concept;
+  const problemCount = detail.problemCount ?? 0;
+  const [problemsModalOpen, setProblemsModalOpen] = useState(false);
+
+  useEffect(() => {
+    setProblemsModalOpen(false);
+  }, [c.id]);
+
   return (
     <div className="space-y-3.5">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -654,6 +663,34 @@ function ConceptInspectorView({
           </>
         )}
       </div>
+
+      {/* 개념 연관 예제 수 + 문제 보기 버튼 */}
+      <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
+        <div className="flex items-center gap-1.5 text-xs text-gray-200">
+          <BookOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          <span className="font-semibold">예제</span>
+          <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-[11px] font-mono text-sky-200">
+            {problemCount}개
+          </span>
+        </div>
+        <button
+          type="button"
+          data-testid="graph-concept-problems-open"
+          disabled={problemCount === 0}
+          onClick={() => setProblemsModalOpen(true)}
+          className="px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-200 text-[11px] font-semibold hover:bg-sky-500/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        >
+          문제 보기
+        </button>
+      </div>
+
+      {problemsModalOpen && (
+        <ConceptProblemsModal
+          conceptId={c.id}
+          conceptTitle={c.title}
+          onClose={() => setProblemsModalOpen(false)}
+        />
+      )}
 
       {/* 매핑된 단원 목록 */}
       <div className="space-y-1.5">
