@@ -42,7 +42,7 @@ export async function GET(request: Request) {
           problems,
         };
       },
-      { ttlSec: 600, bypassCache }
+      { bypassCache }
     );
     return Response.json(cached.data, { headers: kgCacheHeaders(cached) });
   } catch (e) {

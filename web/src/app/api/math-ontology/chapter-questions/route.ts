@@ -42,7 +42,7 @@ export async function GET(request: Request) {
         }
         return getChapterQuestions(unitId, syncedCount);
       },
-      { ttlSec: 600, bypassCache }
+      { bypassCache }
     );
 
     if (!cached.data) {

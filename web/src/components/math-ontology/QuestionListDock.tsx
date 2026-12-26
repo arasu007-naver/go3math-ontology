@@ -567,7 +567,7 @@ function QuestionListDockInner({
     <aside
       data-testid="question-list-dock"
       aria-label={`${conceptTitle} 예제 문제 목록`}
-      className="absolute right-0 top-0 bottom-0 z-40 w-[480px] max-w-[min(520px,calc(100%-36px))] bg-[#0f1523]/95 backdrop-blur-xl border-l border-white/15 shadow-2xl shadow-black/80 flex flex-col"
+      className="absolute right-0 top-0 bottom-0 z-40 w-[960px] max-w-[min(1040px,calc(100%-36px))] bg-[#0f1523]/95 backdrop-blur-xl border-l border-white/15 shadow-2xl shadow-black/80 flex flex-col"
     >
       {/* 왼쪽 중앙 닫기 핸들 바 */}
       <button

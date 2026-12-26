@@ -29,12 +29,13 @@ export interface CacheStore {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSec: number): Promise<void>;
   setMany?(entries: { key: string; value: string; ttlSec: number }[]): Promise<number>;
+  deleteByPattern?(pattern: string, keepKeys?: ReadonlySet<string>): Promise<number>;
   incr(key: string): Promise<number>;
   ping?(): Promise<string>;
 }
 
 const DEFAULT_KEY_PREFIX = "go3math:kg";
-const DEFAULT_TTL_SEC = 900; // 15 minutes
+const DEFAULT_TTL_SEC = 0; // 0 = no TTL (persist until overwritten by Cache KG)
 const MEMORY_MAX_ENTRIES = 500;
 const REDIS_ERROR_COOLDOWN_MS = 10_000;
 
@@ -51,7 +52,8 @@ export function resolveRedisConfig(
   const parsedDb = Number.parseInt(env.REDIS_DB?.trim() || "0", 10);
   const db = Number.isFinite(parsedDb) && parsedDb >= 0 ? parsedDb : 0;
 
-  const parsedTtl = Number.parseInt(env.KG_CACHE_TTL_SEC?.trim() || String(DEFAULT_TTL_SEC), 10);
+  const rawTtl = env.KG_CACHE_TTL_SEC?.trim();
+  const parsedTtl = rawTtl ? Number.parseInt(rawTtl, 10) : DEFAULT_TTL_SEC;
   const defaultTtlSec =
     Number.isFinite(parsedTtl) && parsedTtl > 0 ? parsedTtl : DEFAULT_TTL_SEC;
 
@@ -109,6 +111,19 @@ export class MemoryCacheStore implements CacheStore {
       await this.set(entry.key, entry.value, entry.ttlSec);
     }
     return entries.length;
+  }
+
+  async deleteByPattern(pattern: string, keepKeys?: ReadonlySet<string>): Promise<number> {
+    const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+    const regex = new RegExp(`^${escaped}$`);
+    let deleted = 0;
+    for (const key of [...this.map.keys()]) {
+      if (regex.test(key) && (!keepKeys || !keepKeys.has(key))) {
+        this.map.delete(key);
+        deleted += 1;
+      }
+    }
+    return deleted;
   }
 
   async incr(key: string): Promise<number> {
@@ -215,6 +230,44 @@ class RedisCacheStore implements CacheStore {
     }
   }
 
+  async deleteByPattern(pattern: string, keepKeys?: ReadonlySet<string>): Promise<number> {
+    if (!(await this.ensureConnected())) return 0;
+    try {
+      let cursor = "0";
+      let deleted = 0;
+      const toDelete: string[] = [];
+
+      do {
+        const [nextCursor, keys] = await this.client.scan(
+          cursor,
+          "MATCH",
+          pattern,
+          "COUNT",
+          500
+        );
+        cursor = nextCursor;
+        for (const key of keys) {
+          if (!keepKeys || !keepKeys.has(key)) {
+            toDelete.push(key);
+          }
+        }
+      } while (cursor !== "0");
+
+      const CHUNK = 200;
+      for (let i = 0; i < toDelete.length; i += CHUNK) {
+        const slice = toDelete.slice(i, i + CHUNK);
+        const pipe = this.client.pipeline();
+        pipe.unlink(...slice);
+        await pipe.exec();
+        deleted += slice.length;
+      }
+      return deleted;
+    } catch (err) {
+      this.markError(err);
+      return 0;
+    }
+  }
+
   async incr(key: string): Promise<number> {
     if (!(await this.ensureConnected())) {
       throw new Error("Redis unavailable");
@@ -247,6 +300,10 @@ export interface KgCacheInstance {
     version: number,
     entries: { logicalKey: string; value: unknown; ttlSec?: number }[]
   ): Promise<{ written: number; backend: KgCacheBackend }>;
+  pruneStaleKeys(
+    keepVersion: number,
+    keepLogicalKeys?: Iterable<string>
+  ): Promise<number>;
   getMeta<T>(metaKey: string): Promise<T | null>;
   setMeta<T>(metaKey: string, value: T, ttlSec?: number): Promise<void>;
   invalidate(): Promise<number>;
@@ -350,7 +407,7 @@ export function createKgCache(
         const serialized = JSON.stringify(data);
         await primaryStore.set(fullKey, serialized, ttlSec);
         if (fallbackStore) {
-          await fallbackStore.set(fullKey, serialized, Math.min(ttlSec, 60));
+          await fallbackStore.set(fullKey, serialized, ttlSec > 0 ? Math.min(ttlSec, 60) : 60);
         }
       } catch {
         // Serialization or cache-write errors should never break the response
@@ -372,6 +429,7 @@ export function createKgCache(
   }
 
   async function invalidate(): Promise<number> {
+    const prevVer = await getVersion();
     let nextVer = 1;
     try {
       nextVer = await primaryStore.incr(versionKey);
@@ -385,6 +443,15 @@ export function createKgCache(
         await fallbackStore.set(versionKey, String(nextVer), 0);
       } catch {
         // Ignore fallback sync error
+      }
+    }
+    if (prevVer > 0 && prevVer !== nextVer) {
+      const oldPattern = `${keyPrefix}:v${prevVer}:*`;
+      if (primaryStore.deleteByPattern) {
+        void primaryStore.deleteByPattern(oldPattern).catch(() => {});
+      }
+      if (fallbackStore?.deleteByPattern) {
+        void fallbackStore.deleteByPattern(oldPattern).catch(() => {});
       }
     }
     return nextVer;
@@ -452,6 +519,27 @@ export function createKgCache(
     return { written, backend: usedBackend };
   }
 
+  async function pruneStaleKeys(
+    keepVersion: number,
+    keepLogicalKeys?: Iterable<string>
+  ): Promise<number> {
+    const keepSet = new Set<string>([versionKey]);
+    if (keepLogicalKeys) {
+      for (const lk of keepLogicalKeys) {
+        keepSet.add(formatKey(keepVersion, lk));
+      }
+    }
+    const pattern = `${keyPrefix}:v*:*`;
+    let deleted = 0;
+    if (primaryStore.deleteByPattern) {
+      deleted += await primaryStore.deleteByPattern(pattern, keepSet);
+    }
+    if (fallbackStore?.deleteByPattern) {
+      await fallbackStore.deleteByPattern(pattern, keepSet);
+    }
+    return deleted;
+  }
+
   async function getMeta<T>(metaKey: string): Promise<T | null> {
     const key = `${keyPrefix}:meta:${metaKey}`;
     const raw = (await primaryStore.get(key)) ?? (fallbackStore ? await fallbackStore.get(key) : null);
@@ -477,6 +565,7 @@ export function createKgCache(
     getVersion,
     getOrSet,
     setBatchAtVersion,
+    pruneStaleKeys,
     getMeta,
     setMeta,
     invalidate,
@@ -541,10 +630,8 @@ export function getKgCache(): KgCacheInstance {
       fallbackStore,
     });
   } else {
-    const parsedTtl = Number.parseInt(
-      process.env.KG_CACHE_TTL_SEC?.trim() || String(DEFAULT_TTL_SEC),
-      10
-    );
+    const rawTtl = process.env.KG_CACHE_TTL_SEC?.trim();
+    const parsedTtl = rawTtl ? Number.parseInt(rawTtl, 10) : DEFAULT_TTL_SEC;
     const defaultTtlSec =
       Number.isFinite(parsedTtl) && parsedTtl > 0 ? parsedTtl : DEFAULT_TTL_SEC;
     const memStore = globalForKgCache.__go3KgMemoryStore ?? new MemoryCacheStore();

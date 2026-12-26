@@ -40,6 +40,7 @@ export interface KgCacheWarmResult {
   warmedAt: string;
   durationMs: number;
   ttlSec: number;
+  prunedKeys: number;
   counts: KgCacheWarmCounts;
 }
 
@@ -53,20 +54,8 @@ export interface KgCacheStatusResponse {
 }
 
 const WARM_META_KEY = "last-warm";
-const DEFAULT_WARM_TTL_SEC = 3600; // 1 hour
-
-function resolveWarmTtlSec(): number {
-  const parsed = Number.parseInt(
-    process.env.KG_CACHE_WARM_TTL_SEC?.trim() ||
-      process.env.KG_CACHE_TTL_SEC?.trim() ||
-      String(DEFAULT_WARM_TTL_SEC),
-    10
-  );
-  if (Number.isFinite(parsed) && parsed >= 60) {
-    return Math.max(parsed, DEFAULT_WARM_TTL_SEC);
-  }
-  return DEFAULT_WARM_TTL_SEC;
-}
+// Redis TTL 없이 영구 저장하고, 'Cache KG' 클릭 시 동일 버전 키를 덮어쓴다.
+const NO_TTL_SEC = 0;
 
 type BulkChapterConceptRow = RawConceptRow & {
   track_id: "basic" | "high";
@@ -389,17 +378,20 @@ export async function warmKgCache(): Promise<KgCacheWarmResult> {
   const started = performance.now();
   const cache = getKgCache();
   const ping = await cache.ping();
-  const ttlSec = resolveWarmTtlSec();
+  const ttlSec = NO_TTL_SEC;
 
   // 1. Fetch tree & bulk payloads from PG
   const tree = await getMathOntologyTree();
   const { chapterConcepts, chapterQuestions, conceptProblems } =
     await fetchBulkOntologyPayloads(tree);
 
-  // 2. Bump cache version atomically so all newly warmed entries are clean & consistent
-  const version = await cache.invalidate();
+  // 2. Reuse active version (or initialize to 1) so Cache KG overwrites keys in-place without TTL
+  let version = await cache.getVersion();
+  if (version <= 0) {
+    version = await cache.invalidate();
+  }
 
-  // 3. Batch-write every ontology key via Redis pipeline
+  // 3. Overwrite every ontology key via Redis pipeline (no TTL / EX omitted)
   const entries: { logicalKey: string; value: unknown; ttlSec: number }[] = [
     {
       logicalKey: kgCacheKeys.tree(),
@@ -435,6 +427,12 @@ export async function warmKgCache(): Promise<KgCacheWarmResult> {
 
   const { written, backend } = await cache.setBatchAtVersion(version, entries);
 
+  // 4. Remove stale/orphan keys (previous versions, old search caches, removed concepts/chapters)
+  const prunedKeys = await cache.pruneStaleKeys(
+    version,
+    entries.map((e) => e.logicalKey)
+  );
+
   const result: KgCacheWarmResult = {
     ok: true,
     backend,
@@ -443,6 +441,7 @@ export async function warmKgCache(): Promise<KgCacheWarmResult> {
     warmedAt: new Date().toISOString(),
     durationMs: Math.round(performance.now() - started),
     ttlSec,
+    prunedKeys,
     counts: {
       tree: 1,
       chapterConcepts: chapterConcepts.length,
@@ -452,7 +451,7 @@ export async function warmKgCache(): Promise<KgCacheWarmResult> {
     },
   };
 
-  await cache.setMeta(WARM_META_KEY, result, ttlSec);
+  await cache.setMeta(WARM_META_KEY, result, NO_TTL_SEC);
   return result;
 }
 

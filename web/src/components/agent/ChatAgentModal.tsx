@@ -31,6 +31,7 @@ type KgCacheWarmSummary = {
   warmedAt: string;
   durationMs: number;
   ttlSec: number;
+  prunedKeys?: number;
   counts: {
     tree: number;
     chapterConcepts: number;
@@ -265,7 +266,7 @@ export default function ChatAgentModal({ open, onClose }: { open: boolean; onClo
               data-testid="chat-agent-cache-kg"
               onClick={() => void handleCacheKg()}
               disabled={cacheBusy}
-              title="Knowledge Graph DB 전체를 Redis에 일괄 캐싱합니다"
+              title="Knowledge Graph DB 전체를 Redis에 덮어써서 캐싱합니다 (TTL 없음)"
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
                 lastWarm?.redisReachable
                   ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-100 hover:bg-emerald-500/30"
@@ -312,9 +313,9 @@ export default function ChatAgentModal({ open, onClose }: { open: boolean; onClo
               {lastWarm ? (
                 <>
                   <p className="text-[10px] text-gray-200 leading-relaxed">
-                    총 <strong className="text-white">{lastWarm.counts.totalKeys.toLocaleString()}</strong>개 키 캐싱 완료{" "}
+                    총 <strong className="text-white">{lastWarm.counts.totalKeys.toLocaleString()}</strong>개 키 덮어쓰기 완료{" "}
                     <span className="text-gray-400">
-                      ({(lastWarm.durationMs / 1000).toFixed(2)}s · {formatTimeShort(lastWarm.warmedAt)})
+                      ({(lastWarm.durationMs / 1000).toFixed(2)}s · {formatTimeShort(lastWarm.warmedAt)} · TTL 없음)
                     </span>
                   </p>
                   <p className="text-[10px] text-gray-400">

@@ -78,7 +78,7 @@ export function ConceptCardStack({
     <aside
       aria-label="열린 개념 카드 목록"
       data-testid="concept-card-stack"
-      className="absolute left-3 top-3 bottom-3 z-30 pointer-events-none flex flex-col gap-2 w-[356px] max-w-[min(372px,calc(100%-24px))]"
+      className="absolute left-3 top-3 bottom-3 z-30 pointer-events-none flex flex-col gap-2 w-[712px] max-w-[min(744px,calc(100%-24px))]"
     >
       {/* Slim Top Pill Bar when 2+ cards are stacked */}
       {items.length >= 2 && (

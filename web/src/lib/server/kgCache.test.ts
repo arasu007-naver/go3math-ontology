@@ -35,6 +35,7 @@ test("resolveRedisConfig parses REDIS_HOST/REDIS_PORT/REDIS_PASSWORD and returns
   });
   assert.equal(urlCfg?.url, "redis://localhost:6379");
   assert.equal(urlCfg?.host, undefined);
+  assert.equal(urlCfg?.defaultTtlSec, 0);
 });
 
 test("createKgCache caches values, serves hits, and invalidates via O(1) version bump", async () => {
@@ -147,17 +148,31 @@ test("kgCacheKeys and kgCacheHeaders format deterministic keys and headers", () 
   });
 });
 
-test("createKgCache supports batch warming at version and metadata read/write", async () => {
+test("createKgCache supports in-place batch overwrite (no TTL) and stale key pruning", async () => {
   const store = new MemoryCacheStore();
-  const cache = createKgCache(store, { keyPrefix: "test:warm", defaultTtlSec: 600 });
+  const cache = createKgCache(store, { keyPrefix: "test:warm", defaultTtlSec: 0 });
 
   const ver = await cache.invalidate();
-  const batchRes = await cache.setBatchAtVersion(ver, [
-    { logicalKey: kgCacheKeys.tree(), value: { root: "Go3 Math" }, ttlSec: 600 },
-    { logicalKey: kgCacheKeys.chapterConcepts("basic", "L3-MID1-01"), value: { total: 21 }, ttlSec: 600 },
+  const batch1 = await cache.setBatchAtVersion(ver, [
+    { logicalKey: kgCacheKeys.tree(), value: { root: "Go3 Math v1" }, ttlSec: 0 },
+    { logicalKey: kgCacheKeys.chapterConcepts("basic", "L3-MID1-01"), value: { total: 21 }, ttlSec: 0 },
+    { logicalKey: kgCacheKeys.search("basic", 20, "stale"), value: { total: 1 }, ttlSec: 0 },
   ]);
-  assert.equal(batchRes.written, 2);
-  assert.equal(batchRes.backend, "memory");
+  assert.equal(batch1.written, 3);
+  assert.equal(batch1.backend, "memory");
+
+  // Overwrite in-place at the same version and prune unlisted stale keys
+  const batch2 = await cache.setBatchAtVersion(ver, [
+    { logicalKey: kgCacheKeys.tree(), value: { root: "Go3 Math v2" }, ttlSec: 0 },
+    { logicalKey: kgCacheKeys.chapterConcepts("basic", "L3-MID1-01"), value: { total: 22 }, ttlSec: 0 },
+  ]);
+  assert.equal(batch2.written, 2);
+
+  const pruned = await cache.pruneStaleKeys(ver, [
+    kgCacheKeys.tree(),
+    kgCacheKeys.chapterConcepts("basic", "L3-MID1-01"),
+  ]);
+  assert.equal(pruned, 1);
 
   let loaderCalled = 0;
   const hit = await cache.getOrSet(kgCacheKeys.tree(), async () => {
@@ -165,10 +180,17 @@ test("createKgCache supports batch warming at version and metadata read/write", 
     return { root: "fresh" };
   });
   assert.equal(hit.status, "hit");
-  assert.deepEqual(hit.data, { root: "Go3 Math" });
+  assert.deepEqual(hit.data, { root: "Go3 Math v2" });
   assert.equal(loaderCalled, 0);
 
-  await cache.setMeta("last-warm", { version: ver, totalKeys: 2 }, 600);
+  // Pruned search key should now miss
+  const searchMiss = await cache.getOrSet(kgCacheKeys.search("basic", 20, "stale"), async () => ({
+    total: 99,
+  }));
+  assert.equal(searchMiss.status, "miss");
+  assert.deepEqual(searchMiss.data, { total: 99 });
+
+  await cache.setMeta("last-warm", { version: ver, totalKeys: 2 }, 0);
   const meta = await cache.getMeta<{ version: number; totalKeys: number }>("last-warm");
   assert.deepEqual(meta, { version: ver, totalKeys: 2 });
 });
