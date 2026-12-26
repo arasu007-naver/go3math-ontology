@@ -203,7 +203,7 @@ test("renderEditObjects: dx 부호가 꼬리 방향, dy 가 높이, top 은 위�
   const right = await run({ side: "bottom", at: 0.3, dx: 24, dy: 30 });
   const left = await run({ side: "bottom", at: 0.3, dx: -24, dy: 30 });
   const r = right.placed.rect, cx = r.x + r.w * 0.3;
-  const area = (o: typeof right) => [Math.round(cx + 8 - o.x), Math.round(r.y + r.h + 10 - o.y), Math.round(cx + 30 - o.x), Math.round(r.y + r.h + 25 - o.y)] as const;
+  const area = (o: typeof right) => [Math.round(cx + 12 - o.x), Math.round(r.y + r.h + 10 - o.y), Math.round(cx + 30 - o.x), Math.round(r.y + r.h + 25 - o.y)] as const;
   assert.ok(await opaqueIn(right.png, ...area(right)));
   assert.ok(!(await opaqueIn(left.png, ...area(left))));
   const long = await run({ side: "bottom", at: 0.3, dx: 24, dy: 90 });
@@ -216,11 +216,19 @@ test("renderEditObjects: dx 부호가 꼬리 방향, dy 가 높이, top 은 위�
 
 test("bubbleShape: at 은 밑동 중심 비율, 0·1 은 [x+14, x+w-14] 로 제한", () => {
   const b = placeEditBubble(tb({ tail: { side: "bottom", at: 0.7, dx: 0, dy: 30 } }));
-  const tip = (bb: PlacedBubble) => Number(new RegExp(`L ([\\d.]+) ${bb.rect.y + bb.rect.h + 30}`).exec(bubbleShape(bb, 600))?.[1]);
+  const tip = (bb: PlacedBubble) => Number(new RegExp(` ([\\d.]+) ${bb.rect.y + bb.rect.h + 30} `).exec(bubbleShape(bb, 600))?.[1]);
   const x = b.rect.x, w = b.rect.w;
   assert.ok(Math.abs(tip(b) - (x + w * 0.7)) < 1);
   assert.ok(Math.abs(tip({ ...b, tail: { ...b.tail!, at: 0 } }) - (x + 14)) < 1);
   assert.ok(Math.abs(tip({ ...b, tail: { ...b.tail!, at: 1 } }) - (x + w - 14)) < 1);
+  // 밑변 [중심-14, 중심+14] 은 모서리 곡선과 겹치지 않는다(윤곽선이 꼬이지 않게)
+  for (const at of [0, 0.05, 0.5, 0.95, 1]) {
+    const d = bubbleShape({ ...b, tail: { ...b.tail!, at } }, 600);
+    const m = new RegExp(`Q [\\d.]+ [\\d.]+ ([\\d.]+) ${b.rect.y + b.rect.h} L ([\\d.]+) ${b.rect.y + b.rect.h} Q .* ([\\d.]+) ${b.rect.y + b.rect.h} L ([\\d.]+) ${b.rect.y + b.rect.h} Q`).exec(d);
+    assert.ok(m, d);
+    const [cornerR, tr, tl, cornerL] = m.slice(1).map(Number);
+    assert.ok(cornerR >= tr && tr > tl && tl >= cornerL, `at ${at}: ${m.slice(1)}`);
+  }
   const th = bubbleShape({ ...b, kind: "thought", tail: { side: "bottom", at: 0.5, dx: 40, dy: 30 } }, 600);
   const cs = [...th.matchAll(/<circle cx="([\d.-]+)"/g)].map((m) => Number(m[1]));
   assert.ok(cs[0] > x + w * 0.5 && cs[1] > cs[0]);

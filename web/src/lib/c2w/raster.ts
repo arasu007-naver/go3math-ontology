@@ -4,6 +4,7 @@ import { LAYOUT, defaultTail, placeFormulaBox, textWidth, RASTER_VERSION, SEGMEN
 import { BOARD, boardTextRows, layoutBoardLines, type BoardText } from "./boardText.ts";
 import { mathToSvg } from "./mathSvg.ts";
 import { serverFamilyOf } from "./editorFonts.ts";
+import { TAIL_MARGIN } from "./tailEdit.ts";
 
 // §10~§11 합성 래스터화(sharp). 원본 패널 그림 위에 말풍선·내레이션·수식 SVG 를 얹고, 화 스트립·세그먼트·썸네일을 만든다.
 // 글자는 SVG <text>(librsvg + fontconfig)로, 수식은 MathJax 경로 SVG 로 그린다. 이미지 모델은 글자를 그리지 않는다.
@@ -36,7 +37,7 @@ export function bubbleShape(b: PlacedBubble, panelH: number): string {
   }
   const t = b.tail ?? defaultTail(b.rect, panelH);
   const down = t.side === "bottom";
-  const cx = Math.max(x + 18, Math.min(x + w - 18, x + w * t.at));
+  const cx = Math.max(x + TAIL_MARGIN, Math.min(x + w - TAIL_MARGIN, x + w * t.at));
   if (b.kind === "thought") {
     const base = down ? y + h : y;
     const sg = down ? 1 : -1;
@@ -72,30 +73,31 @@ function thoughtCloudPath({ x, y, w, h }: Rect): string {
 
 // speech 말풍선: 단순 둥근 사각형 대신 완만한 곡선 타원(슈퍼엘립스) 몸통 + 부드럽게 휘어진 꼬리를 한 윤곽선으로.
 // 꼬리 밑변은 cx±14, 끝은 (cx+dx, 변±dy). 몸통과 꼬리 접합부에 선이 남지 않는다.
+// 꼬리가 모서리에 가까우면 꼬리가 붙은 변의 모서리 곡선(cL·cR)만 줄여 밑변이 늘 곧은 변 위에 오게 한다(윤곽선이 꼬이지 않게).
 function speechPath({ x, y, w, h }: Rect, cx: number, t: BubbleTail): string {
   const down = t.side === "bottom";
   const cX = Math.min(w * 0.22, 44);
   const cY = Math.min(h * 0.36, 40);
-  const tl = Math.max(x + cX, cx - 14);
-  const tr = Math.min(x + w - cX, cx + 14);
+  const tl = cx - TAIL_MARGIN, tr = cx + TAIL_MARGIN;
+  const cL = Math.max(0, Math.min(cX, tl - x)), cR = Math.max(0, Math.min(cX, x + w - tr));
   const tx = cx + t.dx, dy = t.dy;
   const p = (a: number, c: number) => `${n(a)} ${n(c)}`;
   const topEdge = down
     ? `Q ${p(x + w / 2, y - 4)} ${p(x + w - cX, y)}`
-    : `L ${p(tl, y)} Q ${p(tl + t.dx * 0.35, y - dy * 0.55)} ${p(tx, y - dy)} Q ${p(tr + t.dx * 0.15, y - dy * 0.45)} ${p(tr, y)} L ${p(x + w - cX, y)}`;
+    : `L ${p(tl, y)} Q ${p(tl + t.dx * 0.35, y - dy * 0.55)} ${p(tx, y - dy)} Q ${p(tr + t.dx * 0.15, y - dy * 0.45)} ${p(tr, y)} L ${p(x + w - cR, y)}`;
   const bottomEdge = down
-    ? `L ${p(tr, y + h)} Q ${p(tr + t.dx * 0.15, y + h + dy * 0.45)} ${p(tx, y + h + dy)} Q ${p(tl + t.dx * 0.35, y + h + dy * 0.55)} ${p(tl, y + h)} L ${p(x + cX, y + h)}`
+    ? `L ${p(tr, y + h)} Q ${p(tr + t.dx * 0.15, y + h + dy * 0.45)} ${p(tx, y + h + dy)} Q ${p(tl + t.dx * 0.35, y + h + dy * 0.55)} ${p(tl, y + h)} L ${p(x + cL, y + h)}`
     : `Q ${p(x + w / 2, y + h + 4)} ${p(x + cX, y + h)}`;
   return [
-    `M ${p(x + cX, y)}`,
+    `M ${p(down ? x + cX : x + cL, y)}`,
     topEdge,
     `Q ${p(x + w + 2, y)} ${p(x + w, y + cY)}`,
     `Q ${p(x + w + 4, y + h / 2)} ${p(x + w, y + h - cY)}`,
-    `Q ${p(x + w + 2, y + h)} ${p(x + w - cX, y + h)}`,
+    `Q ${p(x + w + 2, y + h)} ${p(x + w - (down ? cR : cX), y + h)}`,
     bottomEdge,
     `Q ${p(x - 2, y + h)} ${p(x, y + h - cY)}`,
     `Q ${p(x - 4, y + h / 2)} ${p(x, y + cY)}`,
-    `Q ${p(x - 2, y)} ${p(x + cX, y)}`,
+    `Q ${p(x - 2, y)} ${p(down ? x + cX : x + cL, y)}`,
     "Z",
   ].join(" ");
 }
