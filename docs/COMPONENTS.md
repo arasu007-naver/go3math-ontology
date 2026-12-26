@@ -318,7 +318,7 @@
 - **c2wBoardText**: `web/src/lib/c2w/boardText.ts` (별칭: BoardText, defaultBoardTexts, 칠판 글 기본 배치·줄바꿈)
 - **altFromCanvas**: `web/src/lib/c2w/editorAlt.ts` (별칭: 판서·노트 대체 글)
 - **c2wEditPublish**: `web/src/lib/c2w/editPublish.ts` (별칭: publishDraft, 초안 게시, unreferencedEditKeys)
-- **EDIT_LIMITS**: `web/src/lib/c2w/editLimits.ts` (별칭: 뷰어 편집 상한, PANEL_RATIO, panelHeightRange, 패널 비율·인스타그램 허용 범위)
+- **EDIT_LIMITS**: `web/src/lib/c2w/editLimits.ts` (별칭: 뷰어 편집 상한, PANEL_RATIO, PANEL_MAX_HEIGHT, panelHeightRange, panelRatioHeightRange, 패널 비율·인스타그램 허용 범위)
 - **draftStore**: `web/src/lib/c2w/server/draftStore.ts` (별칭: 초안 저장소, 초안 판 확인)
 - **c2wBible**: `web/src/lib/c2w/bible.ts` (별칭: DEFAULT_BIBLE, 캐릭터 바이블, sheetSpecs, pickReferences)
 - **c2wBibleRunner**: `web/src/lib/c2w/bibleRunner.ts` (별칭: runBible, approveBible, loadBibleForRender, memoryBibleStore)
