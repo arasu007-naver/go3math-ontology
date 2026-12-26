@@ -1,0 +1,789 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertCircle,
+  ArrowRightLeft,
+  ChevronRight,
+  FolderTree,
+  Loader2,
+  Search,
+  X,
+} from "lucide-react";
+import MathView from "@/components/MathView";
+import { api } from "@/lib/api";
+import type {
+  ChapterConceptsResponse,
+  OntologyConceptDTO,
+  OntologySearchItem,
+  OntologySearchResponse,
+  OntologyTrackId,
+  OntologyTreeResponse,
+} from "@/lib/mathOntology";
+
+export interface ProblemTransferSuccessPayload {
+  problemId: number;
+  externalId: string;
+  fromConceptId: number;
+  fromConceptTitle: string;
+  toConceptId: number;
+  toConceptTitle: string;
+  edgeAction: "moved" | "merged";
+  fromConceptExampleCount: number;
+  toConceptExampleCount: number;
+}
+
+export interface ProblemConceptTransferPanelProps {
+  problemId: number;
+  externalId: string;
+  fromConceptId: number;
+  onCancel: () => void;
+  onTransferred: (result: ProblemTransferSuccessPayload) => void;
+}
+
+interface SelectedTargetConcept {
+  conceptId: number;
+  title: string;
+  trackId: OntologyTrackId;
+  trackName: string;
+  subjectName: string;
+  chapterName: string;
+}
+
+type TransferTab = "search" | "browse";
+
+const TRACK_FILTER_OPTIONS: readonly {
+  value: OntologyTrackId | "all";
+  label: string;
+}[] = [
+  { value: "all", label: "전체" },
+  { value: "basic", label: "기본 과정 (고등 제외)" },
+  { value: "high", label: "고등학교 과정" },
+];
+
+// Module-level cache for `/api/math-ontology/tree` so repeated opens of "단원 탐색" are instant.
+let cachedOntologyTree: OntologyTreeResponse | null = null;
+let inflightOntologyTree: Promise<OntologyTreeResponse> | null = null;
+
+async function fetchOntologyTreeCached(): Promise<OntologyTreeResponse> {
+  if (cachedOntologyTree) {
+    return cachedOntologyTree;
+  }
+  if (!inflightOntologyTree) {
+    inflightOntologyTree = api("/api/math-ontology/tree")
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as Partial<OntologyTreeResponse> & {
+          error?: string;
+        };
+        if (!res.ok || !Array.isArray(data.tracks)) {
+          throw new Error(data.error || `온톨로지 트리 조회 실패 (HTTP ${res.status})`);
+        }
+        cachedOntologyTree = data as OntologyTreeResponse;
+        return cachedOntologyTree;
+      })
+      .finally(() => {
+        inflightOntologyTree = null;
+      });
+  }
+  return inflightOntologyTree;
+}
+
+function hasMathMarkup(text: string): boolean {
+  return text.includes("$") || text.includes("\\(") || text.includes("\\[");
+}
+
+function ConceptTitleText({ title }: { title: string }) {
+  if (hasMathMarkup(title)) {
+    return <MathView text={title} inline />;
+  }
+  return <>{title}</>;
+}
+
+export function ProblemConceptTransferPanel({
+  problemId,
+  externalId,
+  fromConceptId,
+  onCancel,
+  onTransferred,
+}: ProblemConceptTransferPanelProps) {
+  const [activeTab, setActiveTab] = useState<TransferTab>("search");
+
+  // Tab 1: Search state
+  const [searchTrack, setSearchTrack] = useState<OntologyTrackId | "all">("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<OntologySearchItem[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchExecuted, setSearchExecuted] = useState(false);
+
+  // Tab 2: Chapter browse state
+  const [tree, setTree] = useState<OntologyTreeResponse | null>(() => cachedOntologyTree);
+  const [treeLoading, setTreeLoading] = useState(false);
+  const [treeError, setTreeError] = useState<string | null>(null);
+  const [treeRetrySeq, setTreeRetrySeq] = useState(0);
+  const [browseTrackId, setBrowseTrackId] = useState<OntologyTrackId>("basic");
+  const [browseSubjectId, setBrowseSubjectId] = useState<string>("");
+  const [browseChapterUnitId, setBrowseChapterUnitId] = useState<string>("");
+  const [chapterConcepts, setChapterConcepts] = useState<OntologyConceptDTO[]>([]);
+  const [chapterLoading, setChapterLoading] = useState(false);
+  const [chapterError, setChapterError] = useState<string | null>(null);
+
+  // Selection & submit state
+  const [selectedTarget, setSelectedTarget] = useState<SelectedTargetConcept | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const chapterReqSeqRef = useRef(0);
+
+  // Debounced concept search (Tab 1)
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (activeTab !== "search" || !trimmed) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearchLoading(true);
+      setSearchError(null);
+      try {
+        const params = new URLSearchParams({
+          q: trimmed,
+          track: searchTrack,
+          limit: "20",
+        });
+        const res = await api(`/api/math-ontology/search?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        const data = (await res.json().catch(() => ({}))) as Partial<OntologySearchResponse> & {
+          error?: string;
+        };
+        if (controller.signal.aborted) return;
+        if (!res.ok) {
+          throw new Error(data.error || `개념 검색 실패 (HTTP ${res.status})`);
+        }
+        setSearchResults(Array.isArray(data.items) ? data.items : []);
+        setSearchExecuted(true);
+      } catch (err: unknown) {
+        if (controller.signal.aborted) return;
+        setSearchError(
+          err instanceof Error ? err.message : "개념 검색 중 오류가 발생했습니다."
+        );
+        setSearchResults([]);
+        setSearchExecuted(true);
+      } finally {
+        if (!controller.signal.aborted) {
+          setSearchLoading(false);
+        }
+      }
+    }, 220);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeTab, searchQuery, searchTrack]);
+
+  // Lazily load ontology tree when switching to Tab 2 (or retrying after failure)
+  useEffect(() => {
+    void treeRetrySeq;
+    if (activeTab !== "browse" || tree) {
+      return;
+    }
+    let cancelled = false;
+    void Promise.resolve()
+      .then(() => {
+        if (!cancelled) {
+          setTreeLoading(true);
+          setTreeError(null);
+        }
+        return fetchOntologyTreeCached();
+      })
+      .then((loaded) => {
+        if (!cancelled) {
+          setTree(loaded);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setTreeError(
+            err instanceof Error ? err.message : "온톨로지 트리를 불러오지 못했습니다."
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setTreeLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, tree, treeRetrySeq]);
+
+  const activeTrack = useMemo(() => {
+    if (!tree) return null;
+    return tree.tracks.find((t) => t.id === browseTrackId) ?? tree.tracks[0] ?? null;
+  }, [tree, browseTrackId]);
+
+  const activeSubject = useMemo(() => {
+    if (!activeTrack) return null;
+    return (
+      activeTrack.subjects.find((s) => s.id === browseSubjectId) ??
+      activeTrack.subjects[0] ??
+      null
+    );
+  }, [activeTrack, browseSubjectId]);
+
+  const activeChapter = useMemo(() => {
+    if (!activeSubject) return null;
+    return (
+      activeSubject.chapters.find((c) => c.unitId === browseChapterUnitId) ??
+      activeSubject.chapters[0] ??
+      null
+    );
+  }, [activeSubject, browseChapterUnitId]);
+
+  // Fetch chapter concepts when activeChapter changes in Tab 2
+  useEffect(() => {
+    if (activeTab !== "browse" || !activeChapter) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const seq = ++chapterReqSeqRef.current;
+
+    void Promise.resolve()
+      .then(async () => {
+        if (controller.signal.aborted || seq !== chapterReqSeqRef.current) return;
+        setChapterLoading(true);
+        setChapterError(null);
+
+        const params = new URLSearchParams({
+          unitId: activeChapter.unitId,
+          track: activeChapter.trackId,
+        });
+        const res = await api(
+          `/api/math-ontology/chapter-concepts?${params.toString()}`,
+          { signal: controller.signal }
+        );
+        const data = (await res.json().catch(() => ({}))) as Partial<ChapterConceptsResponse> & {
+          error?: string;
+        };
+        if (controller.signal.aborted || seq !== chapterReqSeqRef.current) return;
+        if (!res.ok) {
+          throw new Error(data.error || `단원 개념 조회 실패 (HTTP ${res.status})`);
+        }
+        setChapterConcepts(Array.isArray(data.concepts) ? data.concepts : []);
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted || seq !== chapterReqSeqRef.current) return;
+        setChapterError(
+          err instanceof Error ? err.message : "단원 개념 목록을 불러오지 못했습니다."
+        );
+        setChapterConcepts([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && seq === chapterReqSeqRef.current) {
+          setChapterLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [activeTab, activeChapter]);
+
+  async function handleSubmit() {
+    if (!selectedTarget || busy) return;
+    if (selectedTarget.conceptId === fromConceptId) {
+      setSubmitError("현재 연결된 개념과 동일한 개념으로는 전이할 수 없습니다.");
+      return;
+    }
+
+    setBusy(true);
+    setSubmitError(null);
+    try {
+      const res = await api("/api/math-ontology/problem-transfer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          problemId,
+          fromConceptId,
+          toConceptId: selectedTarget.conceptId,
+          reason: reason.trim() || undefined,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Partial<ProblemTransferSuccessPayload> & {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setSubmitError(data.error || `개념 전이 실패 (HTTP ${res.status})`);
+        return;
+      }
+      onTransferred({
+        problemId: data.problemId ?? problemId,
+        externalId: data.externalId ?? externalId,
+        fromConceptId: data.fromConceptId ?? fromConceptId,
+        fromConceptTitle: data.fromConceptTitle ?? "",
+        toConceptId: data.toConceptId ?? selectedTarget.conceptId,
+        toConceptTitle: data.toConceptTitle ?? selectedTarget.title,
+        edgeAction: data.edgeAction === "merged" ? "merged" : "moved",
+        fromConceptExampleCount: data.fromConceptExampleCount ?? 0,
+        toConceptExampleCount: data.toConceptExampleCount ?? 0,
+      });
+    } catch {
+      setSubmitError("개념 전이 요청 실패 (네트워크 오류)");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      data-testid={`transfer-panel-${problemId}`}
+      className="rounded-lg border border-violet-500/35 bg-violet-500/[0.06] p-3 space-y-2.5"
+    >
+      {/* Header + Mode Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-1.5 min-w-0">
+          <ArrowRightLeft className="w-3.5 h-3.5 text-violet-300 shrink-0" />
+          <span className="text-[11px] font-bold text-violet-200 truncate">
+            개념 전이 ({externalId})
+          </span>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="전이 대상 개념 선택 방식"
+          className="inline-flex items-center rounded-lg bg-black/40 border border-white/10 p-0.5 shrink-0"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "search"}
+            data-testid={`transfer-tab-search-${problemId}`}
+            onClick={() => setActiveTab("search")}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors ${
+              activeTab === "search"
+                ? "bg-violet-500/30 text-violet-100 border border-violet-400/45"
+                : "text-gray-400 hover:text-gray-200 border border-transparent"
+            }`}
+          >
+            <Search className="w-3 h-3 shrink-0" />
+            <span>개념 검색</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "browse"}
+            data-testid={`transfer-tab-browse-${problemId}`}
+            onClick={() => setActiveTab("browse")}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors ${
+              activeTab === "browse"
+                ? "bg-violet-500/30 text-violet-100 border border-violet-400/45"
+                : "text-gray-400 hover:text-gray-200 border border-transparent"
+            }`}
+          >
+            <FolderTree className="w-3 h-3 shrink-0" />
+            <span>단원 탐색</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Tab 1: Concept Search */}
+      {activeTab === "search" && (
+        <div className="space-y-2">
+          {/* Track Filter Chips */}
+          <div
+            role="radiogroup"
+            aria-label="전이 대상 과정 필터"
+            className="flex flex-wrap items-center gap-1"
+          >
+            {TRACK_FILTER_OPTIONS.map((opt) => {
+              const active = searchTrack === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  data-testid={`transfer-track-${opt.value}`}
+                  onClick={() => setSearchTrack(opt.value)}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors ${
+                    active
+                      ? opt.value === "basic"
+                        ? "bg-sky-500/25 border-sky-400/50 text-sky-200"
+                        : opt.value === "high"
+                        ? "bg-orange-500/25 border-orange-400/50 text-orange-200"
+                        : "bg-violet-500/25 border-violet-400/50 text-violet-100"
+                      : "border-white/10 bg-black/25 text-gray-400 hover:text-gray-200 hover:bg-white/5"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Search Input */}
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              data-testid={`transfer-search-input-${problemId}`}
+              value={searchQuery}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSearchQuery(val);
+                if (!val.trim()) {
+                  setSearchResults([]);
+                  setSearchError(null);
+                  setSearchLoading(false);
+                  setSearchExecuted(false);
+                }
+              }}
+              placeholder="전이할 대상 개념 검색..."
+              className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-black/45 border border-white/15 text-xs text-gray-100 placeholder:text-gray-500 focus:border-violet-400/60 focus:outline-none"
+            />
+            {searchLoading ? (
+              <Loader2 className="w-3.5 h-3.5 text-violet-300 animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
+            ) : (
+              searchQuery && (
+                <button
+                  type="button"
+                  aria-label="검색어 지우기"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setSearchResults([]);
+                    setSearchError(null);
+                    setSearchExecuted(false);
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )
+            )}
+          </div>
+
+          {/* Search Results List */}
+          {searchError ? (
+            <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-300 flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>{searchError}</span>
+            </div>
+          ) : searchQuery.trim().length > 0 ? (
+            <div className="rounded-lg border border-white/10 bg-black/40 max-h-48 overflow-y-auto divide-y divide-white/5">
+              {searchLoading && searchResults.length === 0 ? (
+                <div className="py-4 text-center text-[11px] text-gray-400 flex items-center justify-center gap-1.5">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-300" />
+                  <span>개념을 검색하는 중…</span>
+                </div>
+              ) : searchExecuted && searchResults.length === 0 ? (
+                <div className="py-4 text-center text-[11px] text-gray-400">
+                  &ldquo;{searchQuery.trim()}&rdquo;에 해당하는 개념이 없습니다.
+                </div>
+              ) : (
+                searchResults.map((item) => {
+                  const isCurrent = item.conceptId === fromConceptId;
+                  const isSelected = selectedTarget?.conceptId === item.conceptId;
+                  const isBasic = item.trackId === "basic";
+                  return (
+                    <button
+                      key={`${item.trackId}-${item.chapterId}-${item.conceptId}`}
+                      type="button"
+                      disabled={isCurrent}
+                      data-testid={`transfer-target-concept-${item.conceptId}`}
+                      onClick={() => {
+                        setSubmitError(null);
+                        setSelectedTarget({
+                          conceptId: item.conceptId,
+                          title: item.title,
+                          trackId: item.trackId,
+                          trackName: item.trackName,
+                          subjectName: item.subjectName,
+                          chapterName: item.chapterName,
+                        });
+                      }}
+                      className={`w-full text-left px-2.5 py-2 transition-colors space-y-0.5 ${
+                        isCurrent
+                          ? "opacity-45 cursor-not-allowed bg-white/[0.02]"
+                          : isSelected
+                          ? "bg-violet-500/20 ring-1 ring-inset ring-violet-400/50"
+                          : "hover:bg-white/[0.06] cursor-pointer"
+                      }`}
+                    >
+                      <div className="flex items-center gap-1 text-[10px] text-gray-400 truncate">
+                        <span className={isBasic ? "text-sky-300" : "text-orange-300"}>
+                          {item.trackName}
+                        </span>
+                        <ChevronRight className="w-2.5 h-2.5 shrink-0 text-gray-600" />
+                        <span className="shrink-0">{item.subjectName}</span>
+                        <ChevronRight className="w-2.5 h-2.5 shrink-0 text-gray-600" />
+                        <span className="truncate">{item.chapterName}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-white truncate">
+                          <ConceptTitleText title={item.title} />
+                          {isCurrent && (
+                            <span className="ml-1.5 text-[10px] font-medium text-gray-400">
+                              (현재 개념)
+                            </span>
+                          )}
+                        </span>
+                        <span
+                          className={`shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${
+                            isBasic
+                              ? "border-sky-400/30 bg-sky-500/15 text-sky-200"
+                              : "border-orange-400/30 bg-orange-500/15 text-orange-200"
+                          }`}
+                        >
+                          예제 {item.exampleCount}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          ) : (
+            <div className="text-[10px] text-gray-400 px-0.5">
+              개념명이나 키워드를 입력해 전이할 대상 개념을 찾아 선택하세요.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 2: Chapter Browse */}
+      {activeTab === "browse" && (
+        <div className="space-y-2">
+          {treeLoading ? (
+            <div className="py-4 text-center text-[11px] text-gray-400 flex items-center justify-center gap-1.5">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-300" />
+              <span>과정·단원 트리를 불러오는 중…</span>
+            </div>
+          ) : treeError ? (
+            <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-300 flex items-center justify-between gap-2">
+              <span className="truncate">{treeError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setTreeError(null);
+                  setTreeRetrySeq((n) => n + 1);
+                }}
+                className="shrink-0 px-2 py-0.5 rounded border border-red-400/40 text-[10px] hover:bg-red-500/20"
+              >
+                재시도
+              </button>
+            </div>
+          ) : tree ? (
+            <>
+              {/* Track -> Subject -> Chapter Dropdowns */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                <select
+                  aria-label="과정 선택"
+                  data-testid={`transfer-browse-track-${problemId}`}
+                  value={activeTrack?.id ?? "basic"}
+                  onChange={(e) => {
+                    const nextTrack = e.target.value as OntologyTrackId;
+                    setBrowseTrackId(nextTrack);
+                    setBrowseSubjectId("");
+                    setBrowseChapterUnitId("");
+                  }}
+                  className="rounded-lg border border-white/15 bg-black/50 px-2 py-1.5 text-[11px] text-gray-100 focus:border-violet-400/60 focus:outline-none"
+                >
+                  {tree.tracks.map((t) => (
+                    <option key={t.id} value={t.id} className="bg-[#0f1523]">
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="과목 선택"
+                  data-testid={`transfer-browse-subject-${problemId}`}
+                  value={activeSubject?.id ?? ""}
+                  onChange={(e) => {
+                    setBrowseSubjectId(e.target.value);
+                    setBrowseChapterUnitId("");
+                  }}
+                  className="rounded-lg border border-white/15 bg-black/50 px-2 py-1.5 text-[11px] text-gray-100 focus:border-violet-400/60 focus:outline-none"
+                >
+                  {(activeTrack?.subjects ?? []).map((s) => (
+                    <option key={s.id} value={s.id} className="bg-[#0f1523]">
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="단원 선택"
+                  data-testid={`transfer-browse-chapter-${problemId}`}
+                  value={activeChapter?.unitId ?? ""}
+                  onChange={(e) => setBrowseChapterUnitId(e.target.value)}
+                  className="rounded-lg border border-white/15 bg-black/50 px-2 py-1.5 text-[11px] text-gray-100 focus:border-violet-400/60 focus:outline-none"
+                >
+                  {(activeSubject?.chapters ?? []).map((c) => (
+                    <option key={c.unitId} value={c.unitId} className="bg-[#0f1523]">
+                      {c.name} ({c.conceptCount})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Chapter Concepts List */}
+              <div className="rounded-lg border border-white/10 bg-black/40 max-h-48 overflow-y-auto divide-y divide-white/5">
+                {chapterError ? (
+                  <div className="p-2.5 text-[11px] text-red-300 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{chapterError}</span>
+                  </div>
+                ) : chapterLoading ? (
+                  <div className="py-4 text-center text-[11px] text-gray-400 flex items-center justify-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-300" />
+                    <span>단원 개념을 불러오는 중…</span>
+                  </div>
+                ) : chapterConcepts.length === 0 ? (
+                  <div className="py-4 text-center text-[11px] text-gray-400">
+                    이 단원에 등록된 개념이 없습니다.
+                  </div>
+                ) : (
+                  chapterConcepts.map((concept) => {
+                    const isCurrent = concept.id === fromConceptId;
+                    const isSelected = selectedTarget?.conceptId === concept.id;
+                    const isBasic = (activeTrack?.id ?? "basic") === "basic";
+                    return (
+                      <button
+                        key={concept.id}
+                        type="button"
+                        disabled={isCurrent}
+                        data-testid={`transfer-target-concept-${concept.id}`}
+                        onClick={() => {
+                          setSubmitError(null);
+                          setSelectedTarget({
+                            conceptId: concept.id,
+                            title: concept.title,
+                            trackId: activeTrack?.id ?? "basic",
+                            trackName: activeTrack?.name ?? "",
+                            subjectName: activeSubject?.name ?? "",
+                            chapterName: activeChapter?.name ?? "",
+                          });
+                        }}
+                        className={`w-full text-left px-2.5 py-2 transition-colors flex items-center justify-between gap-2 ${
+                          isCurrent
+                            ? "opacity-45 cursor-not-allowed bg-white/[0.02]"
+                            : isSelected
+                            ? "bg-violet-500/20 ring-1 ring-inset ring-violet-400/50"
+                            : "hover:bg-white/[0.06] cursor-pointer"
+                        }`}
+                      >
+                        <span className="text-xs font-bold text-white truncate">
+                          <ConceptTitleText title={concept.title} />
+                          {isCurrent && (
+                            <span className="ml-1.5 text-[10px] font-medium text-gray-400">
+                              (현재 개념)
+                            </span>
+                          )}
+                        </span>
+                        <span
+                          className={`shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${
+                            isBasic
+                              ? "border-sky-400/30 bg-sky-500/15 text-sky-200"
+                              : "border-orange-400/30 bg-orange-500/15 text-orange-200"
+                          }`}
+                        >
+                          예제 {concept.exampleCount}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          ) : null}
+        </div>
+      )}
+
+      {/* Selected Target Concept Confirmation Pill */}
+      {selectedTarget && (
+        <div
+          data-testid={`transfer-selected-target-${problemId}`}
+          className="flex items-center justify-between gap-2 rounded-lg border border-violet-400/45 bg-violet-500/15 px-2.5 py-1.5 text-[11px]"
+        >
+          <div className="min-w-0 flex-1 truncate">
+            <span className="font-semibold text-violet-300 mr-1">전이 대상:</span>
+            <span className="text-gray-300 mr-1">
+              [{selectedTarget.subjectName} › {selectedTarget.chapterName}]
+            </span>
+            <span className="font-bold text-white">
+              <ConceptTitleText title={selectedTarget.title} />
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            aria-label="선택한 대상 개념 해제"
+            onClick={() => setSelectedTarget(null)}
+            className="shrink-0 p-0.5 rounded text-violet-200/80 hover:text-white hover:bg-white/10 disabled:opacity-50"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Optional Reason Input */}
+      <input
+        type="text"
+        data-testid={`transfer-reason-input-${problemId}`}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        maxLength={500}
+        disabled={busy}
+        placeholder="전이 사유 (선택) — 예: 개념 내용과 불일치"
+        className="w-full rounded-lg border border-white/15 bg-black/45 px-2.5 py-1.5 text-xs text-gray-100 placeholder:text-gray-500 focus:border-violet-400/60 focus:outline-none disabled:opacity-50"
+      />
+
+      {/* Inline Submit Error */}
+      {submitError && (
+        <div
+          data-testid={`transfer-error-${problemId}`}
+          className="rounded-lg border border-red-500/35 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300 flex items-center gap-1.5"
+        >
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <span>{submitError}</span>
+        </div>
+      )}
+
+      {/* Footer Actions */}
+      <div className="flex items-center justify-end gap-1.5">
+        <button
+          type="button"
+          data-testid={`transfer-cancel-${problemId}`}
+          disabled={busy}
+          onClick={onCancel}
+          className="px-2.5 py-1 rounded-lg border border-white/15 text-[11px] text-gray-300 hover:bg-white/10 disabled:opacity-50 transition-colors"
+        >
+          취소
+        </button>
+        <button
+          type="button"
+          data-testid={`transfer-submit-${problemId}`}
+          disabled={!selectedTarget || busy}
+          onClick={() => void handleSubmit()}
+          className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-violet-500 text-[11px] font-semibold text-white hover:bg-violet-400 disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+        >
+          {busy ? (
+            <Loader2 className="w-3 h-3 animate-spin" />
+          ) : (
+            <ArrowRightLeft className="w-3 h-3" />
+          )}
+          <span>{busy ? "전이 중…" : "개념 전이"}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default ProblemConceptTransferPanel;

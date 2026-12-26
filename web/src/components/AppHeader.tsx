@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
 const NAV = [
+  { href: "/math-ontology", label: "수학 온톨로지" },
+  { href: "/chapter-questions", label: "단원 문제" },
   { href: "/graph", label: "KG 그래프" },
   { href: "/md-viewer", label: "MD 뷰어" },
   { href: "/qa-grouping", label: "Q&A 묶음" },
@@ -44,12 +46,12 @@ export default function AppHeader({ subtitle }: { subtitle: string }) {
           <h1 className="text-base font-bold tracking-tight bg-gradient-to-r from-white to-gray-400 bg-clip-text text-transparent">Go3 Math Ontology</h1>
           <p className="text-[9px] text-gray-500 font-medium">{subtitle}</p>
         </div>
-        <nav className="flex items-center gap-1 ml-6">
+        <nav className="flex flex-wrap items-center gap-1 ml-4">
           {NAV.map((n) => (
             <Link
               key={n.href}
               href={n.href}
-              className={`px-3 py-1 rounded-full text-xs font-semibold border transition-all ${
+              className={`px-3 py-1 rounded-full text-xs font-semibold border transition-all whitespace-nowrap ${
                 pathname === n.href ? "border-orange-500 bg-orange-500/20 text-orange-400" : "border-white/10 text-gray-400 hover:text-white"
               }`}
             >

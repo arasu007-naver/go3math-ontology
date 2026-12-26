@@ -30,6 +30,8 @@
 - **WebtoonViewPage**: `web/src/app/concept2webtoon/view/[conceptId]/page.tsx` (별칭: 웹툰 뷰어, 게시된 웹툰 보기)
 - **CartoonPage**: `web/src/app/cartoon/page.tsx` (별칭: 카툰 통합 페이지, cartoon page)
 - **LoginPage**: `web/src/app/login/page.tsx`
+- **MathOntologyPage**: `web/src/app/math-ontology/page.tsx` (별칭: 수학 온톨로지 페이지, 방사형 온톨로지 차트)
+- **ChapterQuestionsPage**: `web/src/app/chapter-questions/page.tsx` (별칭: 단원 문제 페이지)
 - **MdViewerPage**: `web/src/app/md-viewer/page.tsx`
 - **Md2CartoonPage**: `web/src/app/md2cartoon/page.tsx` (별칭: MD 카툰 페이지)
 - **CartoonViewsPage**: `web/src/app/cartoon-views/page.tsx` (별칭: 게시 카툰 목록·보기·수정 페이지)
@@ -50,6 +52,9 @@
 - **BookBars**: `web/src/components/BookBars.tsx`
 - **GraphForm**: `web/src/components/GraphForm.tsx`
 - **MathView**: `web/src/components/MathView.tsx`
+- **QuestionCard**: `web/src/components/math-ontology/QuestionCard.tsx` (별칭: 문제 카드, 해답 펼치기, 문제 수정 요청, 단원 전이)
+- **ChapterQuestionsClient**: `web/src/components/math-ontology/ChapterQuestionsClient.tsx` (별칭: 단원 문제 클라이언트, 단원 전이)
+- **MathOntologyClient**: `web/src/components/math-ontology/MathOntologyClient.tsx` (별칭: 수학 온톨로지 클라이언트, 개념 검색·방사형 차트·왼쪽 개념 카드 스택·오른쪽 예제 Dock 쉘)
 - **ImageSourceModal**: `web/src/components/md-viewer/ImageSourceModal.tsx` (별칭: 이미지 소스 모달)
 - **Md2CartoonClient**: `web/src/components/md2cartoon/Md2CartoonClient.tsx`
 - **CartoonViewsClient**: `web/src/components/md2cartoon/CartoonViewsClient.tsx` (별칭: 카툰 목록 클라이언트, /cartoon-views)
@@ -110,12 +115,18 @@
 - **GraphExplorer**: `web/src/components/graph/GraphExplorer.tsx`
 - **GraphCanvas**: `web/src/components/graph/GraphCanvas.tsx`
 - **GraphInspector**: `web/src/components/graph/GraphInspector.tsx`
-- **ConceptProblemsModal**: `web/src/components/graph/ConceptProblemsModal.tsx` (별칭: 개념 예제 문제 보기 모달)
+- **ConceptProblemsModal**: `web/src/components/graph/ConceptProblemsModal.tsx` (별칭: 개념 예제 문제 보기 모달, 개념 전이·수정 요청)
 - **UnitChanger**: `web/src/components/graph/UnitChanger.tsx` (별칭: 단원 변경 버튼)
 - **GraphLeftSidebar**: `web/src/components/graph/GraphLeftSidebar.tsx`
 - **GraphLegendBar**: `web/src/components/graph/GraphLegendBar.tsx`
 - **GraphToolbar**: `web/src/components/graph/GraphToolbar.tsx`
 - **GraphLayouts**: `web/src/components/graph/layouts.ts`
+- **RadialOntologyChart**: `web/src/components/math-ontology/RadialOntologyChart.tsx` (별칭: 계층적 방사형 온톨로지 차트, 100% 높이 SVG 차트, 개념 카드 노드·수정요청/예제 버튼)
+- **ConceptCardStack**: `web/src/components/math-ontology/ConceptCardStack.tsx` (별칭: 왼쪽 모달리스 개념 카드 스택, 개념 내용·예제수·수정요청)
+- **QuestionListDock**: `web/src/components/math-ontology/QuestionListDock.tsx` (별칭: 오른쪽 모달리스 예제 문제 Dock, 왼쪽 중앙 닫기 핸들바, 해답 펼치기·개념 전이·수정요청)
+- **ProblemConceptTransferPanel**: `web/src/components/math-ontology/ProblemConceptTransferPanel.tsx` (별칭: 예제 개념 전이 인라인 패널, 개념 검색·단원 탐색 대상 선택)
+- **ProblemUnitTransferPanel**: `web/src/components/math-ontology/ProblemUnitTransferPanel.tsx` (별칭: 단원 문제 전이 인라인 패널, 단원 검색·단원 탐색 대상 선택)
+- **ChapterNavigateModal**: `web/src/components/math-ontology/ChapterNavigateModal.tsx` (별칭: 단원 문제 이동 확인 모달)
 - **knowledge_graph_math_chapters.html**: `knowledge_graph_math_chapters.html`
 
 ## 데이터
@@ -188,6 +199,16 @@
 - **graphConceptProblemsRoute**: `web/src/app/api/graph/concept-problems/route.ts` (별칭: 개념 연관 문제 목록 API)
 - **graphProblemFixRequestRoute**: `web/src/app/api/graph/problem-fix-request/route.ts` (별칭: 문제 수정 요청 API, coo.qoolla.com apiv3 전달 + kg.problem_fix_requests)
 - **graphSyncLegacyRoute**: `web/src/app/api/graph/sync-legacy/route.ts` (별칭: MariaDB 원본 수정 KG 전파 API)
+- **mathOntologyQueries**: `web/src/lib/server/mathOntologyQueries.ts` (별칭: 수학 온톨로지 PG 읽기 쿼리)
+- **mathOntologyTreeRoute**: `web/src/app/api/math-ontology/tree/route.ts` (별칭: 수학 온톨로지 트리 API)
+- **mathOntologyChapterConceptsRoute**: `web/src/app/api/math-ontology/chapter-concepts/route.ts` (별칭: 단원별 개념 목록 API)
+- **mathOntologyConceptProblemsRoute**: `web/src/app/api/math-ontology/concept-problems/route.ts` (별칭: 개념별 예제 문제 API)
+- **mathOntologyChapterQuestionsRoute**: `web/src/app/api/math-ontology/chapter-questions/route.ts` (별칭: 단원 문제 목록 API)
+- **mathOntologySearchRoute**: `web/src/app/api/math-ontology/search/route.ts` (별칭: 수학 온톨로지 개념 검색 API)
+- **problemConceptTransfer**: `web/src/lib/server/problemConceptTransfer.ts` (별칭: 예제 개념 전이 서비스, kg.problem_concept_edges soft-supersede)
+- **mathOntologyProblemTransferRoute**: `web/src/app/api/math-ontology/problem-transfer/route.ts` (별칭: 예제 개념 전이 API)
+- **problemUnitTransfer**: `web/src/lib/server/problemUnitTransfer.ts` (별칭: 단원 문제 전이 서비스, kg.problem_unit_edges soft-supersede)
+- **mathOntologyProblemUnitTransferRoute**: `web/src/app/api/math-ontology/problem-unit-transfer/route.ts` (별칭: 단원 문제 전이 API)
 - **problemLegacySync**: `web/src/lib/server/problemLegacySync.ts` (별칭: MariaDB question_units → kg.problems 원본 동기화)
 - **ocrApi**: `web/src/lib/ocrApi.ts`
 - **officeManager**: `web/src/lib/server/officeManager.ts`
@@ -376,6 +397,8 @@
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`
 - **textbookQa**: `web/src/lib/textbookQa.ts`
 - **mathjaxHtml**: `web/src/lib/mathjaxHtml.ts` (별칭: Markdown→MathJax HTML 변환 및 MathJaxWrapper 검증기)
+- **mathOntology**: `web/src/lib/mathOntology.ts` (별칭: 수학 온톨로지 공통 상수·DTO·기본 과정 필터)
+- **radialLayout**: `web/src/lib/radialLayout.ts` (별칭: 방사형 트리 레이아웃·줌·툴팁 좌표 계산)
 - **textbookSource**: `web/src/lib/textbookSource.ts`
 - **format**: `web/src/lib/format.ts`
 - **toc**: `web/src/lib/toc.ts`

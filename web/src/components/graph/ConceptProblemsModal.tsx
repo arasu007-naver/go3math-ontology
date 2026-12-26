@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { BookOpen, ChevronDown, ChevronUp, ExternalLink, Eye, EyeOff, Lightbulb, RefreshCw, Send, Wrench, X } from "lucide-react";
+import { ArrowRightLeft, BookOpen, ChevronDown, ChevronUp, ExternalLink, Eye, EyeOff, Lightbulb, RefreshCw, Send, Wrench, X } from "lucide-react";
 import MathView from "@/components/MathView";
+import ProblemConceptTransferPanel, {
+  type ProblemTransferSuccessPayload,
+} from "@/components/math-ontology/ProblemConceptTransferPanel";
 import { api } from "@/lib/api";
 import type { ConceptProblemDTO } from "@/lib/server/kgGraphQueries";
 
@@ -30,14 +33,17 @@ function ProblemCard({
   conceptId,
   index,
   forceShowSolution,
+  onTransferred,
 }: {
   problem: ConceptProblemDTO;
   conceptId: number;
   index: number;
   forceShowSolution: boolean;
+  onTransferred: (result: ProblemTransferSuccessPayload) => void;
 }) {
   const [showSolution, setShowSolution] = useState(false);
   const [showHint, setShowHint] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [fixOpen, setFixOpen] = useState(false);
   const [fixReason, setFixReason] = useState("");
   const [fixBusy, setFixBusy] = useState(false);
@@ -157,9 +163,28 @@ function ProblemCard({
           )}
           <button
             type="button"
+            data-testid={`problem-transfer-${problem.id}`}
+            aria-expanded={transferOpen}
+            onClick={() => {
+              setFixOpen(false);
+              setFixErr(null);
+              setTransferOpen((v) => !v);
+            }}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
+              transferOpen
+                ? "border-violet-400/70 bg-violet-500/25 text-violet-100"
+                : "border-violet-500/40 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25"
+            }`}
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5" />
+            <span>개념 전이</span>
+          </button>
+          <button
+            type="button"
             data-testid={`problem-fix-request-${problem.id}`}
             disabled={fixBusy}
             onClick={() => {
+              setTransferOpen(false);
               setFixErr(null);
               setFixOpen((v) => !v);
             }}
@@ -204,6 +229,20 @@ function ProblemCard({
           <span className="text-[10px] text-gray-400">고등 연계: {problem.highSchoolLink}</span>
         )}
       </div>
+
+      {/* 인라인 개념 전이 패널 */}
+      {transferOpen && (
+        <ProblemConceptTransferPanel
+          problemId={problem.id}
+          externalId={problem.externalId}
+          fromConceptId={conceptId}
+          onCancel={() => setTransferOpen(false)}
+          onTransferred={(result) => {
+            setTransferOpen(false);
+            onTransferred(result);
+          }}
+        />
+      )}
 
       {/* 수정 요청 입력 폼 */}
       {fixOpen && (
@@ -293,56 +332,126 @@ function ProblemCard({
 /**
  * 수학 개념에 연결된 예제·개념연관문제 카드 목록을 document.body 포털 모달로 표시한다.
  */
-export default function ConceptProblemsModal({
-  conceptId,
-  conceptTitle,
-  onClose,
-}: {
+export interface ConceptProblemsModalProps {
   conceptId: number;
   conceptTitle: string;
   onClose: () => void;
-}) {
+  onProblemTransferred?: (result: ProblemTransferSuccessPayload) => void;
+}
+
+function ConceptProblemsModalInner({
+  conceptId,
+  conceptTitle,
+  onClose,
+  onProblemTransferred,
+}: ConceptProblemsModalProps) {
   const [problems, setProblems] = useState<ConceptProblemDTO[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sectionFilter, setSectionFilter] = useState<string>("all");
   const [showAllSolutions, setShowAllSolutions] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncedNotice, setSyncedNotice] = useState<string | null>(null);
+  const [transferNotice, setTransferNotice] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
-  async function fetchProblems(showSyncFeedback = false) {
-    if (showSyncFeedback) setSyncing(true);
-    setError(null);
-    try {
-      const r = await api(`/api/graph/concept-problems?conceptId=${conceptId}`);
-      const data = (await r.json()) as {
-        error?: string;
-        problems?: ConceptProblemDTO[];
-        syncedCount?: number;
-      };
-      if (!r.ok) {
-        setError(data.error || "문제 목록을 불러오지 못했습니다.");
-      } else {
-        setProblems(Array.isArray(data.problems) ? data.problems : []);
-        if ((data.syncedCount ?? 0) > 0) {
-          setSyncedNotice(`coo.qoolla.com 원본 수정 내용 ${data.syncedCount}건이 KG에 반영되었습니다.`);
-        } else if (showSyncFeedback) {
-          setSyncedNotice("MariaDB 원본과 최신 상태입니다.");
+  const loadProblems = useCallback(
+    async (
+      signal?: AbortSignal
+    ): Promise<
+      | { ok: true; problems: ConceptProblemDTO[]; syncedCount: number }
+      | { ok: false; aborted: boolean; error: string }
+    > => {
+      try {
+        const r = await api(
+          `/api/graph/concept-problems?conceptId=${conceptId}`,
+          signal ? { signal } : undefined
+        );
+        const data = (await r.json().catch(() => ({}))) as {
+          error?: string;
+          problems?: ConceptProblemDTO[];
+          syncedCount?: number;
+        };
+        if (signal?.aborted) {
+          return { ok: false, aborted: true, error: "" };
         }
+        if (!r.ok) {
+          return {
+            ok: false,
+            aborted: false,
+            error: data.error || "문제 목록을 불러오지 못했습니다.",
+          };
+        }
+        return {
+          ok: true,
+          problems: Array.isArray(data.problems) ? data.problems : [],
+          syncedCount: data.syncedCount ?? 0,
+        };
+      } catch (e) {
+        if (signal?.aborted) {
+          return { ok: false, aborted: true, error: "" };
+        }
+        return {
+          ok: false,
+          aborted: false,
+          error: e instanceof Error ? e.message : "문제 목록 조회 실패",
+        };
       }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "문제 목록 조회 실패");
-    } finally {
-      if (showSyncFeedback) setSyncing(false);
+    },
+    [conceptId]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const seq = ++requestSeqRef.current;
+
+    void loadProblems(controller.signal).then((result) => {
+      if (controller.signal.aborted || seq !== requestSeqRef.current) return;
+      if (!result.ok) {
+        if (!result.aborted) setError(result.error);
+        return;
+      }
+      setError(null);
+      setProblems(result.problems);
+      if (result.syncedCount > 0) {
+        setSyncedNotice(
+          `coo.qoolla.com 원본 수정 내용 ${result.syncedCount}건이 KG에 반영되었습니다.`
+        );
+      }
+    });
+
+    return () => controller.abort();
+  }, [loadProblems]);
+
+  async function handleSync() {
+    const seq = ++requestSeqRef.current;
+    setSyncing(true);
+    setError(null);
+    const result = await loadProblems();
+    if (seq !== requestSeqRef.current) return;
+    setSyncing(false);
+    if (!result.ok) {
+      if (!result.aborted) setError(result.error);
+      return;
+    }
+    setProblems(result.problems);
+    if (result.syncedCount > 0) {
+      setSyncedNotice(
+        `coo.qoolla.com 원본 수정 내용 ${result.syncedCount}건이 KG에 반영되었습니다.`
+      );
+    } else {
+      setSyncedNotice("MariaDB 원본과 최신 상태입니다.");
     }
   }
 
-  useEffect(() => {
-    setProblems(null);
-    setSectionFilter("all");
-    setSyncedNotice(null);
-    void fetchProblems(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conceptId]);
+  function handleProblemTransferred(result: ProblemTransferSuccessPayload) {
+    setProblems((prev) =>
+      prev ? prev.filter((p) => p.id !== result.problemId) : prev
+    );
+    setTransferNotice(
+      `${result.externalId} 예제를 '${result.toConceptTitle}' 개념으로 전이했습니다.`
+    );
+    onProblemTransferred?.(result);
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -361,11 +470,17 @@ export default function ConceptProblemsModal({
     return [...counts.entries()];
   }, [problems]);
 
+  const effectiveSectionFilter =
+    sectionFilter === "all" ||
+    sectionTypes.some(([type]) => type === sectionFilter)
+      ? sectionFilter
+      : "all";
+
   const visibleProblems = useMemo(() => {
     if (!problems) return [];
-    if (sectionFilter === "all") return problems;
-    return problems.filter((p) => p.sectionType === sectionFilter);
-  }, [problems, sectionFilter]);
+    if (effectiveSectionFilter === "all") return problems;
+    return problems.filter((p) => p.sectionType === effectiveSectionFilter);
+  }, [problems, effectiveSectionFilter]);
 
   if (typeof document === "undefined") return null;
 
@@ -399,7 +514,7 @@ export default function ConceptProblemsModal({
                   type="button"
                   onClick={() => setSectionFilter("all")}
                   className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors ${
-                    sectionFilter === "all"
+                    effectiveSectionFilter === "all"
                       ? "bg-sky-500/25 border-sky-400/50 text-sky-200"
                       : "border-white/10 text-gray-400 hover:bg-white/10"
                   }`}
@@ -412,7 +527,7 @@ export default function ConceptProblemsModal({
                     type="button"
                     onClick={() => setSectionFilter(type)}
                     className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors ${
-                      sectionFilter === type
+                      effectiveSectionFilter === type
                         ? "bg-sky-500/25 border-sky-400/50 text-sky-200"
                         : "border-white/10 text-gray-400 hover:bg-white/10"
                     }`}
@@ -427,7 +542,7 @@ export default function ConceptProblemsModal({
             <button
               type="button"
               disabled={syncing}
-              onClick={() => void fetchProblems(true)}
+              onClick={() => void handleSync()}
               title="coo.qoolla.com(MariaDB 원본) 수정 내용을 KG에 즉시 반영합니다"
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-sky-500/35 bg-sky-500/10 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
             >
@@ -457,6 +572,22 @@ export default function ConceptProblemsModal({
 
         {/* 모달 바디: 문제 카드 리스트 */}
         <div className="overflow-y-auto p-4 sm:p-5 space-y-3 flex-1">
+          {transferNotice && (
+            <div
+              data-testid="modal-transfer-notice"
+              className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-gradient-to-r from-emerald-500/15 to-violet-500/15 px-3 py-2 text-[11px] text-emerald-100"
+            >
+              <span>{transferNotice}</span>
+              <button
+                type="button"
+                aria-label="전이 알림 닫기"
+                onClick={() => setTransferNotice(null)}
+                className="shrink-0 p-0.5 rounded text-emerald-200/70 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           {syncedNotice && (
             <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-[11px] text-sky-200">
               {syncedNotice}
@@ -478,6 +609,7 @@ export default function ConceptProblemsModal({
                 conceptId={conceptId}
                 index={idx}
                 forceShowSolution={showAllSolutions}
+                onTransferred={handleProblemTransferred}
               />
             ))
           )}
@@ -486,4 +618,11 @@ export default function ConceptProblemsModal({
     </div>,
     document.body
   );
+}
+
+/**
+ * 수학 개념에 연결된 예제·개념연관문제 카드 목록을 document.body 포털 모달로 표시한다.
+ */
+export default function ConceptProblemsModal(props: ConceptProblemsModalProps) {
+  return <ConceptProblemsModalInner key={props.conceptId} {...props} />;
 }
