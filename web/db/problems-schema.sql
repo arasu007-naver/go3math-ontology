@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS kg.problems (
                             'bridge',             -- 중등★고등 연결 문제
                             'appendix_example',   -- 부록 도형 성질 예제
                             'advanced_essential', -- 심화 필수 유형 (과학고 수학불패 등)
+                            'concept_example',    -- 개념 직결 예제 (Path 1: 과목-단원-개념-예제)
                             'subject_problem',    -- 과목 직결 과목/종합문제 (cur:중학 수학 1~3 / L3-HIGH-*)
                             'chapter_problem',    -- 중·고등 대단원 직결 단원문제 (L3-MID* / L4-H*)
                             'exam'                -- 수능·모평·학평 기출 (p2c/e2c 공용)
@@ -69,6 +70,20 @@ ALTER TABLE kg.problems ADD COLUMN IF NOT EXISTS key_point_html TEXT;
 ALTER TABLE kg.problems ADD COLUMN IF NOT EXISTS hint_html      TEXT;
 ALTER TABLE kg.problems ADD COLUMN IF NOT EXISTS answer_html    TEXT NOT NULL DEFAULT '';
 ALTER TABLE kg.problems ADD COLUMN IF NOT EXISTS solution_html  TEXT NOT NULL DEFAULT '';
+
+-- 기존 설치 테이블 업그레이드(멱등): section_type CHECK 에 'concept_example' 허용
+ALTER TABLE kg.problems DROP CONSTRAINT IF EXISTS problems_section_type_check;
+ALTER TABLE kg.problems ADD CONSTRAINT problems_section_type_check CHECK (section_type IN (
+  'test',
+  'review',
+  'bridge',
+  'appendix_example',
+  'advanced_essential',
+  'concept_example',
+  'subject_problem',
+  'chapter_problem',
+  'exam'
+));
 
 CREATE INDEX IF NOT EXISTS problems_school_section_idx
   ON kg.problems (school_level, section_type)

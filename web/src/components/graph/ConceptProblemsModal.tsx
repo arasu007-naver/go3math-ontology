@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import type { ConceptProblemDTO } from "@/lib/server/kgGraphQueries";
 
 const SECTION_LABEL: Record<string, string> = {
+  concept_example: "개념 예제",
   test: "개념 완성 테스트",
   review: "영역별 총정리",
   bridge: "중등★고등 연결",
