@@ -356,14 +356,16 @@ function ConceptProblemsModalInner({
 
   const loadProblems = useCallback(
     async (
-      signal?: AbortSignal
+      opts?: { signal?: AbortSignal; refresh?: boolean }
     ): Promise<
       | { ok: true; problems: ConceptProblemDTO[]; syncedCount: number }
       | { ok: false; aborted: boolean; error: string }
     > => {
+      const signal = opts?.signal;
+      const suffix = opts?.refresh ? "&refresh=1" : "";
       try {
         const r = await api(
-          `/api/graph/concept-problems?conceptId=${conceptId}`,
+          `/api/graph/concept-problems?conceptId=${conceptId}${suffix}`,
           signal ? { signal } : undefined
         );
         const data = (await r.json().catch(() => ({}))) as {
@@ -404,7 +406,7 @@ function ConceptProblemsModalInner({
     const controller = new AbortController();
     const seq = ++requestSeqRef.current;
 
-    void loadProblems(controller.signal).then((result) => {
+    void loadProblems({ signal: controller.signal }).then((result) => {
       if (controller.signal.aborted || seq !== requestSeqRef.current) return;
       if (!result.ok) {
         if (!result.aborted) setError(result.error);
@@ -426,7 +428,7 @@ function ConceptProblemsModalInner({
     const seq = ++requestSeqRef.current;
     setSyncing(true);
     setError(null);
-    const result = await loadProblems();
+    const result = await loadProblems({ refresh: true });
     if (seq !== requestSeqRef.current) return;
     setSyncing(false);
     if (!result.ok) {

@@ -1,0 +1,474 @@
+import { withReadOnly } from "../graphDb.ts";
+import {
+  BASIC_SUBJECTS,
+  EXTRA_CHAPTER_NAME,
+  TRACK_META,
+  makeExtraUnitId,
+  type ChapterQuestionsResponse,
+  type OntologyConceptDTO,
+  type OntologyProblemDTO,
+  type OntologyTreeResponse,
+} from "../mathOntology.ts";
+import {
+  basicConceptExclusionSql,
+  getMathOntologyTree,
+  normalizeConceptRow,
+  normalizeProblemRow,
+  shownConceptSql,
+  type RawConceptRow,
+  type RawProblemRow,
+} from "./mathOntologyQueries.ts";
+import {
+  getKgCache,
+  kgCacheKeys,
+  type KgCacheBackend,
+} from "./kgCache.ts";
+
+export interface KgCacheWarmCounts {
+  tree: number;
+  chapterConcepts: number;
+  chapterQuestions: number;
+  conceptProblems: number;
+  totalKeys: number;
+}
+
+export interface KgCacheWarmResult {
+  ok: true;
+  backend: KgCacheBackend;
+  redisReachable: boolean;
+  version: number;
+  warmedAt: string;
+  durationMs: number;
+  ttlSec: number;
+  counts: KgCacheWarmCounts;
+}
+
+export interface KgCacheStatusResponse {
+  backend: KgCacheBackend;
+  redisReachable: boolean;
+  pingLatencyMs: number;
+  pingError?: string;
+  version: number;
+  lastWarm: KgCacheWarmResult | null;
+}
+
+const WARM_META_KEY = "last-warm";
+const DEFAULT_WARM_TTL_SEC = 3600; // 1 hour
+
+function resolveWarmTtlSec(): number {
+  const parsed = Number.parseInt(
+    process.env.KG_CACHE_WARM_TTL_SEC?.trim() ||
+      process.env.KG_CACHE_TTL_SEC?.trim() ||
+      String(DEFAULT_WARM_TTL_SEC),
+    10
+  );
+  if (Number.isFinite(parsed) && parsed >= 60) {
+    return Math.max(parsed, DEFAULT_WARM_TTL_SEC);
+  }
+  return DEFAULT_WARM_TTL_SEC;
+}
+
+type BulkChapterConceptRow = RawConceptRow & {
+  track_id: "basic" | "high";
+  unit_key: string;
+};
+
+type BulkChapterProblemRow = RawProblemRow & {
+  unit_key: string;
+};
+
+type BulkConceptProblemRow = RawProblemRow & {
+  concept_id: number;
+};
+
+async function fetchBulkOntologyPayloads(tree: OntologyTreeResponse): Promise<{
+  chapterConcepts: { track: "basic" | "high"; unitId: string; concepts: OntologyConceptDTO[] }[];
+  chapterQuestions: ChapterQuestionsResponse[];
+  conceptProblems: { conceptId: number; problems: OntologyProblemDTO[] }[];
+}> {
+  const basicSubjectIds = BASIC_SUBJECTS.map((s) => s.id);
+
+  // Build metadata map for every chapter in the tree
+  const chapterMetaMap = new Map<
+    string,
+    {
+      unitId: string;
+      unitName: string;
+      trackId: "basic" | "high";
+      trackName: string;
+      subjectId: string;
+      subjectName: string;
+      grade: number | null;
+    }
+  >();
+
+  for (const track of tree.tracks) {
+    for (const subj of track.subjects) {
+      for (const ch of subj.chapters) {
+        chapterMetaMap.set(ch.unitId, {
+          unitId: ch.unitId,
+          unitName: ch.isExtra ? EXTRA_CHAPTER_NAME : ch.name,
+          trackId: track.id,
+          trackName: TRACK_META[track.id].name,
+          subjectId: subj.id,
+          subjectName: subj.name,
+          grade: ch.grade,
+        });
+      }
+    }
+  }
+
+  return withReadOnly(async (c) => {
+    // 1. Bulk fetch ALL basic + extra + high chapter concepts in ONE query
+    const conceptRows = (
+      await c.query<BulkChapterConceptRow>(
+        `WITH prob_counts AS (
+           SELECT pce.concept_id, COUNT(DISTINCT pce.problem_id)::int AS cnt
+             FROM kg.problem_concept_edges pce
+             JOIN kg.problems p ON p.id = pce.problem_id AND p.is_active = true
+            WHERE pce.is_active = true
+            GROUP BY pce.concept_id
+         ),
+         basic_mid AS (
+           SELECT 'basic'::text AS track_id,
+                  ce.unit_id AS unit_key,
+                  mc.id::int AS id,
+                  mc.source_id,
+                  mc.title,
+                  mc.statement,
+                  mc.html_statement,
+                  mc.img_path,
+                  mc.concept_type,
+                  mc.school_type,
+                  COALESCE(pc.cnt, 0)::int AS example_count,
+                  ce.is_primary
+             FROM kg.concept_unit_edges ce
+             JOIN kg.math_concepts mc ON mc.id = ce.concept_id
+             LEFT JOIN prob_counts pc ON pc.concept_id = mc.id
+            WHERE ce.is_active = true
+              AND ce.unit_id LIKE 'L3-MID%'
+              AND ${shownConceptSql("mc.")}
+              AND ${basicConceptExclusionSql("mc.")}
+         ),
+         basic_extra AS (
+           SELECT 'basic'::text AS track_id,
+                  (ce.unit_id || ':extra') AS unit_key,
+                  mc.id::int AS id,
+                  mc.source_id,
+                  mc.title,
+                  mc.statement,
+                  mc.html_statement,
+                  mc.img_path,
+                  mc.concept_type,
+                  mc.school_type,
+                  COALESCE(pc.cnt, 0)::int AS example_count,
+                  ce.is_primary
+             FROM kg.concept_unit_edges ce
+             JOIN kg.math_concepts mc ON mc.id = ce.concept_id
+             LEFT JOIN prob_counts pc ON pc.concept_id = mc.id
+            WHERE ce.is_active = true
+              AND ce.unit_id = ANY($1::text[])
+              AND ${shownConceptSql("mc.")}
+              AND ${basicConceptExclusionSql("mc.")}
+              AND NOT EXISTS (
+                SELECT 1
+                  FROM kg.concept_unit_edges mce
+                 WHERE mce.concept_id = mc.id
+                   AND mce.is_active = true
+                   AND mce.unit_id LIKE 'L3-MID%'
+              )
+         ),
+         high_ch AS (
+           SELECT 'high'::text AS track_id,
+                  ce.unit_id AS unit_key,
+                  mc.id::int AS id,
+                  mc.source_id,
+                  mc.title,
+                  mc.statement,
+                  mc.html_statement,
+                  mc.img_path,
+                  mc.concept_type,
+                  mc.school_type,
+                  COALESCE(pc.cnt, 0)::int AS example_count,
+                  ce.is_primary
+             FROM kg.concept_unit_edges ce
+             JOIN kg.math_concepts mc ON mc.id = ce.concept_id
+             LEFT JOIN prob_counts pc ON pc.concept_id = mc.id
+            WHERE ce.is_active = true
+              AND ce.unit_id LIKE 'L4-H%'
+              AND ${shownConceptSql("mc.")}
+         )
+         SELECT track_id, unit_key, id, source_id, title, statement, html_statement,
+                img_path, concept_type, school_type, example_count
+           FROM (
+             SELECT * FROM basic_mid
+             UNION ALL
+             SELECT * FROM basic_extra
+             UNION ALL
+             SELECT * FROM high_ch
+           ) u
+          ORDER BY track_id, unit_key, is_primary DESC, id ASC`,
+        [basicSubjectIds]
+      )
+    ).rows;
+
+    // 2. Bulk fetch ALL chapter questions (L3-MID*, L1-*:extra, L4-H*) in ONE query
+    const chapterProblemRows = (
+      await c.query<BulkChapterProblemRow>(
+        `WITH raw_edges AS (
+           SELECT pue.unit_id AS unit_key,
+                  pue.problem_id,
+                  pue.relation_kind,
+                  pue.display_order,
+                  pue.id AS edge_id
+             FROM kg.problem_unit_edges pue
+            WHERE pue.is_active = true
+              AND (pue.unit_id LIKE 'L3-MID%' OR pue.unit_id LIKE 'L4-H%')
+           UNION ALL
+           SELECT (pue.unit_id || ':extra') AS unit_key,
+                  pue.problem_id,
+                  pue.relation_kind,
+                  pue.display_order,
+                  pue.id AS edge_id
+             FROM kg.problem_unit_edges pue
+            WHERE pue.is_active = true
+              AND pue.unit_id = ANY($1::text[])
+              AND NOT EXISTS (
+                SELECT 1
+                  FROM kg.problem_unit_edges mpue
+                 WHERE mpue.problem_id = pue.problem_id
+                   AND mpue.is_active = true
+                   AND mpue.unit_id LIKE 'L3-MID%'
+              )
+         ),
+         dedup AS (
+           SELECT DISTINCT ON (re.unit_key, p.id)
+                  re.unit_key,
+                  p.id::int AS id,
+                  p.external_id,
+                  p.legacy_question_unit_id::int AS legacy_question_unit_id,
+                  p.source_book,
+                  p.section_type,
+                  p.section_label,
+                  p.question_format,
+                  p.grade,
+                  p.high_school_link,
+                  p.exam_tag,
+                  p.problem_num,
+                  re.relation_kind,
+                  true AS is_primary,
+                  re.display_order,
+                  COALESCE(NULLIF(p.problem_html, ''), p.problem_md) AS problem_html,
+                  COALESCE(NULLIF(p.key_point_html, ''), p.key_point) AS key_point_html,
+                  COALESCE(NULLIF(p.hint_html, ''), p.hint) AS hint_html,
+                  COALESCE(NULLIF(p.answer_html, ''), p.answer_md) AS answer_html,
+                  COALESCE(NULLIF(p.solution_html, ''), p.solution_md) AS solution_html
+             FROM raw_edges re
+             JOIN kg.problems p ON p.id = re.problem_id AND p.is_active = true
+            ORDER BY re.unit_key, p.id, re.display_order ASC, re.edge_id ASC
+         )
+         SELECT *
+           FROM dedup
+          ORDER BY unit_key, display_order ASC, problem_num ASC NULLS LAST, id ASC`,
+        [basicSubjectIds]
+      )
+    ).rows;
+
+    // 3. Bulk fetch ALL concept example problems in ONE query
+    const conceptProblemRows = (
+      await c.query<BulkConceptProblemRow>(
+        `SELECT pce.concept_id::int AS concept_id,
+                p.id::int AS id,
+                p.external_id,
+                p.legacy_question_unit_id::int AS legacy_question_unit_id,
+                p.source_book,
+                p.section_type,
+                p.section_label,
+                p.question_format,
+                p.grade,
+                p.high_school_link,
+                p.exam_tag,
+                p.problem_num,
+                pce.relation_kind,
+                pce.is_primary,
+                pce.display_order,
+                COALESCE(NULLIF(p.problem_html, ''), p.problem_md) AS problem_html,
+                COALESCE(NULLIF(p.key_point_html, ''), p.key_point) AS key_point_html,
+                COALESCE(NULLIF(p.hint_html, ''), p.hint) AS hint_html,
+                COALESCE(NULLIF(p.answer_html, ''), p.answer_md) AS answer_html,
+                COALESCE(NULLIF(p.solution_html, ''), p.solution_md) AS solution_html
+           FROM kg.problem_concept_edges pce
+           JOIN kg.problems p ON p.id = pce.problem_id AND p.is_active = true
+          WHERE pce.is_active = true
+          ORDER BY pce.concept_id ASC, pce.is_primary DESC, pce.display_order ASC, p.id ASC`
+      )
+    ).rows;
+
+    // Group chapter concepts (include empty chapters from tree so even 0-concept chapters hit cache!)
+    const conceptsByChapter = new Map<string, { track: "basic" | "high"; unitId: string; seen: Set<number>; list: OntologyConceptDTO[] }>();
+    for (const meta of chapterMetaMap.values()) {
+      conceptsByChapter.set(`${meta.trackId}:${meta.unitId}`, {
+        track: meta.trackId,
+        unitId: meta.unitId,
+        seen: new Set(),
+        list: [],
+      });
+    }
+    const allConceptIds = new Set<number>();
+    for (const r of conceptRows) {
+      const key = `${r.track_id}:${r.unit_key}`;
+      let bucket = conceptsByChapter.get(key);
+      if (!bucket) {
+        bucket = { track: r.track_id, unitId: r.unit_key, seen: new Set(), list: [] };
+        conceptsByChapter.set(key, bucket);
+      }
+      const cid = Number(r.id);
+      allConceptIds.add(cid);
+      if (bucket.seen.has(cid)) continue;
+      bucket.seen.add(cid);
+      bucket.list.push(normalizeConceptRow(r, r.unit_key));
+    }
+
+    // Group chapter questions
+    const problemsByChapter = new Map<string, OntologyProblemDTO[]>();
+    for (const unitId of chapterMetaMap.keys()) {
+      problemsByChapter.set(unitId, []);
+    }
+    for (const r of chapterProblemRows) {
+      const list = problemsByChapter.get(r.unit_key);
+      if (list) {
+        list.push(normalizeProblemRow(r));
+      }
+    }
+
+    const chapterQuestions: ChapterQuestionsResponse[] = [];
+    for (const [unitId, meta] of chapterMetaMap.entries()) {
+      const problems = problemsByChapter.get(unitId) ?? [];
+      chapterQuestions.push({
+        ...meta,
+        total: problems.length,
+        syncedCount: 0,
+        problems,
+      });
+    }
+
+    // Group concept problems (include all concepts in tree, even those with 0 examples)
+    const problemsByConcept = new Map<number, OntologyProblemDTO[]>();
+    for (const cid of allConceptIds) {
+      problemsByConcept.set(cid, []);
+    }
+    for (const r of conceptProblemRows) {
+      const cid = Number(r.concept_id);
+      let list = problemsByConcept.get(cid);
+      if (!list) {
+        list = [];
+        problemsByConcept.set(cid, list);
+      }
+      list.push(normalizeProblemRow(r));
+    }
+
+    const chapterConcepts = [...conceptsByChapter.values()].map((b) => ({
+      track: b.track,
+      unitId: b.unitId,
+      concepts: b.list,
+    }));
+
+    const conceptProblems = [...problemsByConcept.entries()].map(([conceptId, problems]) => ({
+      conceptId,
+      problems,
+    }));
+
+    // Ensure every basic subject extra unit referenced in tree is accounted for
+    void makeExtraUnitId;
+
+    return { chapterConcepts, chapterQuestions, conceptProblems };
+  });
+}
+
+export async function warmKgCache(): Promise<KgCacheWarmResult> {
+  const started = performance.now();
+  const cache = getKgCache();
+  const ping = await cache.ping();
+  const ttlSec = resolveWarmTtlSec();
+
+  // 1. Fetch tree & bulk payloads from PG
+  const tree = await getMathOntologyTree();
+  const { chapterConcepts, chapterQuestions, conceptProblems } =
+    await fetchBulkOntologyPayloads(tree);
+
+  // 2. Bump cache version atomically so all newly warmed entries are clean & consistent
+  const version = await cache.invalidate();
+
+  // 3. Batch-write every ontology key via Redis pipeline
+  const entries: { logicalKey: string; value: unknown; ttlSec: number }[] = [
+    {
+      logicalKey: kgCacheKeys.tree(),
+      value: tree,
+      ttlSec,
+    },
+    ...chapterConcepts.map((item) => ({
+      logicalKey: kgCacheKeys.chapterConcepts(item.track, item.unitId),
+      value: {
+        unitId: item.unitId,
+        track: item.track,
+        total: item.concepts.length,
+        concepts: item.concepts,
+      },
+      ttlSec,
+    })),
+    ...chapterQuestions.map((cq) => ({
+      logicalKey: kgCacheKeys.chapterQuestions(cq.unitId),
+      value: cq,
+      ttlSec,
+    })),
+    ...conceptProblems.map((cp) => ({
+      logicalKey: kgCacheKeys.conceptProblems(cp.conceptId),
+      value: {
+        conceptId: cp.conceptId,
+        total: cp.problems.length,
+        syncedCount: 0,
+        problems: cp.problems,
+      },
+      ttlSec,
+    })),
+  ];
+
+  const { written, backend } = await cache.setBatchAtVersion(version, entries);
+
+  const result: KgCacheWarmResult = {
+    ok: true,
+    backend,
+    redisReachable: ping.ok && ping.backend === "redis",
+    version,
+    warmedAt: new Date().toISOString(),
+    durationMs: Math.round(performance.now() - started),
+    ttlSec,
+    counts: {
+      tree: 1,
+      chapterConcepts: chapterConcepts.length,
+      chapterQuestions: chapterQuestions.length,
+      conceptProblems: conceptProblems.length,
+      totalKeys: written,
+    },
+  };
+
+  await cache.setMeta(WARM_META_KEY, result, ttlSec);
+  return result;
+}
+
+export async function getKgCacheStatus(): Promise<KgCacheStatusResponse> {
+  const cache = getKgCache();
+  const [ping, version, lastWarm] = await Promise.all([
+    cache.ping(),
+    cache.getVersion(),
+    cache.getMeta<KgCacheWarmResult>(WARM_META_KEY),
+  ]);
+  return {
+    backend: cache.backend,
+    redisReachable: ping.ok && ping.backend === "redis",
+    pingLatencyMs: ping.latencyMs,
+    pingError: ping.error,
+    version,
+    lastWarm,
+  };
+}

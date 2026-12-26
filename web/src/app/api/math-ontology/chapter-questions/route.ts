@@ -6,43 +6,53 @@ import {
   getChapterQuestionProblemIds,
   getChapterQuestions,
 } from "@/lib/server/mathOntologyQueries";
+import { kgCached, kgCacheHeaders, kgCacheKeys } from "@/lib/server/kgCache";
 
 const Query = z.object({
   unitId: z.string().trim().min(1),
 });
 
-// GET /api/math-ontology/chapter-questions?unitId=... — 단원별 단원문제 목록
-// 조회 전 MariaDB question_units 원본 변경 사항을 동기화하며, MariaDB 미연결 시에도 정상 응답한다.
+// GET /api/math-ontology/chapter-questions?unitId=...(&refresh=1) — 단원별 단원문제 목록
+// 기본 조회는 Redis KG 캐시를 우선 사용하고, 캐시 미스 또는 refresh=1 시 MariaDB 원본 동기화 후 PG 조회·캐싱한다.
 export async function GET(request: Request) {
   const s = await requireSession();
   if (s instanceof Response) return s;
 
-  const parsed = Query.safeParse(Object.fromEntries(new URL(request.url).searchParams));
+  const searchParams = new URL(request.url).searchParams;
+  const bypassCache = searchParams.get("refresh") === "1";
+  const parsed = Query.safeParse(Object.fromEntries(searchParams));
   if (!parsed.success) {
     return Response.json({ error: "유효한 unitId 파라미터가 필요합니다." }, { status: 400 });
   }
 
   try {
-    let syncedCount = 0;
-    try {
-      const problemIds = await getChapterQuestionProblemIds(parsed.data.unitId);
-      if (problemIds.length > 0) {
-        const sync = await syncProblemsFromLegacy(pool, problemIds);
-        syncedCount = sync.updatedIds.length;
-      }
-    } catch {
-      syncedCount = 0;
-    }
+    const { unitId } = parsed.data;
+    const cached = await kgCached(
+      kgCacheKeys.chapterQuestions(unitId),
+      async () => {
+        let syncedCount = 0;
+        try {
+          const problemIds = await getChapterQuestionProblemIds(unitId);
+          if (problemIds.length > 0) {
+            const sync = await syncProblemsFromLegacy(pool, problemIds);
+            syncedCount = sync.updatedIds.length;
+          }
+        } catch {
+          syncedCount = 0;
+        }
+        return getChapterQuestions(unitId, syncedCount);
+      },
+      { ttlSec: 600, bypassCache }
+    );
 
-    const result = await getChapterQuestions(parsed.data.unitId, syncedCount);
-    if (!result) {
+    if (!cached.data) {
       return Response.json(
-        { error: `단원을 찾을 수 없습니다: ${parsed.data.unitId}` },
+        { error: `단원을 찾을 수 없습니다: ${unitId}` },
         { status: 404 }
       );
     }
 
-    return Response.json(result);
+    return Response.json(cached.data, { headers: kgCacheHeaders(cached) });
   } catch (e) {
     return Response.json(
       { error: e instanceof Error ? e.message : String(e) },

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireSession } from "@/lib/server/auth";
 import { writeWorkLog } from "@/lib/server/workLog";
 import { ProblemTransferError, transferProblemConcept } from "@/lib/server/problemConceptTransfer";
+import { invalidateKgCache } from "@/lib/server/kgCache";
 
 const Body = z.object({
   problemId: z.number().int().positive(),
@@ -38,6 +39,7 @@ export async function POST(request: Request) {
       },
       { writeLog: writeWorkLog }
     );
+    await invalidateKgCache();
     return Response.json(result);
   } catch (e) {
     if (e instanceof ProblemTransferError) {

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireSession } from "@/lib/server/auth";
 import { searchOntologyConcepts } from "@/lib/server/mathOntologyQueries";
+import { kgCached, kgCacheHeaders, kgCacheKeys } from "@/lib/server/kgCache";
 
 const Query = z.object({
   q: z.string().trim().min(1),
@@ -13,7 +14,9 @@ export async function GET(request: Request) {
   const s = await requireSession();
   if (s instanceof Response) return s;
 
-  const rawParams = Object.fromEntries(new URL(request.url).searchParams);
+  const searchParams = new URL(request.url).searchParams;
+  const bypassCache = searchParams.get("refresh") === "1";
+  const rawParams = Object.fromEntries(searchParams);
   if (!rawParams.q || !rawParams.q.trim()) {
     const track = rawParams.track === "basic" || rawParams.track === "high" ? rawParams.track : "all";
     return Response.json({ q: "", track, total: 0, items: [] });
@@ -28,17 +31,21 @@ export async function GET(request: Request) {
   }
 
   try {
-    const items = await searchOntologyConcepts(
-      parsed.data.q,
-      parsed.data.track,
-      parsed.data.limit
+    const { q, track, limit } = parsed.data;
+    const cached = await kgCached(
+      kgCacheKeys.search(track, limit, q),
+      async () => {
+        const items = await searchOntologyConcepts(q, track, limit);
+        return {
+          q,
+          track,
+          total: items.length,
+          items,
+        };
+      },
+      { ttlSec: 300, bypassCache }
     );
-    return Response.json({
-      q: parsed.data.q,
-      track: parsed.data.track,
-      total: items.length,
-      items,
-    });
+    return Response.json(cached.data, { headers: kgCacheHeaders(cached) });
   } catch (e) {
     return Response.json(
       { error: e instanceof Error ? e.message : String(e) },

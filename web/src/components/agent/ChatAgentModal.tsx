@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Check, Copy, Eye, EyeOff, MessageCircle, Trash2, X } from "lucide-react";
+import { Check, Copy, Database, Eye, EyeOff, Loader2, MessageCircle, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { INSTAGRAM_TOKEN_CHANGED_EVENT } from "@/lib/instagramOAuthTypes";
 import { handleInstagramMessage } from "@/lib/instagramPopupFlow";
@@ -23,6 +23,44 @@ type InstagramTokenStatusResponse = {
   };
 };
 
+type KgCacheWarmSummary = {
+  ok: true;
+  backend: "redis" | "memory";
+  redisReachable: boolean;
+  version: number;
+  warmedAt: string;
+  durationMs: number;
+  ttlSec: number;
+  counts: {
+    tree: number;
+    chapterConcepts: number;
+    chapterQuestions: number;
+    conceptProblems: number;
+    totalKeys: number;
+  };
+};
+
+type KgCacheStatusPayload = {
+  backend: "redis" | "memory";
+  redisReachable: boolean;
+  pingLatencyMs: number;
+  pingError?: string;
+  version: number;
+  lastWarm: KgCacheWarmSummary | null;
+};
+
+function formatTimeShort(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString("ko-KR", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
 function maskToken(token: string): string {
   if (token.length <= 16) return "••••••••";
   return `${token.slice(0, 10)}••••••••${token.slice(-6)}`;
@@ -37,6 +75,10 @@ export default function ChatAgentModal({ open, onClose }: { open: boolean; onClo
   const [igError, setIgError] = useState<string | null>(null);
   const [showRawToken, setShowRawToken] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [cacheBusy, setCacheBusy] = useState(false);
+  const [cacheError, setCacheError] = useState<string | null>(null);
+  const [cacheStatus, setCacheStatus] = useState<KgCacheStatusPayload | null>(null);
+  const [lastWarm, setLastWarm] = useState<KgCacheWarmSummary | null>(null);
   const popupTimerRef = useRef<number | null>(null);
   const popupRef = useRef<Window | null>(null);
 
@@ -56,6 +98,18 @@ export default function ChatAgentModal({ open, onClose }: { open: boolean; onClo
         setHasAppSecret(data.config?.hasAppSecret ?? true);
       } catch {
         // ignore initial status fetch failure
+      }
+    })();
+    void (async () => {
+      try {
+        const res = await api("/api/math-ontology/cache-warm");
+        if (!res.ok || cancelled) return;
+        const data = (await res.json().catch(() => null)) as KgCacheStatusPayload | null;
+        if (cancelled || !data) return;
+        setCacheStatus(data);
+        if (data.lastWarm) setLastWarm(data.lastWarm);
+      } catch {
+        // ignore initial cache status fetch failure
       }
     })();
     return () => {
@@ -135,6 +189,36 @@ export default function ChatAgentModal({ open, onClose }: { open: boolean; onClo
     }
   }
 
+  async function handleCacheKg() {
+    if (cacheBusy) return;
+    setCacheBusy(true);
+    setCacheError(null);
+    try {
+      const res = await api("/api/math-ontology/cache-warm", { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as
+        | KgCacheWarmSummary
+        | { error?: string };
+      if (!res.ok || !("ok" in data)) {
+        setCacheError(
+          ("error" in data && data.error) || `KG 캐싱 실패 (HTTP ${res.status})`
+        );
+      } else {
+        setLastWarm(data);
+        setCacheStatus((prev) => ({
+          backend: data.backend,
+          redisReachable: data.redisReachable,
+          pingLatencyMs: prev?.pingLatencyMs ?? 0,
+          version: data.version,
+          lastWarm: data,
+        }));
+      }
+    } catch {
+      setCacheError("KG 캐싱 실패 (네트워크 오류)");
+    } finally {
+      setCacheBusy(false);
+    }
+  }
+
   if (!open) return null;
 
   return (
@@ -176,7 +260,77 @@ export default function ChatAgentModal({ open, onClose }: { open: boolean; onClo
             >
               {igLoading ? "instagram 로그인 중…" : "instagram token"}
             </button>
+            <button
+              type="button"
+              data-testid="chat-agent-cache-kg"
+              onClick={() => void handleCacheKg()}
+              disabled={cacheBusy}
+              title="Knowledge Graph DB 전체를 Redis에 일괄 캐싱합니다"
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
+                lastWarm?.redisReachable
+                  ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-100 hover:bg-emerald-500/30"
+                  : "border-sky-500/40 bg-sky-500/15 text-sky-100 hover:bg-sky-500/25"
+              } disabled:opacity-50`}
+            >
+              {cacheBusy ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Database className="w-3 h-3" />
+              )}
+              <span>{cacheBusy ? "Cache KG 중…" : "Cache KG"}</span>
+            </button>
           </div>
+
+          {cacheError && (
+            <p data-testid="chat-agent-cache-kg-error" className="text-[11px] text-red-400 break-words">
+              {cacheError}
+            </p>
+          )}
+
+          {(lastWarm || cacheStatus) && (
+            <div
+              data-testid="chat-agent-cache-kg-box"
+              className="rounded-lg border border-white/10 bg-black/35 p-2.5 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-sky-300 flex items-center gap-1">
+                  <Database className="w-3 h-3" />
+                  <span>KG Redis Cache</span>
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${
+                    (lastWarm?.redisReachable ?? cacheStatus?.redisReachable)
+                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                      : "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                  }`}
+                >
+                  {(lastWarm?.redisReachable ?? cacheStatus?.redisReachable)
+                    ? `REDIS v${lastWarm?.version ?? cacheStatus?.version ?? 0}`
+                    : `MEMORY v${lastWarm?.version ?? cacheStatus?.version ?? 0}`}
+                </span>
+              </div>
+              {lastWarm ? (
+                <>
+                  <p className="text-[10px] text-gray-200 leading-relaxed">
+                    총 <strong className="text-white">{lastWarm.counts.totalKeys.toLocaleString()}</strong>개 키 캐싱 완료{" "}
+                    <span className="text-gray-400">
+                      ({(lastWarm.durationMs / 1000).toFixed(2)}s · {formatTimeShort(lastWarm.warmedAt)})
+                    </span>
+                  </p>
+                  <p className="text-[10px] text-gray-400">
+                    트리 {lastWarm.counts.tree} · 단원개념 {lastWarm.counts.chapterConcepts} · 단원문제{" "}
+                    {lastWarm.counts.chapterQuestions} · 개념예제 {lastWarm.counts.conceptProblems}
+                  </p>
+                </>
+              ) : (
+                <p className="text-[10px] text-gray-400">
+                  {cacheStatus?.redisReachable
+                    ? `Redis 연결됨 (${cacheStatus.pingLatencyMs}ms) · Cache KG 버튼으로 전체 적재`
+                    : `Redis 미연결${cacheStatus?.pingError ? ` (${cacheStatus.pingError})` : ""} · 인메모리 폴백`}
+                </p>
+              )}
+            </div>
+          )}
 
           {!hasAppSecret && (
             <p className="text-[11px] text-amber-300/90 leading-relaxed">

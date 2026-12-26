@@ -51,9 +51,7 @@ export async function withReadOnly<T>(fn: (c: PoolClient) => Promise<T>): Promis
   await ensureSchema();
   const c = await pool.connect();
   try {
-    await c.query("BEGIN READ ONLY");
-    await c.query("SET LOCAL statement_timeout = '5s'");
-    await c.query("SET LOCAL search_path = kg");
+    await c.query("BEGIN READ ONLY; SET LOCAL statement_timeout = '5s'; SET LOCAL search_path = kg");
     return await fn(c);
   } finally {
     await c.query("ROLLBACK").catch(() => {});

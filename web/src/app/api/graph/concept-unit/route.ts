@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireSession } from "@/lib/server/auth";
 import { moveConceptUnit } from "@/lib/server/conceptUnit";
 import { OverrideError } from "@/lib/server/l2oOverride";
+import { invalidateKgCache } from "@/lib/server/kgCache";
 
 const Body = z.object({
   conceptId: z.number().int().positive(),
@@ -16,7 +17,9 @@ export async function POST(request: Request) {
   const body = Body.safeParse(await request.json().catch(() => null));
   if (!body.success) return Response.json({ error: body.error.issues[0]?.message ?? "잘못된 요청입니다.", issues: body.error.issues }, { status: 400 });
   try {
-    return Response.json(await moveConceptUnit(body.data.conceptId, body.data.unitId, body.data.reason || null, s.user.email || s.user.name));
+    const result = await moveConceptUnit(body.data.conceptId, body.data.unitId, body.data.reason || null, s.user.email || s.user.name);
+    await invalidateKgCache();
+    return Response.json(result);
   } catch (e) {
     if (e instanceof OverrideError) return Response.json({ error: e.message }, { status: e.status });
     return Response.json({ error: `단원 변경 실패: ${e instanceof Error ? e.message : String(e)}` }, { status: 500 });

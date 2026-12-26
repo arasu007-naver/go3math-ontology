@@ -305,69 +305,49 @@ export function buildMathOntologyTree(input: {
   };
 }
 
+type KgTableFlags = {
+  mc: boolean;
+  cue: boolean;
+  prob: boolean;
+  pce: boolean;
+  pue: boolean;
+};
+
+let cachedTableFlags: KgTableFlags | null = null;
+
+async function getKgTableFlags(
+  c: { query: <T>(sql: string) => Promise<{ rows: T[] }> }
+): Promise<KgTableFlags> {
+  if (cachedTableFlags) return cachedTableFlags;
+  const row = (
+    await c.query<KgTableFlags>(`
+      SELECT to_regclass('kg.math_concepts') IS NOT NULL AS mc,
+             to_regclass('kg.concept_unit_edges') IS NOT NULL AS cue,
+             to_regclass('kg.problems') IS NOT NULL AS prob,
+             to_regclass('kg.problem_concept_edges') IS NOT NULL AS pce,
+             to_regclass('kg.problem_unit_edges') IS NOT NULL AS pue
+    `)
+  ).rows[0];
+  // Cache once all core tables exist so we don't pay a remote RTT per request.
+  if (row && row.mc && row.cue && row.prob && row.pce && row.pue) {
+    cachedTableFlags = row;
+  }
+  return row ?? { mc: false, cue: false, prob: false, pce: false, pue: false };
+}
+
 export async function getMathOntologyTree(): Promise<OntologyTreeResponse> {
   const basicIds = BASIC_SUBJECTS.map((s) => s.id);
   const highIds = HIGH_SUBJECTS.map((s) => s.id);
 
   return withReadOnly(async (c) => {
-    const reg = (
-      await c.query<{ mc: boolean; cue: boolean; prob: boolean; pue: boolean }>(`
-        SELECT to_regclass('kg.math_concepts') IS NOT NULL AS mc,
-               to_regclass('kg.concept_unit_edges') IS NOT NULL AS cue,
-               to_regclass('kg.problems') IS NOT NULL AS prob,
-               to_regclass('kg.problem_unit_edges') IS NOT NULL AS pue
-      `)
-    ).rows[0];
+    const reg = await getKgTableFlags(c);
 
-    const basicChapters = (
-      await c.query<RawBasicChapterRow>(
-        `SELECT e1.src AS subject_id,
-                n.id AS chapter_id,
-                COALESCE(n.props->>'name', n.id) AS chapter_name,
-                CASE WHEN n.props->>'grade' ~ '^[0-9]+$' THEN (n.props->>'grade')::int END AS grade,
-                COALESCE((n.props->>'order')::int, 0) AS ord
-           FROM kg.edges e1
-           JOIN kg.edges e2 ON e2.src = e1.dst AND e2.type = 'HAS_CHILD'
-           JOIN kg.nodes n ON n.id = e2.dst
-          WHERE e1.type = 'HAS_CHILD'
-            AND e1.src = ANY($1::text[])
-            AND e1.dst LIKE 'L2-%-PRE'
-            AND n.type = 'level'
-            AND n.id LIKE 'L3-MID%'
-          ORDER BY (n.props->>'grade')::int ASC NULLS LAST,
-                   COALESCE((n.props->>'order')::int, 0) ASC,
-                   n.id ASC`,
-        [basicIds]
-      )
-    ).rows;
+    const hasConcepts = reg.mc && reg.cue;
+    const hasProblems = reg.prob && reg.pue;
 
-    const highChapters = (
-      await c.query<RawHighChapterRow>(
-        `SELECT e.src AS subject_id,
-                n.id AS chapter_id,
-                COALESCE(n.props->>'name', n.id) AS chapter_name,
-                COALESCE((n.props->>'order')::int, 0) AS ord
-           FROM kg.edges e
-           JOIN kg.nodes n ON n.id = e.dst
-          WHERE e.type = 'HAS_CHILD'
-            AND e.src = ANY($1::text[])
-            AND n.type = 'level'
-            AND n.id LIKE 'L4-H%'
-          ORDER BY COALESCE((n.props->>'order')::int, 0) ASC,
-                   n.id ASC`,
-        [highIds]
-      )
-    ).rows;
-
-    let basicConceptCounts: RawCountRow[] = [];
-    let extraConceptCounts: RawCountRow[] = [];
-    let highConceptCounts: RawCountRow[] = [];
-    let distinctBasicConcepts = 0;
-    let distinctHighConcepts = 0;
-
-    if (reg.mc && reg.cue) {
-      basicConceptCounts = (
-        await c.query<RawCountRow>(`
+    const conceptCtes = hasConcepts
+      ? `
+        basic_concept_counts AS (
           SELECT ce.unit_id AS key, COUNT(DISTINCT mc.id)::int AS n
             FROM kg.concept_unit_edges ce
             JOIN kg.math_concepts mc ON mc.id = ce.concept_id
@@ -376,32 +356,25 @@ export async function getMathOntologyTree(): Promise<OntologyTreeResponse> {
              AND ${shownConceptSql("mc.")}
              AND ${basicConceptExclusionSql("mc.")}
            GROUP BY ce.unit_id
-        `)
-      ).rows;
-
-      extraConceptCounts = (
-        await c.query<RawCountRow>(
-          `SELECT ce.unit_id AS key, COUNT(DISTINCT mc.id)::int AS n
-             FROM kg.concept_unit_edges ce
-             JOIN kg.math_concepts mc ON mc.id = ce.concept_id
-            WHERE ce.is_active = true
-              AND ce.unit_id = ANY($1::text[])
-              AND ${shownConceptSql("mc.")}
-              AND ${basicConceptExclusionSql("mc.")}
-              AND NOT EXISTS (
-                SELECT 1
-                  FROM kg.concept_unit_edges mce
-                 WHERE mce.concept_id = mc.id
-                   AND mce.is_active = true
-                   AND mce.unit_id LIKE 'L3-MID%'
-              )
-            GROUP BY ce.unit_id`,
-          [basicIds]
-        )
-      ).rows;
-
-      highConceptCounts = (
-        await c.query<RawCountRow>(`
+        ),
+        extra_concept_counts AS (
+          SELECT ce.unit_id AS key, COUNT(DISTINCT mc.id)::int AS n
+            FROM kg.concept_unit_edges ce
+            JOIN kg.math_concepts mc ON mc.id = ce.concept_id
+           WHERE ce.is_active = true
+             AND ce.unit_id = ANY($1::text[])
+             AND ${shownConceptSql("mc.")}
+             AND ${basicConceptExclusionSql("mc.")}
+             AND NOT EXISTS (
+               SELECT 1
+                 FROM kg.concept_unit_edges mce
+                WHERE mce.concept_id = mc.id
+                  AND mce.is_active = true
+                  AND mce.unit_id LIKE 'L3-MID%'
+             )
+           GROUP BY ce.unit_id
+        ),
+        high_concept_counts AS (
           SELECT ce.unit_id AS key, COUNT(DISTINCT mc.id)::int AS n
             FROM kg.concept_unit_edges ce
             JOIN kg.math_concepts mc ON mc.id = ce.concept_id
@@ -409,92 +382,144 @@ export async function getMathOntologyTree(): Promise<OntologyTreeResponse> {
              AND ce.unit_id LIKE 'L4-H%'
              AND ${shownConceptSql("mc.")}
            GROUP BY ce.unit_id
-        `)
-      ).rows;
-
-      distinctBasicConcepts = (
-        await c.query<{ n: number }>(
-          `SELECT COUNT(DISTINCT mc.id)::int AS n
-             FROM kg.concept_unit_edges ce
-             JOIN kg.math_concepts mc ON mc.id = ce.concept_id
-            WHERE ce.is_active = true
-              AND (ce.unit_id LIKE 'L3-MID%' OR ce.unit_id = ANY($1::text[]))
-              AND ${shownConceptSql("mc.")}
-              AND ${basicConceptExclusionSql("mc.")}`,
-          [basicIds]
-        )
-      ).rows[0].n;
-
-      distinctHighConcepts = (
-        await c.query<{ n: number }>(`
+        ),
+        distinct_basic_concepts AS (
+          SELECT COUNT(DISTINCT mc.id)::int AS n
+            FROM kg.concept_unit_edges ce
+            JOIN kg.math_concepts mc ON mc.id = ce.concept_id
+           WHERE ce.is_active = true
+             AND (ce.unit_id LIKE 'L3-MID%' OR ce.unit_id = ANY($1::text[]))
+             AND ${shownConceptSql("mc.")}
+             AND ${basicConceptExclusionSql("mc.")}
+        ),
+        distinct_high_concepts AS (
           SELECT COUNT(DISTINCT mc.id)::int AS n
             FROM kg.concept_unit_edges ce
             JOIN kg.math_concepts mc ON mc.id = ce.concept_id
            WHERE ce.is_active = true
              AND ce.unit_id LIKE 'L4-H%'
              AND ${shownConceptSql("mc.")}
-        `)
-      ).rows[0].n;
-    }
+        ),`
+      : `
+        basic_concept_counts AS (SELECT NULL::text AS key, 0::int AS n WHERE false),
+        extra_concept_counts AS (SELECT NULL::text AS key, 0::int AS n WHERE false),
+        high_concept_counts AS (SELECT NULL::text AS key, 0::int AS n WHERE false),
+        distinct_basic_concepts AS (SELECT 0::int AS n),
+        distinct_high_concepts AS (SELECT 0::int AS n),`;
 
-    let basicProblemCounts: RawCountRow[] = [];
-    let extraProblemCounts: RawCountRow[] = [];
-    let highProblemCounts: RawCountRow[] = [];
-
-    if (reg.prob && reg.pue) {
-      basicProblemCounts = (
-        await c.query<RawCountRow>(`
+    const problemCtes = hasProblems
+      ? `
+        basic_problem_counts AS (
           SELECT pue.unit_id AS key, COUNT(DISTINCT p.id)::int AS n
             FROM kg.problem_unit_edges pue
             JOIN kg.problems p ON p.id = pue.problem_id AND p.is_active = true
            WHERE pue.is_active = true
              AND pue.unit_id LIKE 'L3-MID%'
            GROUP BY pue.unit_id
-        `)
-      ).rows;
-
-      extraProblemCounts = (
-        await c.query<RawCountRow>(
-          `SELECT pue.unit_id AS key, COUNT(DISTINCT p.id)::int AS n
-             FROM kg.problem_unit_edges pue
-             JOIN kg.problems p ON p.id = pue.problem_id AND p.is_active = true
-            WHERE pue.is_active = true
-              AND pue.unit_id = ANY($1::text[])
-              AND NOT EXISTS (
-                SELECT 1
-                  FROM kg.problem_unit_edges mpue
-                 WHERE mpue.problem_id = pue.problem_id
-                   AND mpue.is_active = true
-                   AND mpue.unit_id LIKE 'L3-MID%'
-              )
-            GROUP BY pue.unit_id`,
-          [basicIds]
-        )
-      ).rows;
-
-      highProblemCounts = (
-        await c.query<RawCountRow>(`
+        ),
+        extra_problem_counts AS (
+          SELECT pue.unit_id AS key, COUNT(DISTINCT p.id)::int AS n
+            FROM kg.problem_unit_edges pue
+            JOIN kg.problems p ON p.id = pue.problem_id AND p.is_active = true
+           WHERE pue.is_active = true
+             AND pue.unit_id = ANY($1::text[])
+             AND NOT EXISTS (
+               SELECT 1
+                 FROM kg.problem_unit_edges mpue
+                WHERE mpue.problem_id = pue.problem_id
+                  AND mpue.is_active = true
+                  AND mpue.unit_id LIKE 'L3-MID%'
+             )
+           GROUP BY pue.unit_id
+        ),
+        high_problem_counts AS (
           SELECT pue.unit_id AS key, COUNT(DISTINCT p.id)::int AS n
             FROM kg.problem_unit_edges pue
             JOIN kg.problems p ON p.id = pue.problem_id AND p.is_active = true
            WHERE pue.is_active = true
              AND pue.unit_id LIKE 'L4-H%'
            GROUP BY pue.unit_id
-        `)
-      ).rows;
-    }
+        )`
+      : `
+        basic_problem_counts AS (SELECT NULL::text AS key, 0::int AS n WHERE false),
+        extra_problem_counts AS (SELECT NULL::text AS key, 0::int AS n WHERE false),
+        high_problem_counts AS (SELECT NULL::text AS key, 0::int AS n WHERE false)`;
+
+    // Consolidated single-roundtrip CTE query for the entire ontology tree
+    const row = (
+      await c.query<{
+        basic_chapters: RawBasicChapterRow[];
+        high_chapters: RawHighChapterRow[];
+        basic_concept_counts: RawCountRow[];
+        extra_concept_counts: RawCountRow[];
+        high_concept_counts: RawCountRow[];
+        distinct_basic_concepts: number;
+        distinct_high_concepts: number;
+        basic_problem_counts: RawCountRow[];
+        extra_problem_counts: RawCountRow[];
+        high_problem_counts: RawCountRow[];
+      }>(
+        `WITH
+         basic_chapters AS (
+           SELECT e1.src AS subject_id,
+                  n.id AS chapter_id,
+                  COALESCE(n.props->>'name', n.id) AS chapter_name,
+                  CASE WHEN n.props->>'grade' ~ '^[0-9]+$' THEN (n.props->>'grade')::int END AS grade,
+                  COALESCE((n.props->>'order')::int, 0) AS ord
+             FROM kg.edges e1
+             JOIN kg.edges e2 ON e2.src = e1.dst AND e2.type = 'HAS_CHILD'
+             JOIN kg.nodes n ON n.id = e2.dst
+            WHERE e1.type = 'HAS_CHILD'
+              AND e1.src = ANY($1::text[])
+              AND e1.dst LIKE 'L2-%-PRE'
+              AND n.type = 'level'
+              AND n.id LIKE 'L3-MID%'
+            ORDER BY (n.props->>'grade')::int ASC NULLS LAST,
+                     COALESCE((n.props->>'order')::int, 0) ASC,
+                     n.id ASC
+         ),
+         high_chapters AS (
+           SELECT e.src AS subject_id,
+                  n.id AS chapter_id,
+                  COALESCE(n.props->>'name', n.id) AS chapter_name,
+                  COALESCE((n.props->>'order')::int, 0) AS ord
+             FROM kg.edges e
+             JOIN kg.nodes n ON n.id = e.dst
+            WHERE e.type = 'HAS_CHILD'
+              AND e.src = ANY($2::text[])
+              AND n.type = 'level'
+              AND n.id LIKE 'L4-H%'
+            ORDER BY COALESCE((n.props->>'order')::int, 0) ASC,
+                     n.id ASC
+         ),
+         ${conceptCtes}
+         ${problemCtes}
+         SELECT
+           COALESCE((SELECT json_agg(row_to_json(basic_chapters)) FROM basic_chapters), '[]'::json) AS basic_chapters,
+           COALESCE((SELECT json_agg(row_to_json(high_chapters)) FROM high_chapters), '[]'::json) AS high_chapters,
+           COALESCE((SELECT json_agg(row_to_json(basic_concept_counts)) FROM basic_concept_counts), '[]'::json) AS basic_concept_counts,
+           COALESCE((SELECT json_agg(row_to_json(extra_concept_counts)) FROM extra_concept_counts), '[]'::json) AS extra_concept_counts,
+           COALESCE((SELECT json_agg(row_to_json(high_concept_counts)) FROM high_concept_counts), '[]'::json) AS high_concept_counts,
+           COALESCE((SELECT n FROM distinct_basic_concepts LIMIT 1), 0)::int AS distinct_basic_concepts,
+           COALESCE((SELECT n FROM distinct_high_concepts LIMIT 1), 0)::int AS distinct_high_concepts,
+           COALESCE((SELECT json_agg(row_to_json(basic_problem_counts)) FROM basic_problem_counts), '[]'::json) AS basic_problem_counts,
+           COALESCE((SELECT json_agg(row_to_json(extra_problem_counts)) FROM extra_problem_counts), '[]'::json) AS extra_problem_counts,
+           COALESCE((SELECT json_agg(row_to_json(high_problem_counts)) FROM high_problem_counts), '[]'::json) AS high_problem_counts`,
+        [basicIds, highIds]
+      )
+    ).rows[0];
 
     return buildMathOntologyTree({
-      basicChapters,
-      highChapters,
-      basicConceptCounts,
-      basicProblemCounts,
-      extraConceptCounts,
-      extraProblemCounts,
-      highConceptCounts,
-      highProblemCounts,
-      distinctBasicConcepts,
-      distinctHighConcepts,
+      basicChapters: row.basic_chapters ?? [],
+      highChapters: row.high_chapters ?? [],
+      basicConceptCounts: row.basic_concept_counts ?? [],
+      basicProblemCounts: row.basic_problem_counts ?? [],
+      extraConceptCounts: row.extra_concept_counts ?? [],
+      extraProblemCounts: row.extra_problem_counts ?? [],
+      highConceptCounts: row.high_concept_counts ?? [],
+      highProblemCounts: row.high_problem_counts ?? [],
+      distinctBasicConcepts: row.distinct_basic_concepts ?? 0,
+      distinctHighConcepts: row.distinct_high_concepts ?? 0,
     });
   });
 }
@@ -581,14 +606,7 @@ export async function getChapterConcepts(
   track: OntologyTrackId
 ): Promise<OntologyConceptDTO[]> {
   return withReadOnly(async (c) => {
-    const reg = (
-      await c.query<{ mc: boolean; cue: boolean; prob: boolean; pce: boolean }>(`
-        SELECT to_regclass('kg.math_concepts') IS NOT NULL AS mc,
-               to_regclass('kg.concept_unit_edges') IS NOT NULL AS cue,
-               to_regclass('kg.problems') IS NOT NULL AS prob,
-               to_regclass('kg.problem_concept_edges') IS NOT NULL AS pce
-      `)
-    ).rows[0];
+    const reg = await getKgTableFlags(c);
     if (!reg.mc || !reg.cue) return [];
 
     const built = buildChapterConceptsSql(unitId, track, reg.prob && reg.pce);
@@ -631,12 +649,7 @@ export function buildChapterProblemsWhereSql(unitId: string): { whereSql: string
 
 export async function getChapterQuestionProblemIds(unitId: string): Promise<number[]> {
   return withReadOnly(async (c) => {
-    const reg = (
-      await c.query<{ prob: boolean; pue: boolean }>(`
-        SELECT to_regclass('kg.problems') IS NOT NULL AS prob,
-               to_regclass('kg.problem_unit_edges') IS NOT NULL AS pue
-      `)
-    ).rows[0];
+    const reg = await getKgTableFlags(c);
     if (!reg.prob || !reg.pue) return [];
 
     const { whereSql, params } = buildChapterProblemsWhereSql(unitId);
@@ -756,12 +769,7 @@ export async function getChapterQuestions(
       return null;
     }
 
-    const reg = (
-      await c.query<{ prob: boolean; pue: boolean }>(`
-        SELECT to_regclass('kg.problems') IS NOT NULL AS prob,
-               to_regclass('kg.problem_unit_edges') IS NOT NULL AS pue
-      `)
-    ).rows[0];
+    const reg = await getKgTableFlags(c);
 
     let problems: OntologyProblemDTO[] = [];
     if (reg.prob && reg.pue) {
@@ -899,14 +907,7 @@ export async function searchOntologyConcepts(
   const highIds = HIGH_SUBJECTS.map((s) => s.id);
 
   return withReadOnly(async (c) => {
-    const reg = (
-      await c.query<{ mc: boolean; cue: boolean; prob: boolean; pce: boolean }>(`
-        SELECT to_regclass('kg.math_concepts') IS NOT NULL AS mc,
-               to_regclass('kg.concept_unit_edges') IS NOT NULL AS cue,
-               to_regclass('kg.problems') IS NOT NULL AS prob,
-               to_regclass('kg.problem_concept_edges') IS NOT NULL AS pce
-      `)
-    ).rows[0];
+    const reg = await getKgTableFlags(c);
     if (!reg.mc || !reg.cue) return [];
 
     const exampleCountExpr =

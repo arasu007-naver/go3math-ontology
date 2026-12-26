@@ -45,7 +45,7 @@
 
 ## 공용 UI
 
-- **ChatAgentModal**: `web/src/components/agent/ChatAgentModal.tsx` (별칭: ChatAgentFab, Chat Agent FAB)
+- **ChatAgentModal**: `web/src/components/agent/ChatAgentModal.tsx` (별칭: ChatAgentFab, Chat Agent FAB, Cache KG 버튼)
 - **ConceptSearchFormModal**: `web/src/components/agent/ConceptSearchFormModal.tsx` (별칭: 개념 검색 모달)
 - **AgentChat**: `web/src/components/AgentChat.tsx`
 - **AppHeader**: `web/src/components/AppHeader.tsx`
@@ -230,6 +230,9 @@
 - **jevSelector**: `web/src/lib/server/selectors/jev.ts`
 - **selectorCommon**: `web/src/lib/server/selectors/common.ts`
 - **graphDb**: `web/src/lib/graphDb.ts`
+- **kgCache**: `web/src/lib/server/kgCache.ts` (별칭: KG Redis 캐시 어댑터, 버전 키 무효화, 인메모리 폴백)
+- **kgCacheWarm**: `web/src/lib/server/kgCacheWarm.ts` (별칭: KG DB 전체 Redis 일괄 캐싱, warmKgCache, getKgCacheStatus)
+- **mathOntologyCacheWarmRoute**: `web/src/app/api/math-ontology/cache-warm/route.ts` (별칭: KG Redis 캐시 상태 조회·일괄 적재 API)
 - **dictionaryDb**: `web/src/lib/dictionaryDb.ts`
 - **legacyDb**: `web/src/lib/server/legacyDb.ts`
 - **kgGraphQueries**: `web/src/lib/server/kgGraphQueries.ts`

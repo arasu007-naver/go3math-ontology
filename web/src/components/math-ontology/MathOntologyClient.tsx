@@ -94,12 +94,17 @@ export default function MathOntologyClient() {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Ref to avoid stale closure duplicates for lazy fetches
+  // Refs to avoid stale closure duplicates for lazy fetches and stable callbacks
   const chapterConceptsRef = useRef(chapterConceptsMap);
+  const expandedIdsRef = useRef(expandedIds);
 
   useEffect(() => {
     chapterConceptsRef.current = chapterConceptsMap;
   }, [chapterConceptsMap]);
+
+  useEffect(() => {
+    expandedIdsRef.current = expandedIds;
+  }, [expandedIds]);
 
   useEffect(() => {
     return () => {
@@ -258,7 +263,7 @@ export default function MathOntologyClient() {
   const handleToggleChapter = useCallback(
     async (chapter: OntologyChapterDTO) => {
       const nodeId = `chapter:${chapter.id}`;
-      if (expandedIds.has(nodeId)) {
+      if (expandedIdsRef.current.has(nodeId)) {
         setExpandedIds((prev) => {
           const next = new Set(prev);
           next.delete(nodeId);
@@ -273,7 +278,14 @@ export default function MathOntologyClient() {
         return next;
       });
     },
-    [expandedIds, ensureChapterConcepts]
+    [ensureChapterConcepts]
+  );
+
+  const handleToggleChapterSync = useCallback(
+    (chapter: OntologyChapterDTO) => {
+      void handleToggleChapter(chapter);
+    },
+    [handleToggleChapter]
   );
 
   const handleRequestConceptFix = useCallback(
@@ -320,6 +332,13 @@ export default function MathOntologyClient() {
       }
     },
     [showToast]
+  );
+
+  const handleRequestConceptFixSync = useCallback(
+    (concept: OntologyConceptDTO) => {
+      void handleRequestConceptFix(concept);
+    },
+    [handleRequestConceptFix]
   );
 
   const handleOpenConceptCard = useCallback(
@@ -713,9 +732,9 @@ export default function MathOntologyClient() {
             focusToken={focusToken}
             onToggleTrack={handleToggleTrack}
             onToggleSubject={handleToggleSubject}
-            onToggleChapter={(ch) => void handleToggleChapter(ch)}
+            onToggleChapter={handleToggleChapterSync}
             onOpenConceptCard={handleOpenConceptCard}
-            onRequestConceptFix={(concept) => void handleRequestConceptFix(concept)}
+            onRequestConceptFix={handleRequestConceptFixSync}
             onOpenQuestionDock={handleOpenQuestionDock}
             onClickChapterProblems={handleClickChapterProblems}
             onResetExpansion={handleResetExpansion}

@@ -7,6 +7,7 @@ import {
   syncProblemByLegacyUnitId,
   syncProblemsFromLegacy,
 } from "@/lib/server/problemLegacySync";
+import { invalidateKgCache } from "@/lib/server/kgCache";
 
 const Body = z.object({
   conceptId: z.number().int().positive().optional(),
@@ -23,12 +24,18 @@ export async function POST(request: Request) {
 
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return Response.json({ error: "유효한 conceptId, problemId, 또는 legacyQuestionUnitId 가 필요합니다." }, { status: 400 });
+    return Response.json(
+      { error: "유효한 conceptId, problemId, 또는 legacyQuestionUnitId 가 필요합니다." },
+      { status: 400 }
+    );
   }
 
   const { conceptId, problemId, legacyQuestionUnitId } = parsed.data;
   if (!conceptId && !problemId && !legacyQuestionUnitId) {
-    return Response.json({ error: "동기화 대상을 1개 이상 지정해야 합니다." }, { status: 400 });
+    return Response.json(
+      { error: "동기화 대상을 1개 이상 지정해야 합니다." },
+      { status: 400 }
+    );
   }
 
   const conceptSync = conceptId ? await syncConceptFromLegacy(pool, conceptId) : null;
@@ -45,6 +52,10 @@ export async function POST(request: Request) {
     };
   } else if (conceptId) {
     problemSync = await syncConceptProblemsFromLegacy(pool, conceptId);
+  }
+
+  if (conceptSync?.updated || (problemSync?.updatedIds.length ?? 0) > 0) {
+    await invalidateKgCache();
   }
 
   return Response.json({
