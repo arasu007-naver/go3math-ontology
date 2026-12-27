@@ -1,11 +1,15 @@
 // 단원 간 선수관계 시험 적용: 몇 단원만 판정해 제안(proposals.csv)과 재현율·사용량(summary.json)을 낸다. DB 에는 저장하지 않는다.
 // 사용: npm run concept-cross:trial -- --units L4-HCAL1-01,L4-HCAL1-03 --out <폴더> (--dry-run | --paid)
+// --dry-run 의 결과 파일은 이름에 -dry 가 붙는다. 채점한 proposals.csv 가 있으면 덮어쓰지 않고 멈춘다.
 // 단원 판정은 <폴더>/judgement-<단원>.json 에 남기고 다시 실행하면 재사용한다(유료 호출을 되풀이하지 않는다).
 import fs from "node:fs";
 import path from "node:path";
 import pg from "pg";
 import { planCross, priorUnits } from "../src/lib/conceptCross.ts";
-import { buildProposalsCsv, buildSummary, parseTrialArgs, type GoldPair, type Proposal, type UnitRun, type Verdict } from "../src/lib/conceptCrossTrial.ts";
+import {
+  assertNotScored, buildProposalsCsv, buildSummary, isJevDown, missingKeys, parseTrialArgs,
+  type GoldPair, type Proposal, type UnitRun, type Verdict,
+} from "../src/lib/conceptCrossTrial.ts";
 import type { Edge } from "../src/lib/conceptOrder.ts";
 import type { CrossConcept, CrossDeps, CrossJudgement } from "../src/lib/server/conceptCross.ts";
 import type { Usage } from "../src/lib/server/conceptOrder.ts";
@@ -59,8 +63,20 @@ async function assertReadOnly(db: Pick<pg.Client, "query">, name: string): Promi
   if (r.rows[0].default_transaction_read_only !== "on") throw new Error(`${name} 연결이 읽기 전용이 아닙니다. 중단합니다.`);
 }
 
+function checkScored(file: string): void {
+  if (fs.existsSync(file)) assertNotScored(fs.readFileSync(file, "utf8"));
+}
+
 async function main(): Promise<void> {
   const { units, out, dryRun } = parseTrialArgs(process.argv.slice(2));
+  const suffix = dryRun ? "-dry" : "";
+  const csvFile = path.join(out, `proposals${suffix}.csv`);
+  // 연결이나 모델 호출 전에 확인한다
+  if (!dryRun) {
+    const missing = missingKeys(process.env);
+    if (missing.length) throw new Error(`환경 변수가 없습니다: ${missing.join(", ")}`);
+    checkScored(csvFile);
+  }
 
   // 이 스크립트가 여는 모든 연결(서버 모듈의 공용 Pool 포함)을 읽기 전용으로. 서버 모듈을 import 하기 전에 정한다.
   process.env.PGOPTIONS = [process.env.PGOPTIONS, "-c default_transaction_read_only=on"].filter(Boolean).join(" ");
@@ -113,6 +129,13 @@ async function main(): Promise<void> {
             return deps.jev(prior, target);
           },
         });
+        // 판정 파일을 남기면 다시 실행해도 미정인 채로 재사용되므로 저장하지 않는다
+        if (isJevDown(judgement)) {
+          throw new Error(
+            `\n!!! [${unitId}] JEV 판정이 모두 실패했습니다 (미정 ${judgement.undecided}쌍). JEV 를 확인하세요.\n` +
+              `이 단원의 판정은 저장하지 않고 중단합니다. 이 단원에서 쓴 사용량: ${JSON.stringify(usage)}`
+          );
+        }
         saved = { unitId, judgement, usage, jevCalls };
         // 쓰다 끊긴 파일을 재사용하지 않도록 다 쓴 뒤에 이름을 바꾼다
         fs.writeFileSync(`${file}.tmp`, JSON.stringify(saved, null, 2));
@@ -120,6 +143,9 @@ async function main(): Promise<void> {
       }
 
       const { judgement } = saved;
+      if (judgement.undecided > 0) {
+        console.warn(`\n!!! [${unitId}] 경고: JEV 미정 ${judgement.undecided}쌍. 이 쌍들은 제안에서 빠집니다.\n`);
+      }
       const plan = planCross({
         existing: [...existing, ...accepted],
         agreed: judgement.agreed,
@@ -157,8 +183,9 @@ async function main(): Promise<void> {
       return { src, srcTitle: a.title, srcUnit: a.unit, dst, dstTitle: b.title, dstUnit: b.unit, verdict };
     });
     const summary = buildSummary({ dryRun, units: runs, proposals, gold, existing, unitsWithPrior });
-    fs.writeFileSync(path.join(out, "proposals.csv"), buildProposalsCsv(rows));
-    fs.writeFileSync(path.join(out, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
+    if (!dryRun) checkScored(csvFile); // 판정하는 동안 채점했을 수 있다
+    fs.writeFileSync(csvFile, buildProposalsCsv(rows));
+    fs.writeFileSync(path.join(out, `summary${suffix}.json`), `${JSON.stringify(summary, null, 2)}\n`);
 
     const { recall, recallAgreedOnly } = summary;
     console.log(

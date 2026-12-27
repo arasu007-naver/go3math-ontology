@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildProposalsCsv, buildSummary, parseTrialArgs, type GoldPair, type Proposal, type UnitRun } from "./conceptCrossTrial.ts";
+import {
+  assertNotScored, buildProposalsCsv, buildSummary, isJevDown, missingKeys, parseTrialArgs, TRIAL_USAGE, type GoldPair, type Proposal, type UnitRun,
+} from "./conceptCrossTrial.ts";
 
 const ARGS = ["--units", "L4-HCAL1-03,L4-HCAL1-01", "--out", "out"];
 
@@ -88,4 +90,58 @@ test("buildSummary: 잰 단원이 없으면 어림은 비어 있다", () => {
   const s = buildSummary({ dryRun: true, units: [unit("C", { hasPrior: false })], proposals: [], gold: [], existing: [], unitsWithPrior: 10 });
   assert.equal(s.dryRun, true);
   assert.deepEqual(s.estimate, { units: 10, measuredUnits: 0, models: [], jevCalls: 0 });
+});
+
+const csv = (...lines: string[]) => lines.join("\r\n");
+
+test("assertNotScored: 맞음 칸이 모두 비어 있으면 통과", () => {
+  assert.doesNotThrow(() => assertNotScored(buildProposalsCsv([row(), row({ srcTitle: 'a,"b"\nc' })])));
+  assert.doesNotThrow(() => assertNotScored(buildProposalsCsv([])));
+  // 스프레드시트가 다시 저장한 모양: BOM 없음, LF 나 CR, 전부 따옴표, 짧은 줄, 빈 줄
+  assert.doesNotThrow(() => assertNotScored('"앞 개념","맞음"\n"a","  "\n"b"\n\n'));
+  assert.doesNotThrow(() => assertNotScored("앞 개념,맞음\ra,\r"));
+});
+
+test("assertNotScored: 채점한 줄이 있으면 개수를 알리고 멈춘다", () => {
+  const scored = buildProposalsCsv([row(), row()]).replaceAll("합의,\r\n", "합의,O\r\n");
+  assert.throws(() => assertNotScored(scored), /채점한 줄이 2개/);
+  // 따옴표 안의 쉼표·줄바꿈 뒤에 있는 맞음 칸도 읽는다
+  assert.throws(() => assertNotScored(csv("\uFEFF앞 개념,맞음", '"x,""y""\r\n,z",X', "")), /채점한 줄이 1개/);
+  // 열 순서가 바뀌어도 머리글로 찾는다
+  assert.throws(() => assertNotScored(csv("맞음,앞 개념", "0,a")), /채점한 줄이 1개/);
+});
+
+test("assertNotScored: 읽을 수 없거나 맞음 열이 없으면 멈춘다", () => {
+  for (const bad of ["", csv("앞 개념,판정", "a,합의"), "앞 개념;맞음\na;O\n", "\uFFFD\uFFFD,\uFFFD\n"]) {
+    assert.throws(() => assertNotScored(bad), /맞음 열이 없습니다/);
+  }
+  for (const bad of ['맞음\n"a', '맞음\n"a"b', '맞음\na"b']) assert.throws(() => assertNotScored(bad), /CSV 형식이 올바르지 않습니다/);
+});
+
+test("missingKeys: 없거나 빈 변수 이름만 알려준다", () => {
+  assert.deepEqual(missingKeys({}), ["GEMINI_API_KEY", "ANTHROPIC_API_KEY", "JEV_API_KEY 또는 JEV_KEY"]);
+  assert.deepEqual(missingKeys({ GEMINI_API_KEY: "", ANTHROPIC_API_KEY: "  ", JEV_API_KEY: "" }), missingKeys({}));
+  assert.deepEqual(missingKeys({ GEMINI_API_KEY: "g", ANTHROPIC_API_KEY: "a", JEV_KEY: "j" }), []);
+  assert.deepEqual(missingKeys({ GEMINI_API_KEY: "g", ANTHROPIC_API_KEY: "a", JEV_API_KEY: "j" }), []);
+  assert.deepEqual(missingKeys({ GEMINI_API_KEY: "g", JEV_KEY: "j" }), ["ANTHROPIC_API_KEY"]);
+});
+
+test("isJevDown: 분쟁이 있고 모두 미정일 때만", () => {
+  const review = [{ edge: [1, 2] as [number, number], gemini: true, claude: false }];
+  assert.equal(isJevDown({ review: [], jevNone: 0, undecided: 0 }), false);
+  assert.equal(isJevDown({ review: [], jevNone: 0, undecided: 1 }), true);
+  assert.equal(isJevDown({ review: [], jevNone: 0, undecided: 3 }), true);
+  assert.equal(isJevDown({ review, jevNone: 0, undecided: 3 }), false);
+  assert.equal(isJevDown({ review: [], jevNone: 1, undecided: 3 }), false);
+});
+
+test("buildSummary: 미정 합계를 맨 위에 둔다", () => {
+  const s = buildSummary({
+    dryRun: false, units: [unit("A", { undecided: 2 }), unit("B", { undecided: 1 })], proposals: [], gold: [], existing: [], unitsWithPrior: 2,
+  });
+  assert.equal(s.undecided, 3);
+});
+
+test("사용법: 프롬프트를 고치면 새 폴더가 필요하다고 알린다", () => {
+  assert.match(TRIAL_USAGE, /프롬프트를 고친 뒤에는 새 폴더/);
 });

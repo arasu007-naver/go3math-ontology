@@ -33,7 +33,21 @@ export type UnitRun = {
 
 export const TRIAL_USAGE = `사용법: npm run concept-cross:trial -- --units <단원 id,...> --out <폴더> (--dry-run | --paid)
   --dry-run  모델을 부르지 않고 가짜 응답으로 전체 흐름을 확인합니다.
-  --paid     유료 모델을 부릅니다.`;
+  --paid     유료 모델을 부릅니다. API 키가 필요합니다.
+같은 --out 의 judgement 파일은 재사용합니다. 프롬프트를 고친 뒤에는 새 폴더를 지정하세요.`;
+
+// 유료 실행에 필요한데 없거나 빈 환경 변수의 이름. 값은 돌려주지 않는다.
+export function missingKeys(env: Record<string, string | undefined>): string[] {
+  const has = (name: string) => Boolean(env[name]?.trim());
+  const missing = ["GEMINI_API_KEY", "ANTHROPIC_API_KEY"].filter((name) => !has(name));
+  if (!has("JEV_API_KEY") && !has("JEV_KEY")) missing.push("JEV_API_KEY 또는 JEV_KEY");
+  return missing;
+}
+
+// JEV 에 보낸 쌍(review + jevNone + undecided)이 있는데 모두 미정이면 JEV 가 멈춘 것으로 본다.
+export function isJevDown(j: { review: unknown[]; jevNone: number; undecided: number }): boolean {
+  return j.undecided > 0 && j.review.length === 0 && j.jevNone === 0;
+}
 
 export function parseTrialArgs(argv: string[]): { units: string[]; out: string; dryRun: boolean } {
   const fail = (reason: string): never => {
@@ -75,6 +89,37 @@ export function buildProposalsCsv(rows: Proposal[]): string {
   return `\uFEFF${lines.map((cells) => `${cells.map(csvCell).join(",")}\r\n`).join("")}`;
 }
 
+// 따옴표·쉼표·줄바꿈이 있는 CSV 를 읽는다. 줄바꿈은 CRLF, LF, CR. 형식이 깨졌으면 null.
+function parseCsv(text: string): string[][] | null {
+  const cell = /("(?:[^"]|"")*"|[^",\r\n]*)(,|\r\n|\r|\n|$)/y;
+  const src = text.replace(/^\uFEFF/, "");
+  const rows: string[][] = [];
+  let row: string[] = [];
+  while (cell.lastIndex < src.length || row.length) {
+    const m = cell.exec(src);
+    if (!m) return null;
+    const [, raw, end] = m;
+    row.push(raw.startsWith('"') ? raw.slice(1, -1).replaceAll('""', '"') : raw);
+    if (end !== ",") {
+      rows.push(row);
+      row = [];
+    }
+  }
+  return rows;
+}
+
+// 사람이 채점한 proposals.csv 는 덮어쓰지 않는다. 읽을 수 없어 확인하지 못해도 멈춘다.
+export function assertNotScored(csv: string): void {
+  const stop = (reason: string): never => {
+    throw new Error(`${reason} 덮어쓰지 않도록 중단합니다. 파일을 옮기거나 다른 --out 폴더를 지정하세요.`);
+  };
+  const rows = parseCsv(csv) ?? stop("기존 proposals.csv 의 CSV 형식이 올바르지 않습니다.");
+  const columns = (rows[0] ?? []).flatMap((name, i) => (name.trim() === "맞음" ? [i] : []));
+  if (!columns.length) stop("기존 proposals.csv 에 맞음 열이 없습니다.");
+  const scored = rows.slice(1).filter((r) => columns.some((i) => r[i]?.trim())).length;
+  if (scored) stop(`기존 proposals.csv 에 채점한 줄이 ${scored}개 있습니다.`);
+}
+
 type ModelUsage = { model: string; calls: number; input: number; output: number };
 
 function sumUsage(usage: Usage[]): ModelUsage[] {
@@ -108,6 +153,7 @@ export function buildSummary(i: {
 
   return {
     dryRun: i.dryRun,
+    undecided: i.units.reduce((n, u) => n + u.undecided, 0),
     units: i.units.map(({ unitId, reused, candidates, agreed, jevNone, undecided, cycles, redundant }) => ({
       unitId, reused, candidates, agreed, jevNone, undecided, cycles, redundant,
     })),
