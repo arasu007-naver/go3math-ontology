@@ -52,7 +52,8 @@
 - **BookBars**: `web/src/components/BookBars.tsx`
 - **GraphForm**: `web/src/components/GraphForm.tsx`
 - **MathView**: `web/src/components/MathView.tsx`
-- **QuestionCard**: `web/src/components/math-ontology/QuestionCard.tsx` (별칭: 문제 카드, 해답 펼치기, 문제 수정 요청, 단원 전이)
+- **QuestionCard**: `web/src/components/math-ontology/QuestionCard.tsx` (별칭: 문제 카드, 해답 펼치기, 단계별 풀이, 문제 수정 요청, 단원 전이)
+- **DefaultPlayScriptDock**: `web/src/components/math-ontology/DefaultPlayScriptDock.tsx` (별칭: 단계별 스스로 풀이 Dock, 1/3 우측 Dock, 3슬롯 중앙 포커스)
 - **ChapterQuestionsClient**: `web/src/components/math-ontology/ChapterQuestionsClient.tsx` (별칭: 단원 문제 클라이언트, 단원 전이)
 - **MathOntologyClient**: `web/src/components/math-ontology/MathOntologyClient.tsx` (별칭: 수학 온톨로지 클라이언트, 개념 검색·방사형 차트·왼쪽 개념 카드 스택·오른쪽 예제 Dock 쉘)
 - **ImageSourceModal**: `web/src/components/md-viewer/ImageSourceModal.tsx` (별칭: 이미지 소스 모달)
@@ -152,6 +153,7 @@
 - **c2w-worklog.sql**: `web/db/c2w-worklog.sql`
 - **problems-schema.sql**: `web/db/problems-schema.sql` (별칭: 중·고등 통합 문제·계층구조 1·2 KG 스키마)
 - **db-setup-problems**: `web/scripts/db-setup-problems.mjs` (별칭: 문제·계층구조 1·2 스키마 DDL 적용)
+- **db-setup-default-play-script**: `web/scripts/db-setup-default-play-script.mjs` (별칭: MariaDB default_play_script DDL 적용, `web/db/default-play-script-mariadb.sql`)
 - **db-import-middle-kg**: `web/scripts/db-import-middle-kg.ts` (별칭: 중등 3종 통합 온톨로지 MariaDB·KG 적재)
 - **db-fix-html-images**: `web/scripts/db-fix-html-images.ts` (별칭: MariaDB·PG 잔여 Markdown 이미지→<img> 전환 및 본문 960px·해답 420px 너비 표준화)
 - **c2w-schema.md**: `docs/c2w-schema.md`
@@ -374,6 +376,8 @@
 - **chunk-solutions CLI**: `web/scripts/chunk-solutions.mjs` (별칭: 풀이 호흡 청킹 배치, Index-Only Gemini Batch + JEV)
 - **solutionChunker**: `web/scripts/lib/solutionChunker.mjs` (별칭: tokenizeSolution, validateSolutionChunks, buildJevQualityBody)
 - **solutionChunkerTest**: `web/scripts/lib/solutionChunker.test.mjs`
+- **defaultPlayScript**: `web/src/lib/server/defaultPlayScript.ts` (별칭: getDefaultPlayScript, MariaDB default_play_script 조회)
+- **defaultPlayScriptRoute**: `web/src/app/api/default-play-script/[questionUnitId]/route.ts` (별칭: GET /api/default-play-script/:questionUnitId)
 - **agentPrompt**: `web/src/lib/server/agentPrompt.ts`
 - **agentQuery**: `web/src/lib/server/agentQuery.ts`
 - **agentTemplates**: `web/src/lib/server/agentTemplates.ts`

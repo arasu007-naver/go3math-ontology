@@ -7,10 +7,12 @@ import {
   ChevronUp,
   ExternalLink,
   Lightbulb,
+  Play,
   Send,
   Wrench,
 } from "lucide-react";
 import MathView from "@/components/MathView";
+import DefaultPlayScriptDock from "@/components/math-ontology/DefaultPlayScriptDock";
 import ProblemUnitTransferPanel, {
   type ProblemUnitTransferSuccessPayload,
 } from "@/components/math-ontology/ProblemUnitTransferPanel";
@@ -51,6 +53,7 @@ function QuestionCardInner({
     open: boolean;
   } | null>(null);
   const [showHint, setShowHint] = useState(false);
+  const [playDockOpen, setPlayDockOpen] = useState(false);
   const [fixOpen, setFixOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [fixReason, setFixReason] = useState("");
@@ -216,6 +219,23 @@ function QuestionCardInner({
             )}
             <span>{showSolution ? "해답 접기" : "해답 펼치기"}</span>
           </button>
+
+          {problem.legacyQuestionUnitId != null && (
+            <button
+              type="button"
+              data-testid={`open-play-script-${problem.id}`}
+              aria-expanded={playDockOpen}
+              onClick={() => setPlayDockOpen((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
+                playDockOpen
+                  ? "border-teal-400/60 bg-teal-500/25 text-teal-100"
+                  : "border-teal-500/35 bg-teal-500/10 text-teal-200 hover:bg-teal-500/20"
+              }`}
+            >
+              <Play className="w-3.5 h-3.5 shrink-0" />
+              <span>단계별 풀이</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -428,6 +448,13 @@ function QuestionCardInner({
             <p className="text-xs text-gray-400">등록된 해답이 없습니다.</p>
           )}
         </div>
+      )}
+      {playDockOpen && problem.legacyQuestionUnitId != null && (
+        <DefaultPlayScriptDock
+          questionUnitId={problem.legacyQuestionUnitId}
+          title={`#${index + 1} 단계별 풀이 (원본 #${problem.legacyQuestionUnitId})`}
+          onClose={() => setPlayDockOpen(false)}
+        />
       )}
     </article>
   );

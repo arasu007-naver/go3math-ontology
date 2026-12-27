@@ -15,6 +15,7 @@
     "db:p2c": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-setup-p2c.mjs",
     "db:c2w": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-setup-c2w.mjs",
     "db:setup-problems": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-setup-problems.mjs",
+    "db:default-play-script": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-setup-default-play-script.mjs",
     "db:import-middle-kg": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-middle-kg.ts",
     "test:md-viewer": "node --experimental-strip-types --test \"src/lib/mdViewer.test.ts\" \"src/lib/imageSource.test.ts\" \"src/lib/imageDownload.test.ts\" \"src/lib/comicPrompts.test.ts\" \"src/lib/mdPdfOptions.test.ts\"",
     "test:l2o": "node --experimental-strip-types --test \"src/lib/l2o/*.test.ts\"",

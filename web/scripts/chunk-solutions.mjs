@@ -12,6 +12,7 @@
 //   4) 특정 모델 지정 / 활성 문항만:
 //      node scripts/chunk-solutions.mjs --model=gemini-3-flash --only-active --batch-size=500
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -119,6 +120,8 @@ function parseArgs(argv) {
     out: path.join(REPO_DIR, "output", "solution-chunks", "results.jsonl"),
     dryRun: false,
     overwrite: false,
+    writeDb: true, // 기본: MariaDB default_play_script 에 자동 저장 (--no-write-db 로 끌 수 있음)
+    importJsonl: null, // 기존 JSONL 파일을 default_play_script 에 일괄 적재
     budgetUsd: null,
   };
 
@@ -126,8 +129,11 @@ function parseArgs(argv) {
     if (arg === "--dry-run") opts.dryRun = true;
     else if (arg === "--only-active") opts.onlyActive = true;
     else if (arg === "--overwrite") opts.overwrite = true;
+    else if (arg === "--write-db") opts.writeDb = true;
+    else if (arg === "--no-write-db") opts.writeDb = false;
     else if (arg === "--no-explicit-cache") opts.explicitCache = false;
     else if (arg === "--explicit-cache") opts.explicitCache = true;
+    else if (arg.startsWith("--import-jsonl=")) opts.importJsonl = path.resolve(process.cwd(), arg.slice(15));
     else if (arg.startsWith("--env=")) opts.envFile = arg.slice(6);
     else if (arg.startsWith("--mode=")) opts.mode = arg.slice(7);
     else if (arg.startsWith("--model=")) opts.model = arg.slice(8);
@@ -167,6 +173,8 @@ function parseArgs(argv) {
   --no-explicit-cache      Explicit cachedContents 생성 건너뛰고 Implicit 캐시만 사용
   --budget-usd=20          추정/누적 비용 상한(USD) 초과 시 중단
   --out=<path>             결과 JSONL 경로 (기본: ../output/solution-chunks/results.jsonl)
+  --no-write-db            MariaDB default_play_script 저장 건너뛰기 (기본: 자동 저장)
+  --import-jsonl=<path>    이미 생성된 JSONL 파일을 MariaDB default_play_script 로 일괄 적재
   --overwrite              기존 결과 무시하고 처음부터 다시 실행
   --env=<path>             특정 .env 파일 경로 지정
 `);
@@ -457,7 +465,9 @@ async function verifyWithJev({ apiKey, apiUrl, jevModel, id, rawSolution, chunks
   }
 }
 
-// ---------------- MariaDB 조회 (READ ONLY) ----------------
+// ---------------- MariaDB 조회 & default_play_script 저장 ----------------
+
+const sha256 = (s) => crypto.createHash("sha256").update(s, "utf8").digest("hex");
 
 async function fetchQuestionUnits({ dsn, onlyActive, limit, offset, ids }) {
   const conn = await mysql.createConnection({ uri: dsn, connectTimeout: 15000 });
@@ -477,15 +487,137 @@ async function fetchQuestionUnits({ dsn, onlyActive, limit, offset, ids }) {
       args.push(limit, offset);
     }
     const [rows] = await conn.query(sql, args);
-    return rows.map((r) => ({
-      id: Number(r.id),
-      isOn: Number(r.is_on) === 1,
-      imgPath: r.img_path ?? null,
-      rawSolution: String(r.raw_note_statement),
-    }));
+    return rows.map((r) => {
+      const rawSolution = String(r.raw_note_statement);
+      return {
+        id: Number(r.id),
+        isOn: Number(r.is_on) === 1,
+        imgPath: r.img_path ?? null,
+        rawSolution,
+        rawNoteHash: sha256(rawSolution),
+      };
+    });
   } finally {
     await conn.end();
   }
+}
+
+async function ensureDefaultPlayScriptTable(dsn) {
+  const sqlPath = path.join(WEB_DIR, "db", "default-play-script-mariadb.sql");
+  const ddl = fs.readFileSync(sqlPath, "utf8");
+  const conn = await mysql.createConnection({ uri: dsn, connectTimeout: 15000 });
+  try {
+    await conn.query(ddl);
+  } finally {
+    await conn.end();
+  }
+}
+
+async function fetchExistingDbHashes(dsn) {
+  const conn = await mysql.createConnection({ uri: dsn, connectTimeout: 15000 });
+  await conn.query("SET SESSION TRANSACTION READ ONLY");
+  try {
+    const [rows] = await conn.query(
+      "SELECT question_unit_id, raw_note_hash, validation_ok FROM default_play_script"
+    );
+    const map = new Map();
+    for (const r of rows) {
+      if (Number(r.validation_ok) === 1) {
+        map.set(Number(r.question_unit_id), String(r.raw_note_hash));
+      }
+    }
+    return map;
+  } catch {
+    return new Map();
+  } finally {
+    await conn.end();
+  }
+}
+
+async function upsertDefaultPlayScripts(dsn, records) {
+  if (records.length === 0) return 0;
+  const conn = await mysql.createConnection({ uri: dsn, connectTimeout: 15000 });
+  try {
+    const BATCH = 100;
+    let saved = 0;
+    for (let i = 0; i < records.length; i += BATCH) {
+      const slice = records.slice(i, i + BATCH);
+      const placeholders = slice.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)").join(", ");
+      const values = [];
+      for (const r of slice) {
+        const jev = r.jev ?? {};
+        values.push(
+          Number(r.id),
+          String(r.rawNoteHash),
+          Number(r.chunkCount ?? r.chunks.length),
+          JSON.stringify(r.chunks),
+          r.starts ? JSON.stringify(r.starts) : null,
+          String(r.source ?? "unknown"),
+          r.model ?? null,
+          r.validation?.ok === false ? 0 : 1,
+          r.validation?.warnings?.length ? JSON.stringify(r.validation.warnings) : null,
+          jev.model ?? null,
+          jev.introSplit ?? null,
+          jev.introSplitConf ?? null,
+          jev.breathRhythm ?? null,
+          jev.breathRhythmConf ?? null
+        );
+      }
+      await conn.query(
+        `INSERT INTO default_play_script (
+          question_unit_id, raw_note_hash, chunk_count, chunks_json, starts_json,
+          source, model, validation_ok, validation_warnings_json,
+          jev_model, jev_intro_split, jev_intro_split_conf, jev_breath_rhythm, jev_breath_rhythm_conf, is_active
+        ) VALUES ${placeholders}
+        ON DUPLICATE KEY UPDATE
+          raw_note_hash = VALUES(raw_note_hash),
+          chunk_count = VALUES(chunk_count),
+          chunks_json = VALUES(chunks_json),
+          starts_json = VALUES(starts_json),
+          source = VALUES(source),
+          model = VALUES(model),
+          validation_ok = VALUES(validation_ok),
+          validation_warnings_json = VALUES(validation_warnings_json),
+          jev_model = VALUES(jev_model),
+          jev_intro_split = VALUES(jev_intro_split),
+          jev_intro_split_conf = VALUES(jev_intro_split_conf),
+          jev_breath_rhythm = VALUES(jev_breath_rhythm),
+          jev_breath_rhythm_conf = VALUES(jev_breath_rhythm_conf),
+          is_active = 1`,
+        values
+      );
+      saved += slice.length;
+    }
+    return saved;
+  } finally {
+    await conn.end();
+  }
+}
+
+async function importJsonlToDb(dsn, jsonlPath) {
+  if (!fs.existsSync(jsonlPath)) {
+    throw new Error(`JSONL 파일을 찾을 수 없습니다: ${jsonlPath}`);
+  }
+  await ensureDefaultPlayScriptTable(dsn);
+  const byId = new Map();
+  for (const line of fs.readFileSync(jsonlPath, "utf8").split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    try {
+      const rec = JSON.parse(line);
+      if (rec?.id != null && Array.isArray(rec.chunks)) {
+        byId.set(Number(rec.id), rec);
+      }
+    } catch {
+      // ignore malformed line
+    }
+  }
+  const records = [...byId.values()];
+  // rawNoteHash 누락 시 chunks 원문 합으로 채움 (Index-Only 는 100% 원문 동일)
+  for (const r of records) {
+    if (!r.rawNoteHash) r.rawNoteHash = sha256(r.chunks.join(""));
+  }
+  const saved = await upsertDefaultPlayScripts(dsn, records);
+  console.log(`[Import] ${jsonlPath} → MariaDB default_play_script: ${saved}건 적재 완료`);
 }
 
 // ---------------- JSONL 체크포인트 입출력 ----------------
@@ -590,9 +722,20 @@ async function main() {
   const jevModel = opts.jevModel || process.env.JEV_MODEL || "jev-latest";
 
   if (!dsn) throw new Error("MARIADB_DSN (또는 LEGACY_MARIADB_URL) 이 .env 에 설정되어 있지 않습니다.");
+
+  // JSONL → MariaDB default_play_script 단독 적재 모드
+  if (opts.importJsonl) {
+    await importJsonlToDb(dsn, opts.importJsonl);
+    return;
+  }
+
   if (!opts.dryRun && !geminiApiKey) throw new Error("GEMINI_API_KEY 가 .env 에 설정되어 있지 않습니다.");
   if (!opts.dryRun && opts.jev !== "off" && !jevApiKey) {
     throw new Error("JEV_API_KEY (또는 JEV_KEY) 가 .env 에 설정되어 있지 않습니다. (--jev=off 로 비활성화 가능)");
+  }
+
+  if (!opts.dryRun && opts.writeDb) {
+    await ensureDefaultPlayScriptTable(dsn);
   }
 
   console.log("=== Solution Chunking Pipeline (Index-Only + Gemini Batch + Prompt Cache + JEV) ===");
@@ -604,6 +747,7 @@ async function main() {
     onlyActive: opts.onlyActive,
     batchSize: opts.batchSize,
     explicitCache: opts.explicitCache,
+    writeDb: !opts.dryRun && opts.writeDb,
     out: opts.out,
   });
 
@@ -620,10 +764,16 @@ async function main() {
     await fsp.unlink(opts.out);
   }
   const completedIds = opts.overwrite ? new Set() : loadCompletedIds(opts.out);
-  const pendingRows = allRows.filter((r) => !completedIds.has(r.id));
+  const existingDbHashes = opts.overwrite || !opts.writeDb ? new Map() : await fetchExistingDbHashes(dsn);
+  const pendingRows = allRows.filter((r) => {
+    if (completedIds.has(r.id)) return false;
+    const dbHash = existingDbHashes.get(r.id);
+    if (dbHash && dbHash === r.rawNoteHash) return false;
+    return true;
+  });
 
   console.log(
-    `[DB] 조회 ${allRows.length}건 / 기완료 스킵 ${completedIds.size}건 / 처리 대상 ${pendingRows.length}건`
+    `[DB] 조회 ${allRows.length}건 / 기완료 스킵 ${allRows.length - pendingRows.length}건 (JSONL=${completedIds.size}, DB동일해시=${existingDbHashes.size}) / 처리 대상 ${pendingRows.length}건`
   );
   if (pendingRows.length === 0) {
     console.log("처리할 문항이 없습니다. 종료합니다.");
@@ -724,6 +874,7 @@ async function main() {
       stats.singleUnit++;
       return {
         id: it.id,
+        rawNoteHash: it.rawNoteHash,
         source: "single_unit",
         model: null,
         starts: [0],
@@ -735,6 +886,9 @@ async function main() {
       };
     });
     await appendJsonl(opts.out, records);
+    if (opts.writeDb) {
+      await upsertDefaultPlayScripts(dsn, records);
+    }
   }
 
   // 3. Explicit Context Cache 생성 (실패 시 Implicit Prefix Cache 자동 폴백)
@@ -814,6 +968,7 @@ async function main() {
         rawSolution: it.rawSolution,
         record: {
           id: it.id,
+          rawNoteHash: it.rawNoteHash,
           source,
           model: res?.modelVersion ?? model,
           starts: applied.starts,
@@ -855,10 +1010,11 @@ async function main() {
       });
     }
 
-    await appendJsonl(
-      opts.out,
-      finalized.map((f) => f.record)
-    );
+    const recordsToSave = finalized.map((f) => f.record);
+    await appendJsonl(opts.out, recordsToSave);
+    if (opts.writeDb) {
+      await upsertDefaultPlayScripts(dsn, recordsToSave);
+    }
   }
 
   try {
