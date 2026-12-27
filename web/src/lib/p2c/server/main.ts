@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { Semaphore } from "../../e2c/semaphore.ts";
 import { subjectPrefixes, unitInPrefixes } from "../../e2c/subjectMap.ts";
+import { SKIP_LABELS, runApply, type SkipReason } from "../apply.ts";
 import { createClaudeExtractor } from "../adapters/claude.ts";
 import { createGeminiExtractor } from "../adapters/gemini.ts";
 import { createJevAdapter } from "../adapters/jev.ts";
@@ -17,11 +18,11 @@ import { memoryStore, readThroughStore } from "../memoryStore.ts";
 import { EXTRACT_SYSTEM, PROMPT_VERSIONS, optionsBlock, problemBlock } from "../prompt.ts";
 import { renderReport } from "../report.ts";
 import { runJob, type JobCounters, type RunCtx } from "../runner.ts";
-import { KG_PROBLEM_LINK } from "../schema-names.ts";
 import type { ExtractorAdapter, JevAdapter } from "../types.ts";
+import { applySchemaReady, pgApplyBackend } from "./apply.ts";
 import { closeAll, kgPool } from "./db.ts";
 import { loadConceptPool, saveOrderSnapshot, type ConceptPool } from "./kg.ts";
-import { getRawProblems, listProblemIds } from "./legacy.ts";
+import { getApplySources, getRawProblems, listProblemIds } from "./legacy.ts";
 import { reportData } from "./report.ts";
 import {
   cachedExtractCalls, createJob, embedder, idsByStatus, loadConfig, memoizeTexts, pgStore, pilotIds, saveBatchState, updateJob, type P2cConfig,
@@ -111,14 +112,31 @@ export async function main(o: CliOpts): Promise<number> {
   }
 }
 
-async function dispatch(o: CliOpts): Promise<number> {
-  if (o.command === "apply") {
-    if (!KG_PROBLEM_LINK) {
-      console.error("KG 반영 대상(문제→개념 관계)이 정해지지 않아 apply 를 거부합니다. docs/p2c-schema.md Open Decision 1.");
+async function applyCommand(o: CliOpts): Promise<number> {
+  const client = await kgPool(o.env).connect();
+  try {
+    if (!(await applySchemaReady(client))) {
+      console.error("이 DB 에 kg.problems 계열 테이블이 없어 apply 를 거부합니다. 먼저 db/problems-schema.sql 을 적용하세요(dev: npm run db:setup-problems).");
       return 3;
     }
-    return 3;
+    let ids = o.ids.length ? o.ids : undefined;
+    if (o.subject || o.year) {
+      const match = new Set(await listProblemIds({ subject: o.subject, year: o.year }));
+      ids = (ids ?? [...match]).filter((id) => match.has(id));
+    }
+    const s = await runApply(pgApplyBackend(client, getApplySources, `p2c:${os.userInfo().username}`), { write: o.write, ids, limit: o.limit });
+    console.log(`${s.dryRun ? "dry-run(KG 에 쓰지 않았습니다)" : "반영 완료"}: 대상 ${s.targets}문항 / 새 문제 ${s.created} / 개념 연결 추가 ${s.edgesInserted}, 비활성화 ${s.edgesDeactivated}, 변경 없음 ${s.unchanged} / applied ${s.applied}`);
+    for (const [reason, list] of Object.entries(s.skipped)) console.log(`  건너뜀 - ${SKIP_LABELS[reason as SkipReason]} ${list.length}문항: ${list.slice(0, 20).join(", ")}${list.length > 20 ? " …" : ""}`);
+    if (s.dryRun) console.log("실제 반영: npm run p2c -- apply --write  (운영은 --env prod --write --confirm-prod)");
+    else if (s.applied) console.log("그래프 화면 캐시는 자동으로 비워지지 않습니다. 화면의 Cache KG 로 갱신하세요.");
+    return 0;
+  } finally {
+    client.release();
   }
+}
+
+async function dispatch(o: CliOpts): Promise<number> {
+  if (o.command === "apply") return applyCommand(o);
   const db = kgPool(o.env);
   const cfg = await loadConfig(db);
 

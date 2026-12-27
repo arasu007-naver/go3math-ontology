@@ -16,6 +16,7 @@ export const PROBLEM_COLS = {
   originDate: "origin_date",
   imgPath: "img_path",
   answer: "answer",
+  answerHtml: "answer_html",
 } as const;
 
 // legacy 문제–개념 연결 테이블은 확인되지 않았다(힌트 경로 비활성). docs/e2c-schema.md Open Question.
