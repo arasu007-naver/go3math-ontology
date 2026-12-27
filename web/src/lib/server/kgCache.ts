@@ -29,6 +29,7 @@ export interface CacheStore {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSec: number): Promise<void>;
   setMany?(entries: { key: string; value: string; ttlSec: number }[]): Promise<number>;
+  delete?(keys: string[]): Promise<number>;
   deleteByPattern?(pattern: string, keepKeys?: ReadonlySet<string>): Promise<number>;
   incr(key: string): Promise<number>;
   ping?(): Promise<string>;
@@ -111,6 +112,16 @@ export class MemoryCacheStore implements CacheStore {
       await this.set(entry.key, entry.value, entry.ttlSec);
     }
     return entries.length;
+  }
+
+  async delete(keys: string[]): Promise<number> {
+    let deleted = 0;
+    for (const key of keys) {
+      if (this.map.delete(key)) {
+        deleted += 1;
+      }
+    }
+    return deleted;
   }
 
   async deleteByPattern(pattern: string, keepKeys?: ReadonlySet<string>): Promise<number> {
@@ -230,6 +241,23 @@ class RedisCacheStore implements CacheStore {
     }
   }
 
+  async delete(keys: string[]): Promise<number> {
+    if (keys.length === 0) return 0;
+    if (!(await this.ensureConnected())) return 0;
+    try {
+      let deleted = 0;
+      const CHUNK = 200;
+      for (let i = 0; i < keys.length; i += CHUNK) {
+        const slice = keys.slice(i, i + CHUNK);
+        deleted += await this.client.unlink(...slice);
+      }
+      return deleted;
+    } catch (err) {
+      this.markError(err);
+      return 0;
+    }
+  }
+
   async deleteByPattern(pattern: string, keepKeys?: ReadonlySet<string>): Promise<number> {
     if (!(await this.ensureConnected())) return 0;
     try {
@@ -300,6 +328,7 @@ export interface KgCacheInstance {
     version: number,
     entries: { logicalKey: string; value: unknown; ttlSec?: number }[]
   ): Promise<{ written: number; backend: KgCacheBackend }>;
+  deleteByLogicalPattern(version: number, logicalPattern: string): Promise<number>;
   pruneStaleKeys(
     keepVersion: number,
     keepLogicalKeys?: Iterable<string>
@@ -514,9 +543,26 @@ export function createKgCache(
           written += 1;
         }
       }
+    } else if (written > 0 && fallbackStore?.delete) {
+      await fallbackStore.delete(serialized.map((item) => item.key)).catch(() => {});
     }
 
     return { written, backend: usedBackend };
+  }
+
+  async function deleteByLogicalPattern(
+    version: number,
+    logicalPattern: string
+  ): Promise<number> {
+    const pattern = formatKey(version, logicalPattern);
+    let deleted = 0;
+    if (primaryStore.deleteByPattern) {
+      deleted += await primaryStore.deleteByPattern(pattern);
+    }
+    if (fallbackStore?.deleteByPattern) {
+      await fallbackStore.deleteByPattern(pattern);
+    }
+    return deleted;
   }
 
   async function pruneStaleKeys(
@@ -565,6 +611,7 @@ export function createKgCache(
     getVersion,
     getOrSet,
     setBatchAtVersion,
+    deleteByLogicalPattern,
     pruneStaleKeys,
     getMeta,
     setMeta,

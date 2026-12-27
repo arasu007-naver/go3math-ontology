@@ -11,6 +11,7 @@ import {
 } from "../mathOntology.ts";
 import {
   basicConceptExclusionSql,
+  getChapterConcepts,
   getMathOntologyTree,
   normalizeConceptRow,
   normalizeProblemRow,
@@ -22,6 +23,7 @@ import {
   getKgCache,
   kgCacheKeys,
   type KgCacheBackend,
+  type KgCacheInstance,
 } from "./kgCache.ts";
 
 export interface KgCacheWarmCounts {
@@ -470,4 +472,228 @@ export async function getKgCacheStatus(): Promise<KgCacheStatusResponse> {
     version,
     lastWarm,
   };
+}
+
+export interface AffectedChapterRef {
+  track: "basic" | "high";
+  unitId: string;
+}
+
+export interface ProblemTransferCacheInput {
+  fromConceptId: number;
+  toConceptId: number;
+}
+
+export interface ProblemTransferCacheResult {
+  mode: "targeted" | "invalidated";
+  version: number;
+  updatedKeys: number;
+  clearedSearchKeys: number;
+  affectedChapters: AffectedChapterRef[];
+}
+
+export interface ProblemTransferCacheDeps {
+  cache?: KgCacheInstance;
+  fetchConceptProblems?: (conceptId: number) => Promise<OntologyProblemDTO[]>;
+  fetchAffectedChapters?: (conceptIds: number[]) => Promise<AffectedChapterRef[]>;
+  fetchChapterConcepts?: (
+    unitId: string,
+    track: "basic" | "high"
+  ) => Promise<OntologyConceptDTO[]>;
+}
+
+async function fetchConceptProblemsForCache(
+  conceptId: number
+): Promise<OntologyProblemDTO[]> {
+  return withReadOnly(async (c) => {
+    const rows = (
+      await c.query<RawProblemRow>(
+        `SELECT p.id::int AS id,
+                p.external_id,
+                p.legacy_question_unit_id::int AS legacy_question_unit_id,
+                p.source_book,
+                p.section_type,
+                p.section_label,
+                p.question_format,
+                p.grade,
+                p.high_school_link,
+                p.exam_tag,
+                p.problem_num,
+                pce.relation_kind,
+                pce.is_primary,
+                pce.display_order,
+                COALESCE(NULLIF(p.problem_html, ''), p.problem_md) AS problem_html,
+                COALESCE(NULLIF(p.key_point_html, ''), p.key_point) AS key_point_html,
+                COALESCE(NULLIF(p.hint_html, ''), p.hint) AS hint_html,
+                COALESCE(NULLIF(p.answer_html, ''), p.answer_md) AS answer_html,
+                COALESCE(NULLIF(p.solution_html, ''), p.solution_md) AS solution_html
+           FROM kg.problem_concept_edges pce
+           JOIN kg.problems p ON p.id = pce.problem_id AND p.is_active = true
+          WHERE pce.concept_id = $1 AND pce.is_active = true
+          ORDER BY pce.is_primary DESC, pce.display_order ASC, p.id ASC`,
+        [conceptId]
+      )
+    ).rows;
+    return rows.map(normalizeProblemRow);
+  });
+}
+
+async function fetchAffectedChaptersForConcepts(
+  conceptIds: number[]
+): Promise<AffectedChapterRef[]> {
+  if (conceptIds.length === 0) return [];
+  const basicSubjectIds = BASIC_SUBJECTS.map((s) => s.id);
+  return withReadOnly(async (c) => {
+    const rows = (
+      await c.query<{ track: "basic" | "high"; unit_id: string }>(
+        `WITH basic_mid AS (
+           SELECT DISTINCT 'basic'::text AS track, ce.unit_id AS unit_id
+             FROM kg.concept_unit_edges ce
+             JOIN kg.math_concepts mc ON mc.id = ce.concept_id
+            WHERE ce.is_active = true
+              AND mc.id = ANY($1::bigint[])
+              AND ce.unit_id LIKE 'L3-MID%'
+              AND ${shownConceptSql("mc.")}
+              AND ${basicConceptExclusionSql("mc.")}
+         ),
+         basic_extra AS (
+           SELECT DISTINCT 'basic'::text AS track, (ce.unit_id || ':extra') AS unit_id
+             FROM kg.concept_unit_edges ce
+             JOIN kg.math_concepts mc ON mc.id = ce.concept_id
+            WHERE ce.is_active = true
+              AND mc.id = ANY($1::bigint[])
+              AND ce.unit_id = ANY($2::text[])
+              AND ${shownConceptSql("mc.")}
+              AND ${basicConceptExclusionSql("mc.")}
+              AND NOT EXISTS (
+                SELECT 1
+                  FROM kg.concept_unit_edges mce
+                 WHERE mce.concept_id = mc.id
+                   AND mce.is_active = true
+                   AND mce.unit_id LIKE 'L3-MID%'
+              )
+         ),
+         high_ch AS (
+           SELECT DISTINCT 'high'::text AS track, ce.unit_id AS unit_id
+             FROM kg.concept_unit_edges ce
+             JOIN kg.math_concepts mc ON mc.id = ce.concept_id
+            WHERE ce.is_active = true
+              AND mc.id = ANY($1::bigint[])
+              AND ce.unit_id LIKE 'L4-H%'
+              AND ${shownConceptSql("mc.")}
+         )
+         SELECT track, unit_id FROM basic_mid
+         UNION
+         SELECT track, unit_id FROM basic_extra
+         UNION
+         SELECT track, unit_id FROM high_ch`,
+        [conceptIds, basicSubjectIds]
+      )
+    ).rows;
+    return rows.map((r) => ({ track: r.track, unitId: r.unit_id }));
+  });
+}
+
+// 개념 간 문제 전이 시 전체 Redis 캐시를 날리지 않고 영향 받는 키만 현재 버전에 즉시 전파한다.
+// - ontology:concept-problems:{fromConceptId}, {toConceptId}
+// - 영향 받는 단원의 ontology:chapter-concepts:{track}:{unitId} (exampleCount 반영)
+// - ontology:search:* (exampleCount가 포함된 검색 캐시만 선택 삭제)
+// 오류 발생 시 안전하게 전체 무효화(invalidate)로 폴백한다.
+export async function propagateProblemTransferToCache(
+  input: ProblemTransferCacheInput,
+  deps?: ProblemTransferCacheDeps
+): Promise<ProblemTransferCacheResult> {
+  const cache = deps?.cache ?? getKgCache();
+  const loadConceptProblems = deps?.fetchConceptProblems ?? fetchConceptProblemsForCache;
+  const loadAffectedChapters = deps?.fetchAffectedChapters ?? fetchAffectedChaptersForConcepts;
+  const loadChapterConcepts = deps?.fetchChapterConcepts ?? getChapterConcepts;
+
+  try {
+    const version = await cache.getVersion();
+    const conceptIds = [...new Set([input.fromConceptId, input.toConceptId])];
+
+    const [fromProblems, toProblems, rawChapters] = await Promise.all([
+      loadConceptProblems(input.fromConceptId),
+      loadConceptProblems(input.toConceptId),
+      loadAffectedChapters(conceptIds),
+    ]);
+
+    const seenChapters = new Set<string>();
+    const affectedChapters: AffectedChapterRef[] = [];
+    for (const ch of rawChapters) {
+      const key = `${ch.track}:${ch.unitId}`;
+      if (seenChapters.has(key)) continue;
+      seenChapters.add(key);
+      affectedChapters.push(ch);
+    }
+
+    const chapterPayloads = await Promise.all(
+      affectedChapters.map(async (ch) => ({
+        ...ch,
+        concepts: await loadChapterConcepts(ch.unitId, ch.track),
+      }))
+    );
+
+    const entries: { logicalKey: string; value: unknown; ttlSec: number }[] = [
+      {
+        logicalKey: kgCacheKeys.conceptProblems(input.fromConceptId),
+        value: {
+          conceptId: input.fromConceptId,
+          total: fromProblems.length,
+          syncedCount: 0,
+          problems: fromProblems,
+        },
+        ttlSec: NO_TTL_SEC,
+      },
+      {
+        logicalKey: kgCacheKeys.conceptProblems(input.toConceptId),
+        value: {
+          conceptId: input.toConceptId,
+          total: toProblems.length,
+          syncedCount: 0,
+          problems: toProblems,
+        },
+        ttlSec: NO_TTL_SEC,
+      },
+      ...chapterPayloads.map((ch) => ({
+        logicalKey: kgCacheKeys.chapterConcepts(ch.track, ch.unitId),
+        value: {
+          unitId: ch.unitId,
+          track: ch.track,
+          total: ch.concepts.length,
+          concepts: ch.concepts,
+        },
+        ttlSec: NO_TTL_SEC,
+      })),
+    ];
+
+    const { written } = await cache.setBatchAtVersion(version, entries);
+    const clearedSearchKeys = await cache.deleteByLogicalPattern(
+      version,
+      "ontology:search:*"
+    );
+
+    return {
+      mode: "targeted",
+      version,
+      updatedKeys: written,
+      clearedSearchKeys,
+      affectedChapters,
+    };
+  } catch (err) {
+    if (process.env.NODE_ENV !== "test") {
+      console.warn(
+        "[kgCache] Targeted transfer propagation failed, falling back to full invalidation:",
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+    const nextVer = await cache.invalidate().catch(() => 0);
+    return {
+      mode: "invalidated",
+      version: nextVer,
+      updatedKeys: 0,
+      clearedSearchKeys: 0,
+      affectedChapters: [],
+    };
+  }
 }

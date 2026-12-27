@@ -194,3 +194,72 @@ test("createKgCache supports in-place batch overwrite (no TTL) and stale key pru
   const meta = await cache.getMeta<{ version: number; totalKeys: number }>("last-warm");
   assert.deepEqual(meta, { version: ver, totalKeys: 2 });
 });
+
+test("createKgCache deleteByLogicalPattern clears only matching logical keys at the given version", async () => {
+  const store = new MemoryCacheStore();
+  const fallback = new MemoryCacheStore();
+  const cache = createKgCache(store, {
+    keyPrefix: "test:pattern",
+    defaultTtlSec: 0,
+    fallbackStore: fallback,
+  });
+
+  const ver = await cache.invalidate();
+  await cache.setBatchAtVersion(ver, [
+    { logicalKey: kgCacheKeys.tree(), value: { root: "Go3" }, ttlSec: 0 },
+    { logicalKey: kgCacheKeys.conceptProblems(10), value: { total: 1 }, ttlSec: 0 },
+    { logicalKey: kgCacheKeys.search("basic", 20, "이차함수"), value: { total: 3 }, ttlSec: 0 },
+    { logicalKey: kgCacheKeys.search("high", 20, "미분"), value: { total: 2 }, ttlSec: 0 },
+  ]);
+
+  const deleted = await cache.deleteByLogicalPattern(ver, "ontology:search:*");
+  assert.equal(deleted, 2);
+
+  // Unaffected keys stay warm at the same version
+  const treeRes = await cache.getOrSet(kgCacheKeys.tree(), async () => {
+    throw new Error("should hit");
+  });
+  assert.equal(treeRes.status, "hit");
+  assert.deepEqual(treeRes.data, { root: "Go3" });
+
+  const cpRes = await cache.getOrSet(kgCacheKeys.conceptProblems(10), async () => {
+    throw new Error("should hit");
+  });
+  assert.equal(cpRes.status, "hit");
+
+  // Search keys were deleted and now miss
+  const searchRes = await cache.getOrSet(
+    kgCacheKeys.search("basic", 20, "이차함수"),
+    async () => ({ total: 99 })
+  );
+  assert.equal(searchRes.status, "miss");
+  assert.deepEqual(searchRes.data, { total: 99 });
+});
+
+test("setBatchAtVersion evicts stale entries from fallbackStore when primaryStore succeeds", async () => {
+  const primary = new MemoryCacheStore();
+  const fallback = new MemoryCacheStore();
+  const cache = createKgCache(primary, {
+    keyPrefix: "test:fb-sync",
+    defaultTtlSec: 0,
+    fallbackStore: fallback,
+  });
+
+  const ver = await cache.invalidate();
+  // Seed both primary and fallback via getOrSet
+  await cache.getOrSet(kgCacheKeys.conceptProblems(10), async () => ({ total: 5 }));
+  assert.notEqual(
+    await fallback.get(`test:fb-sync:v${ver}:${kgCacheKeys.conceptProblems(10)}`),
+    null
+  );
+
+  // Overwrite in primary via setBatchAtVersion -> fallback must not keep stale value
+  await cache.setBatchAtVersion(ver, [
+    { logicalKey: kgCacheKeys.conceptProblems(10), value: { total: 4 }, ttlSec: 0 },
+  ]);
+
+  assert.equal(
+    await fallback.get(`test:fb-sync:v${ver}:${kgCacheKeys.conceptProblems(10)}`),
+    null
+  );
+});
