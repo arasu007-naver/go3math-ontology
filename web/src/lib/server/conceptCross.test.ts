@@ -140,6 +140,18 @@ test("judgeCross: 앞 개념이 없으면 모델을 부르지 않는다", async 
   assert.equal(f.calls.length, 0);
 });
 
+test("judgeCross: 후보는 대상·앞 개념 순으로 정렬해 확인한다", async () => {
+  const targets = [concept(21, "L4-HCM2-01"), concept(22, "L4-HCM2-01")];
+  const run = async (gemini: [number, number][], claude: [number, number][]) => {
+    const f = fake({ gemini: { find: [reply(...gemini)], verify: [reply()] }, claude: { find: [reply(...claude)], verify: [reply()] } });
+    await judgeCross("L4-HCM2-01", PRIORS, targets, PATHS, f.deps);
+    return f.calls.find((c) => c.stage === "verify")!.user;
+  };
+  const user = await run([[2, 5], [3, 4]], [[1, 5], [1, 4]]);
+  assert.ok(user.startsWith("[후보 쌍]\nbefore 1, after 4\nbefore 3, after 4\nbefore 1, after 5\nbefore 2, after 5\n\n"), user);
+  assert.equal(await run([[1, 4], [1, 5]], [[3, 4], [2, 5]]), user);
+});
+
 // 실제 API 는 부르지 않는다. fetch 를 바꿔 요청 형식과 응답 해석만 본다.
 test("defaultCrossDeps: JEV 선택과 토큰 사용량", async (t) => {
   process.env.GEMINI_API_KEY = "fake";
@@ -163,7 +175,7 @@ test("defaultCrossDeps: JEV 선택과 토큰 사용량", async (t) => {
     return json({ answers: { order: { choice } } });
   });
   const usage: Usage[] = [];
-  const deps = defaultCrossDeps((u) => usage.push(u));
+  const deps = defaultCrossDeps(PATHS, (u) => usage.push(u));
   assert.equal(await deps.gemini("u", "s"), reply());
   assert.equal(await deps.claude("u", "s"), reply());
   assert.deepEqual(usage.map((u) => [u.input, u.output]), [[10, 5], [7, 4]]);
@@ -173,4 +185,52 @@ test("defaultCrossDeps: JEV 선택과 토큰 사용량", async (t) => {
   assert.equal(await deps.jev(PRIORS[0], TARGETS[0]), false);
   choice = "?";
   assert.equal(await deps.jev(PRIORS[0], TARGETS[0]), null);
+});
+
+test("defaultCrossDeps: JEV 에는 단원 이름을 넘기고, 이름이 없으면 단원 id", async (t) => {
+  process.env.JEV_API_KEY = "fake";
+  const states: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_: unknown, init?: RequestInit) => {
+    states.push(JSON.parse(String(init?.body)).state);
+    return new Response(JSON.stringify({ answers: { order: { choice: "none" } } }));
+  });
+  await defaultCrossDeps(PATHS).jev(PRIORS[0], TARGETS[0]);
+  assert.ok(states[0].includes("unit: 공통수학1 > 다항식\n"), states[0]);
+  assert.ok(states[0].includes("unit: 공통수학2 > 도형\n"), states[0]);
+  await defaultCrossDeps(new Map()).jev(PRIORS[0], TARGETS[0]);
+  assert.ok(states[1].includes("unit: L4-HCM1-01\n"), states[1]);
+});
+
+test("defaultCrossDeps: JEV 가 HTTP 400 이면 미정", async (t) => {
+  process.env.JEV_API_KEY = "fake";
+  const fetched = t.mock.method(globalThis, "fetch", async () => new Response("bad request", { status: 400 }));
+  assert.equal(await defaultCrossDeps(PATHS).jev(PRIORS[0], TARGETS[0]), null);
+  assert.equal(fetched.mock.callCount(), 1);
+});
+
+test("defaultCrossDeps: JEV 키가 없으면 부르지 않고 미정", async (t) => {
+  delete process.env.JEV_API_KEY;
+  delete process.env.JEV_KEY;
+  const fetched = t.mock.method(globalThis, "fetch", async () => new Response("{}"));
+  assert.equal(await defaultCrossDeps(PATHS).jev(PRIORS[0], TARGETS[0]), null);
+  assert.equal(fetched.mock.callCount(), 0);
+});
+
+test("defaultCrossDeps: 사용량이 없는 응답은 0 으로 세지 않고 경고한다", async (t) => {
+  process.env.GEMINI_API_KEY = "fake";
+  process.env.ANTHROPIC_API_KEY = "fake";
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const body = url.includes("generativelanguage")
+      ? { candidates: [{ content: { parts: [{ text: reply() }] } }] }
+      : { type: "message", content: [{ type: "text", text: reply() }] };
+    return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+  });
+  const warn = t.mock.method(console, "warn", () => {});
+  const usage: Usage[] = [];
+  const deps = defaultCrossDeps(PATHS, (u) => usage.push(u));
+  assert.equal(await deps.gemini("u", "s"), reply());
+  assert.equal(await deps.claude("u", "s"), reply());
+  assert.deepEqual(usage, []);
+  assert.equal(warn.mock.callCount(), 2);
 });

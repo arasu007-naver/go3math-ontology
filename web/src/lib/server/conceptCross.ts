@@ -80,7 +80,8 @@ export async function judgeCross(
     return Promise.all([ask("Gemini", () => deps.gemini(user, system)), ask("Claude", () => deps.claude(user, system))]);
   };
 
-  const candidates = unionPairs(...(await askBoth(FIND_PROMPT, concepts(() => true, false))));
+  // 대상 개념별로 모아, 모델이 낸 순서와 상관없이 같은 묶음이 되게 한다
+  const candidates = unionPairs(...(await askBoth(FIND_PROMPT, concepts(() => true, false)))).sort((x, y) => x[1] - y[1] || x[0] - y[0]);
   result.candidates = candidates.length;
 
   const disputes: CrossDispute[] = [];
@@ -112,14 +113,14 @@ export async function judgeCross(
 }
 
 // conceptOrder 의 askJev 와 같은 요청 형식. 실패하면 null.
-async function askJev(prior: CrossConcept, target: CrossConcept): Promise<boolean | null> {
+async function askJev(paths: Map<string, string>, prior: CrossConcept, target: CrossConcept): Promise<boolean | null> {
   const key = process.env.JEV_API_KEY || process.env.JEV_KEY;
   if (!key) return null;
   try {
     const raw = (await withRetry(() =>
       postJson(JEV_URL, { Authorization: `Bearer ${key}` }, {
         model: "jev-latest",
-        state: `Two concepts from different units of the Korean 2022 math curriculum (math is AsciiMath in backticks)\n\nconcept A (taught earlier)\nunit: ${prior.unitId}\ntitle: ${prior.title}\nstatement: ${body(prior)}\n\nconcept B\nunit: ${target.unitId}\ntitle: ${target.title}\nstatement: ${body(target)}`,
+        state: `Two concepts from different units of the Korean 2022 math curriculum (math is AsciiMath in backticks)\n\nconcept A (taught earlier)\nunit: ${paths.get(prior.unitId) ?? prior.unitId}\ntitle: ${prior.title}\nstatement: ${body(prior)}\n\nconcept B\nunit: ${paths.get(target.unitId) ?? target.unitId}\ntitle: ${target.title}\nstatement: ${body(target)}`,
         questions: {
           order: {
             type: "choice",
@@ -139,10 +140,10 @@ async function askJev(prior: CrossConcept, target: CrossConcept): Promise<boolea
   }
 }
 
-export function defaultCrossDeps(onUsage?: (u: Usage) => void): CrossDeps {
+export function defaultCrossDeps(paths: Map<string, string>, onUsage?: (u: Usage) => void): CrossDeps {
   return {
     gemini: (user, system) => askGemini(user, system, onUsage),
     claude: (user, system) => askClaude(user, system, onUsage),
-    jev: askJev,
+    jev: (prior, target) => askJev(paths, prior, target),
   };
 }

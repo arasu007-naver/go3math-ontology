@@ -30,6 +30,14 @@ ${JSON_FORMAT}`;
 
 type Concept = { id: number; title: string; statement: string };
 
+// 사용량이 없는 응답은 0 으로 세면 비용이 작아 보이므로 알리지 않고 경고만 남긴다.
+function report<T>(onUsage: ((u: Usage) => void) | undefined, model: string, used: T | undefined, count: (u: T) => [number, number]): void {
+  if (!onUsage) return;
+  if (!used) return console.warn(`${model} 응답에 토큰 사용량이 없어 집계에서 뺍니다.`);
+  const [input, output] = count(used);
+  onUsage({ model, input, output });
+}
+
 export async function listOrderUnits(): Promise<{ unitId: string; path: string; concepts: number }[]> {
   const [r, paths] = await Promise.all([
     pool.query(
@@ -70,7 +78,7 @@ export async function askClaude(user: string, system = SYSTEM_PROMPT, onUsage?: 
     system,
     messages: [{ role: "user", content: user }],
   });
-  onUsage?.({ model: CLAUDE_MODEL, input: res.usage.input_tokens, output: res.usage.output_tokens });
+  report(onUsage, CLAUDE_MODEL, res.usage, (u) => [u.input_tokens, u.output_tokens]);
   return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
 }
 
@@ -105,8 +113,7 @@ export async function askGemini(user: string, system = SYSTEM_PROMPT, onUsage?: 
     candidates?: { content?: { parts?: { text?: string }[] } }[];
     usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
   };
-  const used = res.usageMetadata;
-  onUsage?.({ model: GEMINI_MODEL, input: used?.promptTokenCount ?? 0, output: (used?.candidatesTokenCount ?? 0) + (used?.thoughtsTokenCount ?? 0) });
+  report(onUsage, GEMINI_MODEL, res.usageMetadata, (u) => [u.promptTokenCount ?? 0, (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0)]);
   return res.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
 }
 
