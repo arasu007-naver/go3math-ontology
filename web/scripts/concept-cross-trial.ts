@@ -7,7 +7,7 @@ import path from "node:path";
 import pg from "pg";
 import { planCross, priorUnits } from "../src/lib/conceptCross.ts";
 import {
-  assertNotScored, buildProposalsCsv, buildSummary, isJevDown, missingKeys, parseTrialArgs,
+  assertGoldMatches, assertNotScored, buildProposalsCsv, buildSummary, isJevDown, missingKeys, parseTrialArgs,
   type GoldPair, type Proposal, type UnitRun, type Verdict,
 } from "../src/lib/conceptCrossTrial.ts";
 import type { Edge } from "../src/lib/conceptOrder.ts";
@@ -67,6 +67,38 @@ function checkScored(file: string): void {
   if (fs.existsSync(file)) assertNotScored(fs.readFileSync(file, "utf8"));
 }
 
+// 필요한 것을 모두 읽고 연결을 닫는다. 모델을 부르는 동안에는 DB 연결이 없다.
+async function load(units: string[]) {
+  const { loadCross } = await import("../src/lib/server/conceptCross.ts");
+  const { pool } = await import("../src/lib/server/l2oPool.ts");
+  const { unitPaths } = await import("../src/lib/server/l2oUnits.ts");
+  const client = new pg.Client(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {});
+  // 놀던 연결이 끊겨도 프로세스가 죽지 않게 한다. 쓰는 중에 끊기면 그 쿼리가 실패한다.
+  const warn = (e: Error) => console.warn(`DB 연결 오류: ${e.message}`);
+  client.on("error", warn);
+  pool.on("error", warn);
+  try {
+    await client.connect();
+    await assertReadOnly(client, "스크립트");
+    await assertReadOnly(pool, "공용 Pool");
+
+    const paths = await unitPaths();
+    const existing: Edge[] = (await client.query("SELECT src_concept_id, dst_concept_id FROM kg.concept_prerequisites")).rows.map(
+      (x) => [Number(x.src_concept_id), Number(x.dst_concept_id)]
+    );
+    const unitIds: string[] = (await client.query("SELECT DISTINCT unit_id FROM kg.concept_unit_edges WHERE is_active AND is_primary")).rows.map(
+      (x) => x.unit_id
+    );
+    const unitsWithPrior = unitIds.filter((id) => priorUnits(id, unitIds).length).length;
+    const loaded: { unitId: string; priors: CrossConcept[]; targets: CrossConcept[] }[] = [];
+    for (const unitId of units) loaded.push({ unitId, ...(await loadCross(client, unitId)) });
+    return { loaded, paths, existing, unitsWithPrior };
+  } finally {
+    await client.end().catch(() => {});
+    await pool.end();
+  }
+}
+
 async function main(): Promise<void> {
   const { units, out, dryRun } = parseTrialArgs(process.argv.slice(2));
   const suffix = dryRun ? "-dry" : "";
@@ -80,122 +112,115 @@ async function main(): Promise<void> {
 
   // 이 스크립트가 여는 모든 연결(서버 모듈의 공용 Pool 포함)을 읽기 전용으로. 서버 모듈을 import 하기 전에 정한다.
   process.env.PGOPTIONS = [process.env.PGOPTIONS, "-c default_transaction_read_only=on"].filter(Boolean).join(" ");
-  const { defaultCrossDeps, judgeCross, loadCross } = await import("../src/lib/server/conceptCross.ts");
-  const { pool } = await import("../src/lib/server/l2oPool.ts");
-  const { unitPaths } = await import("../src/lib/server/l2oUnits.ts");
+  const { defaultCrossDeps, judgeCross } = await import("../src/lib/server/conceptCross.ts");
 
-  const client = new pg.Client(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {});
-  try {
-    await client.connect();
-    await assertReadOnly(client, "스크립트");
-    await assertReadOnly(pool, "공용 Pool");
+  // 유료 호출 전에 실패할 수 있는 일을 먼저 한다
+  fs.mkdirSync(out, { recursive: true });
+  const gold = JSON.parse(fs.readFileSync(new URL("../db/concept-cross-gold.json", import.meta.url), "utf8")) as GoldPair[];
+  const { loaded, paths, existing, unitsWithPrior } = await load(units);
+  assertGoldMatches(loaded, gold);
 
-    // 유료 호출 전에 실패할 수 있는 일을 먼저 한다
-    fs.mkdirSync(out, { recursive: true });
-    const gold = JSON.parse(fs.readFileSync(new URL("../db/concept-cross-gold.json", import.meta.url), "utf8")) as GoldPair[];
-    const paths = await unitPaths();
-    const existing: Edge[] = (await client.query("SELECT src_concept_id, dst_concept_id FROM kg.concept_prerequisites")).rows.map(
-      (x) => [Number(x.src_concept_id), Number(x.dst_concept_id)]
-    );
-    const unitIds: string[] = (await client.query("SELECT DISTINCT unit_id FROM kg.concept_unit_edges WHERE is_active AND is_primary")).rows.map(
-      (x) => x.unit_id
-    );
-    const unitsWithPrior = unitIds.filter((id) => priorUnits(id, unitIds).length).length;
+  const runs: UnitRun[] = [];
+  const proposals: { edge: Edge; verdict: Verdict }[] = [];
+  const concepts = new Map<number, CrossConcept>();
+  const accepted: Edge[] = []; // 이번 실행의 앞 단원에서 저장 대상이 된 관계
 
-    const runs: UnitRun[] = [];
-    const proposals: { edge: Edge; verdict: Verdict }[] = [];
-    const concepts = new Map<number, CrossConcept>();
-    const accepted: Edge[] = []; // 이번 실행의 앞 단원에서 저장 대상이 된 관계
+  for (const { unitId, priors, targets } of loaded) {
+    const all = [...priors, ...targets];
+    for (const c of all) concepts.set(c.id, c);
 
-    for (const unitId of units) {
-      const { priors, targets } = await loadCross(client, unitId);
-      const all = [...priors, ...targets];
-      for (const c of all) concepts.set(c.id, c);
-
-      const file = path.join(out, `judgement-${dryRun ? "dry-" : ""}${unitId}.json`);
-      let saved = readSaved(file, unitId);
-      const reused = saved !== null;
-      if (saved) console.log(`[${unitId}] 저장된 판정을 재사용합니다: ${file}`);
-      else {
-        console.log(`[${unitId}] 판정 중 (앞 개념 ${priors.length}, 대상 개념 ${targets.length})`);
-        const usage: Usage[] = [];
-        const onUsage = (u: Usage) => void usage.push(u);
-        const deps = dryRun ? dryDeps(unitId, all, gold.filter((g) => g.unitId === unitId), onUsage) : defaultCrossDeps(paths, onUsage);
-        let jevCalls = 0;
-        const judgement = await judgeCross(unitId, priors, targets, paths, {
-          ...deps,
-          jev: (prior, target) => {
-            jevCalls++;
-            return deps.jev(prior, target);
-          },
-        });
-        // 판정 파일을 남기면 다시 실행해도 미정인 채로 재사용되므로 저장하지 않는다
-        if (isJevDown(judgement)) {
-          throw new Error(
-            `\n!!! [${unitId}] JEV 판정이 모두 실패했습니다 (미정 ${judgement.undecided}쌍). JEV 를 확인하세요.\n` +
-              `이 단원의 판정은 저장하지 않고 중단합니다. 이 단원에서 쓴 사용량: ${JSON.stringify(usage)}`
-          );
-        }
-        saved = { unitId, judgement, usage, jevCalls };
-        // 쓰다 끊긴 파일을 재사용하지 않도록 다 쓴 뒤에 이름을 바꾼다
-        fs.writeFileSync(`${file}.tmp`, JSON.stringify(saved, null, 2));
-        fs.renameSync(`${file}.tmp`, file);
-      }
-
-      const { judgement } = saved;
-      if (judgement.undecided > 0) {
-        console.warn(`\n!!! [${unitId}] 경고: JEV 미정 ${judgement.undecided}쌍. 이 쌍들은 제안에서 빠집니다.\n`);
-      }
-      const plan = planCross({
-        existing: [...existing, ...accepted],
-        agreed: judgement.agreed,
-        review: judgement.review.map((d) => d.edge),
-        rejected: [],
+    const file = path.join(out, `judgement-${dryRun ? "dry-" : ""}${unitId}.json`);
+    let saved = readSaved(file, unitId);
+    const reused = saved !== null;
+    if (saved) console.log(`[${unitId}] 저장된 판정을 재사용합니다: ${file}`);
+    else {
+      console.log(`[${unitId}] 판정 중 (앞 개념 ${priors.length}, 대상 개념 ${targets.length})`);
+      const usage: Usage[] = [];
+      const onUsage = (u: Usage) => void usage.push(u);
+      const deps = dryRun ? dryDeps(unitId, all, gold.filter((g) => g.unitId === unitId), onUsage) : defaultCrossDeps(paths, onUsage);
+      let jevCalls = 0;
+      const inflight: Promise<string>[] = [];
+      const track = (p: Promise<string>) => (inflight.push(p), p);
+      const judgement = await judgeCross(unitId, priors, targets, paths, {
+        gemini: (user, system) => track(deps.gemini(user, system)),
+        claude: (user, system) => track(deps.claude(user, system)),
+        jev: (prior, target) => {
+          jevCalls++;
+          return deps.jev(prior, target);
+        },
+      }).catch(async (err: unknown) => {
+        // 한 모델이 실패해도 다른 쪽 호출은 과금되므로 끝나기를 기다렸다가 사용량을 남긴다
+        for (const p of inflight) await p.catch(() => {});
+        console.error(`[${unitId}] 판정 실패. 이 단원에서 쓴 사용량: ${JSON.stringify(usage)}`);
+        throw err;
       });
-      accepted.push(...plan.insert);
-      proposals.push(
-        ...plan.insert.map((edge) => ({ edge, verdict: "합의" as const })),
-        ...plan.pending.map((edge) => ({ edge, verdict: "JEV" as const }))
-      );
-      runs.push({
-        unitId,
-        hasPrior: priors.length > 0,
-        reused,
-        candidates: judgement.candidates,
-        agreed: judgement.agreed.length,
-        jevNone: judgement.jevNone,
-        undecided: judgement.undecided,
-        cycles: plan.cycles.length,
-        redundant: plan.redundant.length,
-        usage: saved.usage,
-        jevCalls: saved.jevCalls,
-      });
+      // 판정 파일을 남기면 다시 실행해도 미정인 채로 재사용되므로 저장하지 않는다
+      if (isJevDown(judgement)) {
+        throw new Error(
+          `\n!!! [${unitId}] JEV 판정이 모두 실패했습니다 (미정 ${judgement.undecided}쌍). JEV 를 확인하세요.\n` +
+            `이 단원의 판정은 저장하지 않고 중단합니다. 이 단원에서 쓴 사용량: ${JSON.stringify(usage)}`
+        );
+      }
+      saved = { unitId, judgement, usage, jevCalls };
+      // 쓰다 끊긴 파일을 재사용하지 않도록 다 쓴 뒤에 이름을 바꾼다
+      fs.writeFileSync(`${file}.tmp`, JSON.stringify(saved, null, 2));
+      fs.renameSync(`${file}.tmp`, file);
     }
 
-    // 재사용한 판정의 개념이 그 사이 빠졌으면 제목 없이 id 만 남긴다
-    const describe = (id: number) => {
-      const c = concepts.get(id);
-      return { title: c?.title ?? "", unit: c ? (paths.get(c.unitId) ?? c.unitId) : "" };
-    };
-    const rows: Proposal[] = proposals.map(({ edge: [src, dst], verdict }) => {
-      const a = describe(src);
-      const b = describe(dst);
-      return { src, srcTitle: a.title, srcUnit: a.unit, dst, dstTitle: b.title, dstUnit: b.unit, verdict };
+    const { judgement } = saved;
+    if (judgement.undecided > 0) {
+      console.warn(
+        `\n!!! [${unitId}] 경고: JEV 미정 ${judgement.undecided}쌍. 이 쌍들은 제안에서 빠집니다.\n` +
+          `이 파일을 지우고 다시 실행하면 이 단원을 다시 판정합니다(비용이 다시 듭니다): ${file}\n`
+      );
+    }
+    const plan = planCross({
+      existing: [...existing, ...accepted],
+      agreed: judgement.agreed,
+      review: judgement.review.map((d) => d.edge),
+      rejected: [],
     });
-    const summary = buildSummary({ dryRun, units: runs, proposals, gold, existing, unitsWithPrior });
-    if (!dryRun) checkScored(csvFile); // 판정하는 동안 채점했을 수 있다
-    fs.writeFileSync(csvFile, buildProposalsCsv(rows));
-    fs.writeFileSync(path.join(out, `summary${suffix}.json`), `${JSON.stringify(summary, null, 2)}\n`);
-
-    const { recall, recallAgreedOnly } = summary;
-    console.log(
-      `제안 ${rows.length}개 (합의 ${summary.proposals.agree}, JEV ${summary.proposals.jev}). ` +
-        `재현율 ${recall.found}/${recall.gold} (합의만 ${recallAgreedOnly.found}/${recallAgreedOnly.gold}). 결과: ${path.resolve(out)}`
+    accepted.push(...plan.insert);
+    proposals.push(
+      ...plan.insert.map((edge) => ({ edge, verdict: "합의" as const })),
+      ...plan.pending.map((edge) => ({ edge, verdict: "JEV" as const }))
     );
-  } finally {
-    await client.end().catch(() => {});
-    await pool.end();
+    runs.push({
+      unitId,
+      hasPrior: priors.length > 0,
+      reused,
+      candidates: judgement.candidates,
+      agreed: judgement.agreed.length,
+      jevNone: judgement.jevNone,
+      undecided: judgement.undecided,
+      cycles: plan.cycles.length,
+      redundant: plan.redundant.length,
+      usage: saved.usage,
+      jevCalls: saved.jevCalls,
+    });
   }
+
+  // 재사용한 판정의 개념이 그 사이 빠졌으면 제목 없이 id 만 남긴다
+  const describe = (id: number) => {
+    const c = concepts.get(id);
+    return { title: c?.title ?? "", unit: c ? (paths.get(c.unitId) ?? c.unitId) : "" };
+  };
+  const rows: Proposal[] = proposals.map(({ edge: [src, dst], verdict }) => {
+    const a = describe(src);
+    const b = describe(dst);
+    return { src, srcTitle: a.title, srcUnit: a.unit, dst, dstTitle: b.title, dstUnit: b.unit, verdict };
+  });
+  const summary = buildSummary({ dryRun, units: runs, proposals, gold, existing, unitsWithPrior });
+  if (!dryRun) checkScored(csvFile); // 판정하는 동안 채점했을 수 있다
+  fs.writeFileSync(csvFile, buildProposalsCsv(rows));
+  fs.writeFileSync(path.join(out, `summary${suffix}.json`), `${JSON.stringify(summary, null, 2)}\n`);
+
+  const { baseline, recall, recallAgreedOnly } = summary;
+  console.log(`기존 관계만으로 이미 이어진 정답 ${baseline.found}/${baseline.gold}`);
+  console.log(
+    `제안 ${rows.length}개 (합의 ${summary.proposals.agree}, JEV ${summary.proposals.jev}). ` +
+      `재현율 ${recall.found}/${recall.gold} (합의만 ${recallAgreedOnly.found}/${recallAgreedOnly.gold}). 결과: ${path.resolve(out)}`
+  );
 }
 
 await main().catch((err: unknown) => {

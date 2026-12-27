@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  assertNotScored, buildProposalsCsv, buildSummary, isJevDown, missingKeys, parseTrialArgs, TRIAL_USAGE, type GoldPair, type Proposal, type UnitRun,
+  assertGoldMatches, assertNotScored, buildProposalsCsv, buildSummary, isJevDown, missingKeys, parseTrialArgs, TRIAL_USAGE, type GoldPair, type Proposal, type UnitRun,
 } from "./conceptCrossTrial.ts";
 
 const ARGS = ["--units", "L4-HCAL1-03,L4-HCAL1-01", "--out", "out"];
@@ -144,4 +144,53 @@ test("buildSummary: 미정 합계를 맨 위에 둔다", () => {
 
 test("사용법: 프롬프트를 고치면 새 폴더가 필요하다고 알린다", () => {
   assert.match(TRIAL_USAGE, /프롬프트를 고친 뒤에는 새 폴더/);
+});
+
+test("missingKeys: askJev 가 실제로 쓰는 값(JEV_API_KEY || JEV_KEY)을 본다", () => {
+  const env = { GEMINI_API_KEY: "g", ANTHROPIC_API_KEY: "a" };
+  assert.deepEqual(missingKeys({ ...env, JEV_API_KEY: "  ", JEV_KEY: "j" }), ["JEV_API_KEY 또는 JEV_KEY"]);
+  assert.deepEqual(missingKeys({ ...env, JEV_API_KEY: "", JEV_KEY: "j" }), []);
+});
+
+const concept = (id: number, title = `c${id}`) => ({ id, title });
+const loaded = [{ unitId: "A", priors: [concept(1), concept(2, " c2 ")], targets: [concept(3), concept(4)] }];
+
+test("assertGoldMatches: 앞·대상 개념과 제목(앞뒤 공백 무시)이 맞으면 통과", () => {
+  assert.doesNotThrow(() => assertGoldMatches(loaded, [gold("A", 1, 3), { ...gold("A", 2, 4), dstTitle: "c4 " }]));
+  // 돌리지 않는 단원의 정답은 보지 않는다
+  assert.doesNotThrow(() => assertGoldMatches(loaded, [gold("B", 8, 9)]));
+});
+
+test("assertGoldMatches: 맞지 않는 쌍을 모두 알려준다", () => {
+  const bad = [
+    gold("A", 1, 3),
+    gold("A", 9, 3), // 앞 단원에 없는 개념
+    gold("A", 3, 4), // src 가 대상 단원
+    gold("A", 1, 2), // dst 가 대상 단원 밖
+    { ...gold("A", 1, 4), srcTitle: "다른 앞" },
+    { ...gold("A", 2, 3), dstTitle: "다른 뒤" },
+  ];
+  assert.throws(
+    () => assertGoldMatches(loaded, bad),
+    (e: Error) => {
+      assert.match(e.message, /정답이 DB 와 맞지 않습니다/);
+      assert.deepEqual(e.message.split("\n").slice(1), [
+        "- A 9>3: 앞 개념 9 가 앞 단원에 없음",
+        "- A 3>4: 앞 개념 3 가 앞 단원에 없음",
+        "- A 1>2: 대상 개념 2 가 대상 단원에 없음",
+        '- A 1>4: 앞 개념 제목이 다름 (정답 "다른 앞", DB "c1")',
+        '- A 2>3: 대상 개념 제목이 다름 (정답 "다른 뒤", DB "c3")',
+      ]);
+      return true;
+    }
+  );
+});
+
+test("buildSummary: 기존 관계만으로 이어지는 정답을 따로 센다", () => {
+  const s = buildSummary({
+    dryRun: false, units: [unit("A")], proposals: [{ edge: [3, 4], verdict: "합의" }],
+    gold: [gold("A", 1, 3), gold("A", 3, 4)], existing: [[1, 2], [2, 3]], unitsWithPrior: 1,
+  });
+  assert.deepEqual(s.baseline, { gold: 2, found: 1 });
+  assert.equal(s.recall.found, 2);
 });

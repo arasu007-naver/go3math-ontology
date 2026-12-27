@@ -40,7 +40,8 @@ export const TRIAL_USAGE = `사용법: npm run concept-cross:trial -- --units <�
 export function missingKeys(env: Record<string, string | undefined>): string[] {
   const has = (name: string) => Boolean(env[name]?.trim());
   const missing = ["GEMINI_API_KEY", "ANTHROPIC_API_KEY"].filter((name) => !has(name));
-  if (!has("JEV_API_KEY") && !has("JEV_KEY")) missing.push("JEV_API_KEY 또는 JEV_KEY");
+  // askJev 와 같은 식으로 고른다: JEV_API_KEY 가 공백이면 JEV_KEY 를 쓰지 않는다
+  if (!(env.JEV_API_KEY || env.JEV_KEY)?.trim()) missing.push("JEV_API_KEY 또는 JEV_KEY");
   return missing;
 }
 
@@ -87,6 +88,24 @@ export function buildProposalsCsv(rows: Proposal[]): string {
     ...rows.map((r) => [String(r.src), r.srcTitle, r.srcUnit, String(r.dst), r.dstTitle, r.dstUnit, r.verdict, ""]),
   ];
   return `\uFEFF${lines.map((cells) => `${cells.map(csvCell).join(",")}\r\n`).join("")}`;
+}
+
+type LoadedUnit = { unitId: string; priors: { id: number; title: string }[]; targets: { id: number; title: string }[] };
+
+// 모델을 부르기 전에, 돌릴 단원의 정답이 DB 의 개념(앞 단원·대상 단원·제목)과 맞는지 확인한다.
+export function assertGoldMatches(units: LoadedUnit[], gold: GoldPair[]): void {
+  const problems = units.flatMap(({ unitId, priors, targets }) =>
+    gold.filter((g) => g.unitId === unitId).flatMap((g) => {
+      const check = (label: string, where: string, list: LoadedUnit["priors"], id: number, title: string) => {
+        const found = list.find((c) => c.id === id);
+        if (!found) return [`${label} ${id} 가 ${where}에 없음`];
+        return found.title.trim() === title.trim() ? [] : [`${label} 제목이 다름 (정답 "${title}", DB "${found.title}")`];
+      };
+      const reasons = [...check("앞 개념", "앞 단원", priors, g.src, g.srcTitle), ...check("대상 개념", "대상 단원", targets, g.dst, g.dstTitle)];
+      return reasons.length ? [`- ${unitId} ${g.src}>${g.dst}: ${reasons.join(", ")}`] : [];
+    })
+  );
+  if (problems.length) throw new Error(`정답이 DB 와 맞지 않습니다. 모델을 부르지 않고 중단합니다.\n${problems.join("\n")}`);
 }
 
 // 따옴표·쉼표·줄바꿈이 있는 CSV 를 읽는다. 줄바꿈은 CRLF, LF, CR. 형식이 깨졌으면 null.
@@ -151,6 +170,8 @@ export function buildSummary(i: {
   // 잰 단원의 단원당 평균 × 앞 단원이 있는 단원 수
   const scale = (n: number) => (measured.length ? Math.round((n / measured.length) * i.unitsWithPrior) : 0);
 
+  const baseline = recall([]); // 제안 없이 기존 관계만으로
+
   return {
     dryRun: i.dryRun,
     undecided: i.units.reduce((n, u) => n + u.undecided, 0),
@@ -161,6 +182,7 @@ export function buildSummary(i: {
       agree: i.proposals.filter((p) => p.verdict === "합의").length,
       jev: i.proposals.filter((p) => p.verdict === "JEV").length,
     },
+    baseline: { gold: baseline.gold, found: baseline.found },
     recall: recall(i.proposals.map((p) => p.edge)),
     recallAgreedOnly: recall(i.proposals.filter((p) => p.verdict === "합의").map((p) => p.edge)),
     usage: { models: sumUsage(i.units.flatMap((u) => u.usage)), jevCalls: i.units.reduce((n, u) => n + u.jevCalls, 0) },
