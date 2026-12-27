@@ -407,6 +407,7 @@
 - **agentTemplates**: `web/src/lib/server/agentTemplates.ts`
 - **dictionaryPipeline**: `web/src/lib/server/dictionaryPipeline.ts`
 - **serverConceptOrder**: `web/src/lib/server/conceptOrder.ts`
+- **serverConceptCross**: `web/src/lib/server/conceptCross.ts`
 - **auth**: `web/src/lib/server/auth.ts`
 - **session**: `web/src/lib/server/session.ts`
 - **instagramOAuth**: `web/src/lib/server/instagramOAuth.ts` (별칭: Instagram OAuth 서버 헬퍼, fetchInstagramAccounts)

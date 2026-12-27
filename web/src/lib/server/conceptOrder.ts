@@ -10,18 +10,23 @@ import { postJson, withRetry } from "./selectors/common";
 
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-4-argon";
-const JEV_URL = process.env.JEV_API_URL || "https://api.typesafe.ai/v1/systemone";
+export const JEV_URL = process.env.JEV_API_URL || "https://api.typesafe.ai/v1/systemone";
 const TIMEOUT_MS = 120000;
-const STATEMENT_MAX = 1500;
-const JEV_CONCURRENCY = 4;
+export const STATEMENT_MAX = 1500;
+export const JEV_CONCURRENCY = 4;
+
+export type Usage = { model: string; input: number; output: number };
+
+// 응답 형식 안내. conceptCross 의 프롬프트도 함께 쓴다.
+export const JSON_FORMAT = `반드시 아래 JSON만 출력하세요(설명 문장, 코드블록 금지):
+{"edges":[{"before":<번호>,"after":<번호>}]}
+선후관계가 없으면 {"edges":[]}`;
 
 const SYSTEM_PROMPT = `당신은 한국 2022 개정 수학 교육과정 전문가입니다. 한 단원에 속한 개념 목록을 보고 개념 사이의 직접적인 선후관계(선수 학습 관계)를 추출하세요.
 - "before 를 먼저 배워야 after 를 배울 수 있다"가 분명한 관계만 넣으세요.
 - 다른 개념을 거쳐 이어지는 간접 관계는 넣지 마세요(A→B, B→C 가 있으면 A→C 는 제외).
 - 순환이 생기면 안 됩니다. 번호는 목록에 있는 번호만 쓰세요.
-반드시 아래 JSON만 출력하세요(설명 문장, 코드블록 금지):
-{"edges":[{"before":<번호>,"after":<번호>}]}
-선후관계가 없으면 {"edges":[]}`;
+${JSON_FORMAT}`;
 
 type Concept = { id: number; title: string; statement: string };
 
@@ -35,7 +40,7 @@ export async function listOrderUnits(): Promise<{ unitId: string; path: string; 
   return r.rows.map((x) => ({ unitId: x.unit_id, path: paths.get(x.unit_id) ?? x.unit_id, concepts: x.n }));
 }
 
-async function askClaude(user: string): Promise<string> {
+export async function askClaude(user: string, system = SYSTEM_PROMPT, onUsage?: (u: Usage) => void): Promise<string> {
   const client = new Anthropic({ maxRetries: 3, timeout: TIMEOUT_MS });
   const res = await client.messages.create({
     model: CLAUDE_MODEL,
@@ -62,13 +67,14 @@ async function askClaude(user: string): Promise<string> {
         },
       },
     },
-    system: SYSTEM_PROMPT,
+    system,
     messages: [{ role: "user", content: user }],
   });
+  onUsage?.({ model: CLAUDE_MODEL, input: res.usage.input_tokens, output: res.usage.output_tokens });
   return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
 }
 
-async function askGemini(user: string): Promise<string> {
+export async function askGemini(user: string, system = SYSTEM_PROMPT, onUsage?: (u: Usage) => void): Promise<string> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY 가 설정되지 않았습니다.");
   const res = (await withRetry(() =>
@@ -76,7 +82,7 @@ async function askGemini(user: string): Promise<string> {
       `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
       { "x-goog-api-key": key },
       {
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        systemInstruction: { parts: [{ text: system }] },
         contents: [{ role: "user", parts: [{ text: user }] }],
         generationConfig: {
           temperature: 0,
@@ -95,7 +101,12 @@ async function askGemini(user: string): Promise<string> {
       },
       TIMEOUT_MS
     )
-  )) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  )) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
+  };
+  const used = res.usageMetadata;
+  onUsage?.({ model: GEMINI_MODEL, input: used?.promptTokenCount ?? 0, output: (used?.candidatesTokenCount ?? 0) + (used?.thoughtsTokenCount ?? 0) });
   return res.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
 }
 

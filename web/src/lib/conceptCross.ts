@@ -129,7 +129,8 @@ export function planCross(i: { existing: Edge[]; agreed: Edge[]; review: Edge[];
       skippedRejected.push(e);
       return false;
     });
-  const agreed = allowed(i.agreed);
+  // 순환이 있으면 먼저 본 관계가 빠지므로, 입력 순서에 흔들리지 않게 정렬한다.
+  const agreed = allowed(i.agreed).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const review = allowed(i.review);
 
   const graph = toGraph(i.existing);

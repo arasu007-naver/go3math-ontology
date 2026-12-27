@@ -96,6 +96,18 @@ test("planCross: 기존 순환을 거쳐 서로를 근거로 삼는 합의 관�
   assert.equal(r.redundant.length, 1);
 });
 
+test("planCross: 합의 관계의 입력 순서가 달라도 결과가 같다", () => {
+  for (const agreed of [[[1, 3], [2, 3]], [[2, 3], [1, 3]]] as Edge[][]) {
+    const r = planCross({ ...base, existing: [[1, 2], [2, 1]], agreed });
+    assert.deepEqual([r.insert, r.redundant], [[[2, 3]], [[1, 3]]]);
+  }
+});
+
+test("planCross: 기존 순환을 따라가는 검사도 끝난다", () => {
+  const r = planCross({ ...base, existing: [[1, 2], [2, 1]], review: [[1, 9]] });
+  assert.deepEqual(r.pending, [[1, 9]]);
+});
+
 test("checkEdge", () => {
   assert.equal(checkEdge([[1, 2], [2, 3]], [3, 1]), "cycle");
   assert.equal(checkEdge([[1, 2], [2, 3]], [1, 3]), "redundant");
