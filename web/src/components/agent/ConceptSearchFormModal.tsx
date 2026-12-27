@@ -13,6 +13,16 @@ import {
   type OntologyTrackId,
   type OntologyTreeResponse,
 } from "@/lib/mathOntology";
+import {
+  INITIAL_NAV,
+  chapterConceptsUrl,
+  createSeqGuard,
+  pickChapter as navPickChapter,
+  pickSubject as navPickSubject,
+  pickTrack as navPickTrack,
+  submitSearch,
+  toggleExpanded,
+} from "@/lib/conceptSearchNav";
 
 // Module-level cache for `/api/math-ontology/tree` so repeated opens are instant.
 let cachedTree: OntologyTreeResponse | null = null;
@@ -68,15 +78,12 @@ function ConceptSearchFormModalInner({ onClose }: { onClose: () => void }) {
 
   const [tree, setTree] = useState<OntologyTreeResponse | null>(null);
   const [treeError, setTreeError] = useState<string | null>(null);
-  const [trackId, setTrackId] = useState<OntologyTrackId | null>(null);
-  const [subjectId, setSubjectId] = useState<string | null>(null);
-  const [chapter, setChapter] = useState<OntologyChapterDTO | null>(null);
+  const [nav, setNav] = useState(INITIAL_NAV);
+  const { trackId, subjectId, expandedId, view } = nav;
   const [concepts, setConcepts] = useState<OntologyConceptDTO[] | null>(null);
   const [chLoading, setChLoading] = useState(false);
   const [chError, setChError] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<number | null>(null);
-  const [view, setView] = useState<"search" | "chapter">("search");
-  const chSeq = useRef(0);
+  const chSeq = useRef(createSeqGuard());
 
   useEffect(() => {
     let alive = true;
@@ -98,60 +105,50 @@ function ConceptSearchFormModalInner({ onClose }: { onClose: () => void }) {
     () => (subject ? [...subject.chapters].sort((a, b) => a.order - b.order) : []),
     [subject],
   );
+  const chapter = chapters.find((c) => c.id === nav.chapterId) ?? null;
 
   function resetChapter() {
-    chSeq.current++;
-    setChapter(null);
+    chSeq.current.invalidate();
     setConcepts(null);
     setChError(null);
     setChLoading(false);
-    setExpandedId(null);
-    setView("search");
   }
 
   function pickTrack(id: OntologyTrackId) {
     if (id === trackId) return;
     resetChapter();
-    setSubjectId(null);
-    setTrackId(id);
+    setNav((s) => navPickTrack(s, id));
   }
 
   function pickSubject(id: string) {
     if (id === subjectId) return;
     resetChapter();
-    setSubjectId(id);
+    setNav((s) => navPickSubject(s, id));
   }
 
   async function loadChapter(ch: OntologyChapterDTO, tid: OntologyTrackId, refresh = false) {
-    const seq = ++chSeq.current;
+    const seq = chSeq.current.next();
     setChLoading(true);
     setChError(null);
     try {
-      const r = await api(
-        `/api/math-ontology/chapter-concepts?unitId=${encodeURIComponent(ch.unitId)}&track=${tid}${refresh ? "&refresh=1" : ""}`,
-      );
+      const r = await api(chapterConceptsUrl(ch.unitId, tid, refresh));
       const d = (await r.json().catch(() => ({}))) as Partial<ChapterConceptsResponse> & { error?: string };
       if (!r.ok) throw new Error(d.error ?? `개념 조회 실패 (HTTP ${r.status})`);
-      if (seq !== chSeq.current) return;
+      if (!chSeq.current.isLatest(seq)) return;
       setConcepts(d.concepts ?? []);
     } catch (e) {
-      if (seq !== chSeq.current) return;
+      if (!chSeq.current.isLatest(seq)) return;
       setChError(e instanceof Error ? e.message : String(e));
     } finally {
-      if (seq === chSeq.current) setChLoading(false);
+      if (chSeq.current.isLatest(seq)) setChLoading(false);
     }
   }
 
   function pickChapter(ch: OntologyChapterDTO) {
-    if (!trackId) return;
-    if (chapter?.id === ch.id && view === "search") {
-      setView("chapter");
-      return;
-    }
-    setChapter(ch);
+    const r = navPickChapter(nav, ch.id);
+    setNav(r.state);
+    if (!r.needsLoad || !trackId) return;
     setConcepts(null);
-    setExpandedId(null);
-    setView("chapter");
     void loadChapter(ch, trackId);
   }
 
@@ -186,7 +183,7 @@ function ConceptSearchFormModalInner({ onClose }: { onClose: () => void }) {
     const q = input.trim();
     if (!q) return;
     lastQuery.current = q;
-    setView("search");
+    setNav((s) => submitSearch(s));
     void search(q);
   }
 
@@ -301,7 +298,7 @@ function ConceptSearchFormModalInner({ onClose }: { onClose: () => void }) {
                           type="button"
                           aria-expanded={expanded}
                           data-testid={`concept-search-chapter-concept-toggle-${c.id}`}
-                          onClick={() => setExpandedId(expanded ? null : c.id)}
+                          onClick={() => setNav((s) => toggleExpanded(s, c.id))}
                           className="w-full flex items-center justify-between gap-2 p-2.5 text-left"
                         >
                           <MathView text={c.title} className="text-xs text-gray-100 break-words" />

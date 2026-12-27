@@ -28,6 +28,7 @@
     "test:textbook-qa": "node --experimental-strip-types --test \"src/lib/textbookQa.test.ts\"",
     "test:mathjax-html": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test \"src/lib/mathjaxHtml.test.ts\"",
     "test:problem-sync": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test \"src/lib/server/problemLegacySync.test.ts\"",
+    "test:concept-search-nav": "node --experimental-strip-types --test \"src/lib/conceptSearchNav.test.ts\"",
     "test:qa-grouping": "node --experimental-strip-types --test \"src/lib/qaGrouping.test.ts\"",
     "i2c": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/i2c.ts",
     "p2c": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/p2c.ts",
