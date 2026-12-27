@@ -1,4 +1,4 @@
-// 단원을 넘는 개념 선수관계: 비교 범위·판정 비교. 순수 함수.
+// 단원을 넘는 개념 선수관계: 비교 범위·판정 비교·저장 계획·채점. 순수 함수.
 import type { Edge } from "./conceptOrder.ts";
 
 export type CrossDispute = { edge: Edge; gemini: boolean; claude: boolean };
@@ -47,22 +47,121 @@ export function priorUnits(unitId: string, all: string[]): string[] {
   });
 }
 
+// 방향이 있는 쌍의 키.
+const pairKey = (e: Edge): string => `${e[0]},${e[1]}`;
+
 // 두 목록의 합. 같은 방향의 같은 쌍은 한 번만.
 export function unionPairs(a: Edge[], b: Edge[]): Edge[] {
-  return [...new Map([...a, ...b].map((e): [string, Edge] => [`${e[0]},${e[1]}`, e])).values()];
+  return [...new Map([...a, ...b].map((e): [string, Edge] => [pairKey(e), e])).values()];
 }
 
 // 후보 쌍만 본다. 두 모델이 모두 고르면 합의, 하나만 고르면 분쟁, 둘 다 아니면 뺀다.
 export function compareCross(candidates: Edge[], gemini: Edge[], claude: Edge[]): { agreed: Edge[]; disputes: CrossDispute[] } {
-  const g = new Set(gemini.map(String));
-  const c = new Set(claude.map(String));
+  const g = new Set(gemini.map(pairKey));
+  const c = new Set(claude.map(pairKey));
   const agreed: Edge[] = [];
   const disputes: CrossDispute[] = [];
   for (const edge of unionPairs(candidates, [])) {
-    const gv = g.has(String(edge));
-    const cv = c.has(String(edge));
+    const gv = g.has(pairKey(edge));
+    const cv = c.has(pairKey(edge));
     if (gv && cv) agreed.push(edge);
     else if (gv || cv) disputes.push({ edge, gemini: gv, claude: cv });
   }
   return { agreed, disputes };
+}
+
+// 개념 → 바로 뒤에 배우는 개념들.
+type Graph = Map<number, Set<number>>;
+
+function addEdge(g: Graph, [from, to]: Edge): void {
+  const next = g.get(from);
+  if (next) next.add(to);
+  else g.set(from, new Set([to]));
+}
+
+function toGraph(edges: Edge[]): Graph {
+  const g: Graph = new Map();
+  for (const e of edges) addEdge(g, e);
+  return g;
+}
+
+// from 에서 to 로 가는 경로가 있는지. seen 덕분에 순환이 있어도 끝난다.
+function reaches(g: Graph, from: number, to: number, seen = new Set<number>()): boolean {
+  if (from === to) return true;
+  if (seen.has(from)) return false;
+  seen.add(from);
+  return [...(g.get(from) ?? [])].some((n) => reaches(g, n, to, seen));
+}
+
+// 직접 관계를 빼고도 다른 개념을 거쳐 이어지는지.
+function hasDetour(g: Graph, [from, to]: Edge): boolean {
+  const seen = new Set([from]);
+  return [...(g.get(from) ?? [])].some((n) => n !== to && reaches(g, n, to, seen));
+}
+
+function check(g: Graph, [from, to]: Edge): "ok" | "cycle" | "redundant" {
+  if (g.get(from)?.has(to)) return "redundant";
+  if (reaches(g, to, from)) return "cycle";
+  return reaches(g, from, to) ? "redundant" : "ok";
+}
+
+// 관계 하나를 넣어도 되는지. 같은 관계가 이미 있어도 redundant.
+export function checkEdge(existing: Edge[], e: Edge): "ok" | "cycle" | "redundant" {
+  return check(toGraph(existing), e);
+}
+
+// 합의 관계는 저장, 검토 관계는 승인 대기. 거절된 쌍·순환·중복은 따로 모은다.
+export function planCross(i: { existing: Edge[]; agreed: Edge[]; review: Edge[]; rejected: Edge[] }): {
+  insert: Edge[];
+  pending: Edge[];
+  cycles: Edge[];
+  redundant: Edge[];
+  skippedRejected: Edge[];
+} {
+  const rejected = new Set(i.rejected.map(pairKey));
+  const pending: Edge[] = [];
+  const cycles: Edge[] = [];
+  const redundant: Edge[] = [];
+  const skippedRejected: Edge[] = [];
+  const allowed = (edges: Edge[]) =>
+    unionPairs(edges, []).filter((e) => {
+      if (!rejected.has(pairKey(e))) return true;
+      skippedRejected.push(e);
+      return false;
+    });
+  const agreed = allowed(i.agreed);
+  const review = allowed(i.review);
+
+  const graph = toGraph(i.existing);
+  const accepted: Edge[] = [];
+  for (const e of agreed) {
+    if (graph.get(e[0])?.has(e[1])) redundant.push(e);
+    else if (reaches(graph, e[1], e[0])) cycles.push(e);
+    else {
+      accepted.push(e);
+      addEdge(graph, e);
+    }
+  }
+  // 모두 넣은 뒤에 거른다. 하나씩 지워야 기존 순환이 있어도 서로를 근거로 함께 빠지지 않는다.
+  const insert = accepted.filter((e) => {
+    if (!hasDetour(graph, e)) return true;
+    graph.get(e[0])!.delete(e[1]);
+    redundant.push(e);
+    return false;
+  });
+  // 대기 관계는 graph 에 넣지 않으므로 서로 영향이 없다.
+  for (const e of review) {
+    const result = check(graph, e);
+    (result === "ok" ? pending : result === "cycle" ? cycles : redundant).push(e);
+  }
+  return { insert, pending, cycles, redundant, skippedRejected };
+}
+
+// 정답 목록 중 몇 개를 찾았는지. 정답이 없으면 재현율 0.
+export function scoreCross(proposed: Edge[], gold: Edge[]): { found: number; recall: number; missed: Edge[] } {
+  const have = new Set(proposed.map(pairKey));
+  const answers = unionPairs(gold, []);
+  const missed = answers.filter((e) => !have.has(pairKey(e)));
+  const found = answers.length - missed.length;
+  return { found, recall: answers.length ? found / answers.length : 0, missed };
 }
