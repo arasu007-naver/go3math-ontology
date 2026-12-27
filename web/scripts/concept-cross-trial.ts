@@ -7,14 +7,14 @@ import path from "node:path";
 import pg from "pg";
 import { planCross, priorUnits } from "../src/lib/conceptCross.ts";
 import {
-  assertGoldMatches, assertNotScored, buildProposalsCsv, buildSummary, isJevDown, missingKeys, parseTrialArgs,
+  assertGoldMatches, assertNotScored, assertReusable, buildProposalsCsv, buildSummary, isJevDown, missingKeys, parseTrialArgs,
   type GoldPair, type Proposal, type UnitRun, type Verdict,
 } from "../src/lib/conceptCrossTrial.ts";
 import type { Edge } from "../src/lib/conceptOrder.ts";
 import type { CrossConcept, CrossDeps, CrossJudgement } from "../src/lib/server/conceptCross.ts";
 import type { Usage } from "../src/lib/server/conceptOrder.ts";
 
-type Saved = { unitId: string; judgement: CrossJudgement; usage: Usage[]; jevCalls: number };
+type Saved = { unitId: string; criteria: string; judgement: CrossJudgement; usage: Usage[]; jevCalls: number };
 
 // 가짜 모델: 프롬프트의 번호(앞 개념 1..n, 대상 개념 n+1..)로 이 단원의 정답 쌍을 답한다.
 // JEV 경로도 지나가도록 Claude 는 확인 단계에서 첫 쌍을 빼고, 가짜 JEV 는 그 쌍을 인정한다.
@@ -44,7 +44,7 @@ function dryDeps(unitId: string, concepts: CrossConcept[], gold: GoldPair[], onU
   };
 }
 
-function readSaved(file: string, unitId: string): Saved | null {
+function readSaved(file: string, unitId: string, criteria: string): Saved | null {
   if (!fs.existsSync(file)) return null;
   let saved: Saved;
   try {
@@ -52,9 +52,7 @@ function readSaved(file: string, unitId: string): Saved | null {
   } catch {
     throw new Error(`저장된 판정 파일을 읽을 수 없습니다: ${file}`);
   }
-  if (saved.unitId !== unitId || saved.judgement?.unitId !== unitId) {
-    throw new Error(`저장된 판정 파일의 단원이 다릅니다: ${file} (기대 ${unitId}, 파일 ${saved.unitId})`);
-  }
+  assertReusable(saved, unitId, criteria, file);
   return saved;
 }
 
@@ -112,7 +110,7 @@ async function main(): Promise<void> {
 
   // 이 스크립트가 여는 모든 연결(서버 모듈의 공용 Pool 포함)을 읽기 전용으로. 서버 모듈을 import 하기 전에 정한다.
   process.env.PGOPTIONS = [process.env.PGOPTIONS, "-c default_transaction_read_only=on"].filter(Boolean).join(" ");
-  const { defaultCrossDeps, judgeCross } = await import("../src/lib/server/conceptCross.ts");
+  const { CRITERIA_HASH, defaultCrossDeps, judgeCross } = await import("../src/lib/server/conceptCross.ts");
 
   // 유료 호출 전에 실패할 수 있는 일을 먼저 한다
   fs.mkdirSync(out, { recursive: true });
@@ -125,12 +123,18 @@ async function main(): Promise<void> {
   const concepts = new Map<number, CrossConcept>();
   const accepted: Edge[] = []; // 이번 실행의 앞 단원에서 저장 대상이 된 관계
 
-  for (const { unitId, priors, targets } of loaded) {
+  // 뒤 단원의 파일이 문제여도 앞 단원에 비용을 쓰기 전에 멈추도록 먼저 모두 읽는다
+  const files = loaded.map(({ unitId }) => {
+    const file = path.join(out, `judgement-${dryRun ? "dry-" : ""}${unitId}.json`);
+    return { file, saved: readSaved(file, unitId, CRITERIA_HASH) };
+  });
+
+  for (const [index, { unitId, priors, targets }] of loaded.entries()) {
     const all = [...priors, ...targets];
     for (const c of all) concepts.set(c.id, c);
 
-    const file = path.join(out, `judgement-${dryRun ? "dry-" : ""}${unitId}.json`);
-    let saved = readSaved(file, unitId);
+    const { file } = files[index];
+    let { saved } = files[index];
     const reused = saved !== null;
     if (saved) console.log(`[${unitId}] 저장된 판정을 재사용합니다: ${file}`);
     else {
@@ -161,7 +165,7 @@ async function main(): Promise<void> {
             `이 단원의 판정은 저장하지 않고 중단합니다. 이 단원에서 쓴 사용량: ${JSON.stringify(usage)}`
         );
       }
-      saved = { unitId, judgement, usage, jevCalls };
+      saved = { unitId, criteria: CRITERIA_HASH, judgement, usage, jevCalls };
       // 쓰다 끊긴 파일을 재사용하지 않도록 다 쓴 뒤에 이름을 바꾼다
       fs.writeFileSync(`${file}.tmp`, JSON.stringify(saved, null, 2));
       fs.renameSync(`${file}.tmp`, file);
@@ -197,6 +201,7 @@ async function main(): Promise<void> {
       redundant: plan.redundant.length,
       usage: saved.usage,
       jevCalls: saved.jevCalls,
+      trace: judgement.trace,
     });
   }
 
@@ -210,7 +215,7 @@ async function main(): Promise<void> {
     const b = describe(dst);
     return { src, srcTitle: a.title, srcUnit: a.unit, dst, dstTitle: b.title, dstUnit: b.unit, verdict };
   });
-  const summary = buildSummary({ dryRun, units: runs, proposals, gold, existing, unitsWithPrior });
+  const summary = buildSummary({ dryRun, units: runs, proposals, gold, existing, unitsWithPrior, unitOf: new Map([...concepts.values()].map((c) => [c.id, c.unitId])) });
   if (!dryRun) checkScored(csvFile); // 판정하는 동안 채점했을 수 있다
   fs.writeFileSync(csvFile, buildProposalsCsv(rows));
   fs.writeFileSync(path.join(out, `summary${suffix}.json`), `${JSON.stringify(summary, null, 2)}\n`);

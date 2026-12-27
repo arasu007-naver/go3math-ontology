@@ -37,7 +37,7 @@ const CONCEPTS: [number, string][] = [
 const TARGETS = [3, 4];
 
 const judgement = (agreed: [number, number][] = [], review: CrossDispute[] = []): CrossJudgement => ({
-  unitId: "L4-HCM2-01", candidates: agreed.length + review.length, agreed, review, jevNone: 0, undecided: 0,
+  unitId: "L4-HCM2-01", candidates: agreed.length + review.length, agreed, review, jevNone: 0, undecided: 0, trace: [],
 });
 const dispute = (src: number, dst: number): CrossDispute => ({ edge: [src, dst], gemini: true, claude: false });
 

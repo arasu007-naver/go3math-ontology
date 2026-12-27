@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  assertGoldMatches, assertNotScored, buildProposalsCsv, buildSummary, isJevDown, missingKeys, parseTrialArgs, TRIAL_USAGE, type GoldPair, type Proposal, type UnitRun,
+  assertGoldMatches, assertNotScored, assertReusable, missedStage, buildProposalsCsv, buildSummary, isJevDown, missingKeys, parseTrialArgs, TRIAL_USAGE, type GoldPair, type Proposal, type UnitRun,
 } from "./conceptCrossTrial.ts";
 
 const ARGS = ["--units", "L4-HCAL1-03,L4-HCAL1-01", "--out", "out"];
@@ -49,7 +49,7 @@ test("buildProposalsCsv: 쉼표·따옴표·줄바꿈은 감싸고, 수식으로
 });
 
 const unit = (unitId: string, patch: Partial<UnitRun> = {}): UnitRun => ({
-  unitId, hasPrior: true, reused: false, candidates: 0, agreed: 0, jevNone: 0, undecided: 0, cycles: 0, redundant: 0, usage: [], jevCalls: 0, ...patch,
+  unitId, hasPrior: true, reused: false, candidates: 0, agreed: 0, jevNone: 0, undecided: 0, cycles: 0, redundant: 0, usage: [], jevCalls: 0, trace: [], ...patch,
 });
 const gold = (unitId: string, src: number, dst: number): GoldPair => ({ unitId, src, dst, srcTitle: `c${src}`, dstTitle: `c${dst}` });
 
@@ -61,10 +61,11 @@ test("buildSummary: 재현율은 돌린 단원의 정답으로, 전체와 합의
     gold: [gold("A", 1, 2), gold("A", 3, 4), gold("A", 5, 6), gold("A", 7, 8), gold("B", 1, 2)],
     existing: [[5, 6]],
     unitsWithPrior: 1,
+    unitOf: new Map(),
   });
   assert.deepEqual(s.units, [{ unitId: "A", reused: false, candidates: 5, agreed: 2, jevNone: 1, undecided: 1, cycles: 1, redundant: 1 }]);
   assert.deepEqual(s.proposals, { agree: 1, jev: 1 });
-  assert.deepEqual(s.recall, { gold: 4, found: 3, recall: 0.75, missed: [gold("A", 7, 8)] });
+  assert.deepEqual(s.recall, { gold: 4, found: 3, recall: 0.75, missed: [{ ...gold("A", 7, 8), stage: "후보에 없음" }] });
   assert.deepEqual(s.recallAgreedOnly, { gold: 4, found: 2, recall: 0.5, missed: [gold("A", 3, 4), gold("A", 7, 8)] });
 });
 
@@ -76,7 +77,7 @@ test("buildSummary: 모델별 토큰·호출 합계와, 앞 단원이 있는 단
       unit("B", { jevCalls: 1, usage: [{ model: "g", input: 80, output: 8 }] }),
       unit("C", { hasPrior: false }), // 모델을 부르지 않는 단원은 평균에서 뺀다
     ],
-    proposals: [], gold: [], existing: [], unitsWithPrior: 10,
+    proposals: [], gold: [], existing: [], unitsWithPrior: 10, unitOf: new Map(),
   });
   assert.deepEqual(s.usage, { models: [{ model: "g", calls: 3, input: 200, output: 20 }, { model: "c", calls: 1, input: 50, output: 5 }], jevCalls: 4 });
   assert.deepEqual(s.estimate, {
@@ -87,7 +88,7 @@ test("buildSummary: 모델별 토큰·호출 합계와, 앞 단원이 있는 단
 });
 
 test("buildSummary: 잰 단원이 없으면 어림은 비어 있다", () => {
-  const s = buildSummary({ dryRun: true, units: [unit("C", { hasPrior: false })], proposals: [], gold: [], existing: [], unitsWithPrior: 10 });
+  const s = buildSummary({ dryRun: true, units: [unit("C", { hasPrior: false })], proposals: [], gold: [], existing: [], unitsWithPrior: 10, unitOf: new Map() });
   assert.equal(s.dryRun, true);
   assert.deepEqual(s.estimate, { units: 10, measuredUnits: 0, models: [], jevCalls: 0 });
 });
@@ -137,7 +138,7 @@ test("isJevDown: 분쟁이 있고 모두 미정일 때만", () => {
 
 test("buildSummary: 미정 합계를 맨 위에 둔다", () => {
   const s = buildSummary({
-    dryRun: false, units: [unit("A", { undecided: 2 }), unit("B", { undecided: 1 })], proposals: [], gold: [], existing: [], unitsWithPrior: 2,
+    dryRun: false, units: [unit("A", { undecided: 2 }), unit("B", { undecided: 1 })], proposals: [], gold: [], existing: [], unitsWithPrior: 2, unitOf: new Map(),
   });
   assert.equal(s.undecided, 3);
 });
@@ -189,8 +190,48 @@ test("assertGoldMatches: 맞지 않는 쌍을 모두 알려준다", () => {
 test("buildSummary: 기존 관계만으로 이어지는 정답을 따로 센다", () => {
   const s = buildSummary({
     dryRun: false, units: [unit("A")], proposals: [{ edge: [3, 4], verdict: "합의" }],
-    gold: [gold("A", 1, 3), gold("A", 3, 4)], existing: [[1, 2], [2, 3]], unitsWithPrior: 1,
+    gold: [gold("A", 1, 3), gold("A", 3, 4)], existing: [[1, 2], [2, 3]], unitsWithPrior: 1, unitOf: new Map(),
   });
   assert.deepEqual(s.baseline, { gold: 2, found: 1 });
   assert.equal(s.recall.found, 2);
+});
+
+type Trace = UnitRun["trace"][number];
+const traced = (gemini: boolean, claude: boolean, jev?: boolean | null): Trace => ({
+  edge: [1, 2], found: { gemini: true, claude: false }, verified: { gemini, claude }, ...(jev === undefined ? {} : { jev }),
+});
+
+test("missedStage: 정답 쌍이 빠진 단계", () => {
+  assert.equal(missedStage([], [1, 2]), "후보에 없음");
+  assert.equal(missedStage([traced(true, true)], [2, 1]), "후보에 없음"); // 방향이 다르면 다른 쌍
+  assert.equal(missedStage([traced(false, false)], [1, 2]), "두 모델 모두 제외");
+  assert.equal(missedStage([traced(true, false, false)], [1, 2]), "JEV 제외");
+  assert.equal(missedStage([traced(false, true, null)], [1, 2]), "JEV 미정");
+  assert.equal(missedStage([traced(true, false, true)], [1, 2]), "중복·순환으로 빠짐");
+  assert.equal(missedStage([traced(true, true)], [1, 2]), "중복·순환으로 빠짐");
+});
+
+test("buildSummary: 놓친 정답에 단계를 붙이고, 앞 개념의 과목별 재현율을 낸다", () => {
+  const s = buildSummary({
+    dryRun: false,
+    units: [unit("A", { trace: [traced(false, false)] })],
+    proposals: [{ edge: [3, 4], verdict: "합의" }],
+    gold: [gold("A", 1, 2), gold("A", 3, 4), gold("A", 5, 6)],
+    existing: [],
+    unitsWithPrior: 1,
+    unitOf: new Map([[1, "L4-HCM2-01"], [3, "L4-HCM1-02"], [5, "L4-HCM1-01"]]),
+  });
+  assert.deepEqual(s.recall.missed.map((m) => [m.src, m.stage]), [[1, "두 모델 모두 제외"], [5, "후보에 없음"]]);
+  assert.deepEqual(s.recallByCourse, [{ course: "CM1", gold: 2, found: 1 }, { course: "CM2", gold: 1, found: 0 }]);
+  assert.equal("trace" in s.units[0], false);
+});
+
+test("assertReusable: 단원·기준이 같고 trace 가 있는 판정만 재사용한다", () => {
+  const saved = { unitId: "A", criteria: "h1", judgement: { unitId: "A", trace: [] } };
+  assert.doesNotThrow(() => assertReusable(saved, "A", "h1", "f.json"));
+  assert.throws(() => assertReusable(saved, "B", "h1", "f.json"), /단원이 다릅니다: f\.json/);
+  assert.throws(() => assertReusable(saved, "A", "h2", "f.json"), /판정 기준이 지금과 다릅니다.*다른 --out 폴더/);
+  assert.throws(() => assertReusable({ unitId: "A", criteria: "h1", judgement: { unitId: "A" } }, "A", "h1", "f.json"), /단계 기록이 없습니다.*다른 --out 폴더/);
+  // 첫 시험의 파일: 기준 해시도 trace 도 없다
+  assert.throws(() => assertReusable({ unitId: "A", judgement: { unitId: "A" } }, "A", "h1", "f.json"), /다른 --out 폴더/);
 });

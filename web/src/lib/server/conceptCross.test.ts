@@ -1,7 +1,8 @@
 // 실행: npm run test:concept-cross
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { defaultCrossDeps, judgeCross, type CrossConcept, type CrossDeps } from "./conceptCross.ts";
+import fs from "node:fs";
+import { CRITERIA_HASH, defaultCrossDeps, judgeCross, type CrossConcept, type CrossDeps, type CrossJudgement } from "./conceptCross.ts";
 import type { Usage } from "./conceptOrder.ts";
 
 const concept = (id: number, unitId: string): CrossConcept => ({ id, unitId, title: `개념${id}`, statement: `본문${id}` });
@@ -42,7 +43,13 @@ function fake(r: { gemini: { find: string[]; verify?: string[] }; claude: { find
 }
 
 const empty = { unitId: "L4-HCM2-01", candidates: 0, agreed: [], review: [], jevNone: 0, undecided: 0 };
-const judge = (deps: CrossDeps, priors = PRIORS) => judgeCross("L4-HCM2-01", priors, TARGETS, PATHS, deps);
+const judgeFull = (deps: CrossDeps, priors = PRIORS) => judgeCross("L4-HCM2-01", priors, TARGETS, PATHS, deps);
+// trace 는 따로 시험한다
+const judge = async (deps: CrossDeps, priors = PRIORS) => {
+  const result: Partial<CrossJudgement> = await judgeFull(deps, priors);
+  delete result.trace;
+  return result;
+};
 
 test("judgeCross: 둘이 고르면 합의, 갈리면 JEV 가 정한다", async () => {
   const f = fake({
@@ -152,6 +159,51 @@ test("judgeCross: 후보는 대상·앞 개념 순으로 정렬해 확인한다"
   assert.equal(await run([[1, 4], [1, 5]], [[3, 4], [2, 5]]), user);
 });
 
+test("judgeCross: 후보마다 단계별 판정을 남기고, 안 물은 JEV 와 미정을 JSON 에서도 구분한다", async () => {
+  const priors = [...PRIORS, concept(14, "L4-HCM1-02"), concept(15, "L4-HCM1-02")];
+  // 대상은 6번. 1: 둘 다 확인, 2: Gemini 만(JEV 선수), 3: Claude 만(JEV 아님), 4: Gemini 만(JEV 실패), 5: 둘 다 제외
+  const f = fake({
+    gemini: { find: [reply([1, 6], [2, 6], [5, 6])], verify: [reply([1, 6], [2, 6], [4, 6])] },
+    claude: { find: [reply([1, 6], [3, 6], [4, 6])], verify: [reply([1, 6], [3, 6])] },
+    jev: { 12: true, 13: false, 14: null },
+  });
+  const result = await judgeFull(f.deps, priors);
+  const both = { gemini: true, claude: true };
+  const g = { gemini: true, claude: false };
+  const c = { gemini: false, claude: true };
+  const trace = [
+    { edge: [11, 21], found: both, verified: both },
+    { edge: [12, 21], found: g, verified: g, jev: true },
+    { edge: [13, 21], found: c, verified: c, jev: false },
+    { edge: [14, 21], found: c, verified: g, jev: null },
+    { edge: [15, 21], found: g, verified: { gemini: false, claude: false } },
+  ];
+  assert.deepEqual(result.trace, trace);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)).trace, trace);
+  assert.deepEqual([result.candidates, result.agreed, result.jevNone, result.undecided], [5, [[11, 21]], 1, 1]);
+});
+
+const JEV_CRITERIA = {
+  prereq:
+    "Concept A is a direct prerequisite of B: without A, either the definition, formula or proof in B cannot be understood, or the standard solution method of B cannot be carried out because it uses A directly.",
+  none: "Concept A is not a direct prerequisite of B (merely related, helpful, used only in some problems, or connected only through another concept).",
+};
+
+test("판정 기준: 대표 풀이에 직접 쓰는 개념까지 넣고, 정답은 프롬프트에 없다", async () => {
+  const f = fake({ gemini: { find: [reply([1, 4])], verify: [reply()] }, claude: { find: [reply()], verify: [reply()] } });
+  await judge(f.deps);
+  const find = f.calls.find((c) => c.stage === "find")!.system;
+  const verify = f.calls.find((c) => c.stage === "verify")!.system;
+  assert.ok(find.includes("대상 개념을 이해하거나 대상 개념의 대표 풀이를 해내는 데 직접 필요한 앞 개념을 고르세요"));
+  assert.ok(find.includes("- 정의에 나오는 개념뿐 아니라, 대표 풀이에 늘 쓰는 계산 방법·식의 변형·방정식과 부등식의 풀이도 살펴보세요. 먼 앞 과목의 개념도 빠뜨리지 마세요."));
+  assert.ok(verify.includes("- 기준: 다음 중 하나에 해당한다. (가) before 를 모르면 after 의 정의·공식·증명을 이해할 수 없다. (나) before 의 방법을 after 의 대표 풀이에 직접 쓰므로, 모르면 그 풀이를 해낼 수 없다.\n"));
+  assert.ok(verify.includes("- 관련이 있거나 알면 도움이 되는 정도, 일부 문제에서만 쓰는 정도면 제외하세요.\n"));
+  const gold = JSON.parse(fs.readFileSync(new URL("../../../db/concept-cross-gold.json", import.meta.url), "utf8")) as { srcTitle: string; dstTitle: string }[];
+  const prompts = [find, verify, ...Object.values(JEV_CRITERIA)].join("\n");
+  for (const title of gold.flatMap((g) => [g.srcTitle, g.dstTitle])) assert.ok(!prompts.includes(title), title);
+  assert.match(CRITERIA_HASH, /^[0-9a-f]{12}$/);
+});
+
 // 실제 API 는 부르지 않는다. fetch 를 바꿔 요청 형식과 응답 해석만 본다.
 test("defaultCrossDeps: JEV 선택과 토큰 사용량", async (t) => {
   process.env.GEMINI_API_KEY = "fake";
@@ -180,7 +232,7 @@ test("defaultCrossDeps: JEV 선택과 토큰 사용량", async (t) => {
   assert.equal(await deps.claude("u", "s"), reply());
   assert.deepEqual(usage.map((u) => [u.input, u.output]), [[10, 5], [7, 4]]);
   assert.equal(await deps.jev(PRIORS[0], TARGETS[0]), true);
-  assert.deepEqual(Object.keys(jevBody!.questions.order.criteria), ["prereq", "none"]);
+  assert.deepEqual(jevBody!.questions.order.criteria, JEV_CRITERIA);
   choice = "none";
   assert.equal(await deps.jev(PRIORS[0], TARGETS[0]), false);
   choice = "?";

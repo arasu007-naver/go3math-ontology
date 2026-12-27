@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { parseEdges, type Edge } from "@/lib/conceptOrder";
 import { checkEdge, compareCross, isCrossUnit, planCross, priorUnits, sortCrossUnits, unionPairs, type CrossDispute } from "@/lib/conceptCross";
@@ -19,6 +20,11 @@ export type CrossDeps = {
   jev(prior: CrossConcept, target: CrossConcept): Promise<boolean | null>; // null = 미정
 };
 
+type Votes = { gemini: boolean; claude: boolean };
+
+// 후보 쌍 하나가 단계마다 받은 판정. jev 는 묻지 않았으면 키가 없고, 물었는데 미정이면 null (JSON 에서도 구분된다).
+export type CrossTrace = { edge: Edge; found: Votes; verified: Votes; jev?: boolean | null };
+
 export type CrossJudgement = {
   unitId: string;
   candidates: number; // 두 모델이 낸 후보 쌍
@@ -26,22 +32,37 @@ export type CrossJudgement = {
   review: CrossDispute[]; // 의견이 갈렸고 JEV 가 선수관계라고 한 관계
   jevNone: number;
   undecided: number;
+  trace: CrossTrace[]; // 후보 순서
 };
 
 const VERIFY_CHUNK = 40;
 
-const FIND_PROMPT = `당신은 한국 2022 개정 수학 교육과정 전문가입니다. [앞에서 배운 개념]과 [대상 단원의 개념] 제목을 보고, 대상 개념을 배우는 데 직접 필요한 앞 개념을 고르세요.
+const FIND_PROMPT = `당신은 한국 2022 개정 수학 교육과정 전문가입니다. [앞에서 배운 개념]과 [대상 단원의 개념] 제목을 보고, 대상 개념을 이해하거나 대상 개념의 대표 풀이를 해내는 데 직접 필요한 앞 개념을 고르세요.
 - before 는 앞에서 배운 개념, after 는 대상 단원의 개념 번호입니다.
 - 이 단계는 후보를 모으는 단계이므로, 필요할 가능성이 높으면 넣으세요.
 - 주제만 비슷한 쌍은 넣지 마세요.
+- 정의에 나오는 개념뿐 아니라, 대표 풀이에 늘 쓰는 계산 방법·식의 변형·방정식과 부등식의 풀이도 살펴보세요. 먼 앞 과목의 개념도 빠뜨리지 마세요.
 ${JSON_FORMAT}`;
 
 const VERIFY_PROMPT = `당신은 한국 2022 개정 수학 교육과정 전문가입니다. 후보 쌍마다 개념 내용을 읽고, 직접 선수관계인 쌍만 남기세요.
-- 기준: before 를 모르면 after 의 정의·공식·증명을 이해할 수 없다.
-- 관련이 있거나 알면 도움이 되는 정도면 제외하세요.
+- 기준: 다음 중 하나에 해당한다. (가) before 를 모르면 after 의 정의·공식·증명을 이해할 수 없다. (나) before 의 방법을 after 의 대표 풀이에 직접 쓰므로, 모르면 그 풀이를 해낼 수 없다.
+- 관련이 있거나 알면 도움이 되는 정도, 일부 문제에서만 쓰는 정도면 제외하세요.
 - 다른 개념을 거쳐 이어지는 간접 관계는 제외하세요.
 - 후보에 없는 쌍을 만들지 마세요.
 ${JSON_FORMAT}`;
+
+const JEV_QUESTION = {
+  type: "choice",
+  instructions: "Is concept A a direct prerequisite of concept B?",
+  criteria: {
+    prereq:
+      "Concept A is a direct prerequisite of B: without A, either the definition, formula or proof in B cannot be understood, or the standard solution method of B cannot be carried out because it uses A directly.",
+    none: "Concept A is not a direct prerequisite of B (merely related, helpful, used only in some problems, or connected only through another concept).",
+  },
+};
+
+// 판정 기준이 바뀌었는지 알아보는 짧은 해시. 시험 도구가 옛 판정 파일을 섞어 쓰지 않는 데 쓴다.
+export const CRITERIA_HASH = createHash("sha256").update(JSON.stringify([FIND_PROMPT, VERIFY_PROMPT, JEV_QUESTION])).digest("hex").slice(0, 12);
 
 const body = (c: CrossConcept) => c.statement.slice(0, STATEMENT_MAX).replace(/\s+/g, " ");
 
@@ -52,7 +73,7 @@ export async function judgeCross(
   paths: Map<string, string>,
   deps: CrossDeps
 ): Promise<CrossJudgement> {
-  const result: CrossJudgement = { unitId, candidates: 0, agreed: [], review: [], jevNone: 0, undecided: 0 };
+  const result: CrossJudgement = { unitId, candidates: 0, agreed: [], review: [], jevNone: 0, undecided: 0, trace: [] };
   if (!priors.length || !targets.length) return result;
 
   // 프롬프트에는 앞 개념 1..n, 대상 개념 n+1..n+m 번호를 쓴다
@@ -87,10 +108,18 @@ export async function judgeCross(
   };
 
   // 대상 개념별로 모아, 모델이 낸 순서와 상관없이 같은 묶음이 되게 한다
-  const candidates = unionPairs(...(await askBoth(FIND_PROMPT, concepts(() => true, false)))).sort((x, y) => x[1] - y[1] || x[0] - y[0]);
+  const [foundGemini, foundClaude] = await askBoth(FIND_PROMPT, concepts(() => true, false));
+  const candidates = unionPairs(foundGemini, foundClaude).sort((x, y) => x[1] - y[1] || x[0] - y[0]);
+  const votes = (gemini: Edge[], claude: Edge[]) => {
+    const g = new Set(gemini.map(String));
+    const c = new Set(claude.map(String));
+    return (e: Edge): Votes => ({ gemini: g.has(String(e)), claude: c.has(String(e)) });
+  };
+  const found = votes(foundGemini, foundClaude);
   result.candidates = candidates.length;
 
   const disputes: CrossDispute[] = [];
+  const disputed: CrossTrace[] = []; // disputes 와 같은 순서. JEV 답을 여기에 적는다
   for (let i = 0; i < candidates.length; i += VERIFY_CHUNK) {
     const chunk = candidates.slice(i, i + VERIFY_CHUNK);
     const used = new Set(chunk.flat());
@@ -99,6 +128,13 @@ export async function judgeCross(
     const compared = compareCross(chunk, gemini, claude);
     result.agreed.push(...compared.agreed.map(toIds));
     disputes.push(...compared.disputes);
+    // 표는 그 쌍이 든 묶음의 응답에서만 센다
+    const verified = votes(gemini, claude);
+    for (const e of chunk) {
+      const entry: CrossTrace = { edge: toIds(e), found: found(e), verified: verified(e) };
+      result.trace.push(entry);
+      if (entry.verified.gemini !== entry.verified.claude) disputed.push(entry);
+    }
   }
 
   const decided: (boolean | null)[] = new Array(disputes.length).fill(null);
@@ -112,6 +148,7 @@ export async function judgeCross(
       }
     })
   );
+  disputed.forEach((entry, i) => (entry.jev = decided[i]));
   result.review = disputes.filter((_, i) => decided[i] === true).map((d) => ({ ...d, edge: toIds(d.edge) }));
   result.jevNone = decided.filter((v) => v === false).length;
   result.undecided = decided.filter((v) => v === null).length;
@@ -127,16 +164,7 @@ async function askJev(paths: Map<string, string>, prior: CrossConcept, target: C
       postJson(JEV_URL, { Authorization: `Bearer ${key}` }, {
         model: "jev-latest",
         state: `Two concepts from different units of the Korean 2022 math curriculum (math is AsciiMath in backticks)\n\nconcept A (taught earlier)\nunit: ${paths.get(prior.unitId) ?? prior.unitId}\ntitle: ${prior.title}\nstatement: ${body(prior)}\n\nconcept B\nunit: ${paths.get(target.unitId) ?? target.unitId}\ntitle: ${target.title}\nstatement: ${body(target)}`,
-        questions: {
-          order: {
-            type: "choice",
-            instructions: "Is concept A a direct prerequisite of concept B?",
-            criteria: {
-              prereq: "Concept A is a direct prerequisite of B: without A, the definition, formula or proof in B cannot be understood.",
-              none: "Concept A is not a direct prerequisite of B (merely related, helpful, or connected only through another concept).",
-            },
-          },
-        },
+        questions: { order: JEV_QUESTION },
       })
     )) as { answers?: { order?: { choice?: string } } };
     const choice = raw.answers?.order?.choice;

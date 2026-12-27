@@ -1,6 +1,7 @@
 // 단원 간 선수관계 시험 적용(scripts/concept-cross-trial.ts): 인자 해석, CSV, 요약. 순수 함수.
 import { isCrossUnit, scoreCross, sortCrossUnits } from "./conceptCross.ts";
 import type { Edge } from "./conceptOrder.ts";
+import type { CrossTrace } from "./server/conceptCross.ts";
 import type { Usage } from "./server/conceptOrder.ts";
 
 export type GoldPair = { unitId: string; src: number; dst: number; srcTitle: string; dstTitle: string };
@@ -29,7 +30,36 @@ export type UnitRun = {
   redundant: number;
   usage: Usage[]; // 모델 호출 한 번에 한 항목
   jevCalls: number;
+  trace: CrossTrace[];
 };
+
+export type MissStage = "후보에 없음" | "두 모델 모두 제외" | "JEV 제외" | "JEV 미정" | "중복·순환으로 빠짐";
+
+// 놓친 정답 쌍이 어느 단계에서 빠졌는지.
+export function missedStage(trace: CrossTrace[], [src, dst]: Edge): MissStage {
+  const t = trace.find((x) => x.edge[0] === src && x.edge[1] === dst);
+  if (!t) return "후보에 없음";
+  const { gemini, claude } = t.verified;
+  if (!gemini && !claude) return "두 모델 모두 제외";
+  if (gemini !== claude && t.jev !== true) return t.jev === false ? "JEV 제외" : "JEV 미정";
+  return "중복·순환으로 빠짐";
+}
+
+// 저장해 둔 판정을 다시 써도 되는지. 단원과 판정 기준이 같고 단계 기록이 있어야 한다.
+export function assertReusable(
+  saved: { unitId?: string; criteria?: string; judgement?: { unitId?: string; trace?: unknown } },
+  unitId: string,
+  criteria: string,
+  file: string
+): void {
+  if (saved.unitId !== unitId || saved.judgement?.unitId !== unitId) {
+    throw new Error(`저장된 판정 파일의 단원이 다릅니다: ${file} (기대 ${unitId}, 파일 ${saved.unitId})`);
+  }
+  if (!Array.isArray(saved.judgement.trace)) throw new Error(`저장된 판정 파일에 단계 기록이 없습니다: ${file}. 다른 --out 폴더를 지정하세요.`);
+  if (saved.criteria !== criteria) throw new Error(`저장된 판정 파일의 판정 기준이 지금과 다릅니다: ${file}. 다른 --out 폴더를 지정하세요.`);
+}
+
+const courseOf = (unitId: string) => /^L4-H([A-Z0-9]+)-/.exec(unitId)?.[1] ?? "?";
 
 export const TRIAL_USAGE = `사용법: npm run concept-cross:trial -- --units <단원 id,...> --out <폴더> (--dry-run | --paid)
   --dry-run  모델을 부르지 않고 가짜 응답으로 전체 흐름을 확인합니다.
@@ -157,6 +187,7 @@ export function buildSummary(i: {
   gold: GoldPair[];
   existing: Edge[]; // 실행 전 DB 의 관계
   unitsWithPrior: number; // 전체 실행에서 모델을 부를 단원 수
+  unitOf: Map<number, string>; // 개념 id → 단원
 }) {
   const ran = new Set(i.units.map((u) => u.unitId));
   const gold = i.gold.filter((g) => ran.has(g.unitId));
@@ -171,6 +202,16 @@ export function buildSummary(i: {
   const scale = (n: number) => (measured.length ? Math.round((n / measured.length) * i.unitsWithPrior) : 0);
 
   const baseline = recall([]); // 제안 없이 기존 관계만으로
+  const total = recall(i.proposals.map((p) => p.edge));
+  const trace = new Map(i.units.map((u) => [u.unitId, u.trace]));
+  const missed = new Set(total.missed.map((g) => `${g.src},${g.dst}`));
+  // 정답의 앞 개념이 속한 과목별. 과목 순
+  const srcCourse = (g: GoldPair) => courseOf(i.unitOf.get(g.src) ?? "");
+  const courses = sortCrossUnits(gold.map((g) => i.unitOf.get(g.src) ?? "")).map(courseOf);
+  const recallByCourse = [...new Set([...courses, ...gold.map(srcCourse)])].map((course) => {
+    const pairs = gold.filter((g) => srcCourse(g) === course);
+    return { course, gold: pairs.length, found: pairs.filter((g) => !missed.has(`${g.src},${g.dst}`)).length };
+  });
 
   return {
     dryRun: i.dryRun,
@@ -183,7 +224,8 @@ export function buildSummary(i: {
       jev: i.proposals.filter((p) => p.verdict === "JEV").length,
     },
     baseline: { gold: baseline.gold, found: baseline.found },
-    recall: recall(i.proposals.map((p) => p.edge)),
+    recall: { ...total, missed: total.missed.map((g) => ({ ...g, stage: missedStage(trace.get(g.unitId) ?? [], [g.src, g.dst]) })) },
+    recallByCourse,
     recallAgreedOnly: recall(i.proposals.filter((p) => p.verdict === "합의").map((p) => p.edge)),
     usage: { models: sumUsage(i.units.flatMap((u) => u.usage)), jevCalls: i.units.reduce((n, u) => n + u.jevCalls, 0) },
     estimate: {
