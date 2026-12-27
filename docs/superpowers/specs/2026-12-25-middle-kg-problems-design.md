@@ -299,7 +299,7 @@ ORDER BY CASE school_level WHEN 'middle' THEN 1 ELSE 2 END,
    - `getGraphOverview()`의 `stats`에 `problemCount`(중등/고등 구분 가능) 추가(기존 `to_regclass('kg.problems')` 가드 패턴 동일 적용).
 2. **적재 스크립트 설계**:
    - **중등 적재 (`web/scripts/db-import-middle-kg.ts`)**: `수력충전_중등수학_개념총정리-paired.json` 적재 (`school_level = 'middle'`, `written_by = 'seed:middle-kg-v1'`).
-   - **고등 적재 (`web/scripts/db-import-high-kg.ts` 및 `p2c` 연동)**: 향후 고등 교재(예: `특작_수학_10가나-paired.json`) 및 `p2c` 판정 결과를 동일한 `kg.problems` (`school_level = 'high'`) + `problem_concept_edges` + `problem_unit_edges`(`L3-HIGH-*` / `L4-H*`)로 적재.
+   - **고등 적재 (`web/scripts/db-import-high-kg.ts` 및 `p2c` 연동)**: *(특작 수학 10-가/나 구현됨. 장→단원 대응은 `web/db/high-textbook-tukjak.json`, `p2c` 연동은 미구현)* 향후 고등 교재(예: `특작_수학_10가나-paired.json`) 및 `p2c` 판정 결과를 동일한 `kg.problems` (`school_level = 'high'`) + `problem_concept_edges` + `problem_unit_edges`(`L3-HIGH-*` / `L4-H*`)로 적재.
    - 기존 `db-import-textbook-qa.ts`와 동일한 **3-모드 안전 실행 구조** 적용: 기본 **DRY RUN**(검증 후 `ROLLBACK`), `--write`(`COMMIT` + `kg.work_log`), `--restore`(출처 기준 안전 원복).
 
 ---
