@@ -314,3 +314,5 @@ export type PlannerPreview = {
   endDate: string | null;
   shortages: Shortage[];
 };
+// 캘린더 구독 주소. 만들지 않았으면 null
+export type CalendarFeedDTO = { path: string; startTime: string | null } | null;

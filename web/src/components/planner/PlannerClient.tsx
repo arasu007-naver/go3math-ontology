@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AlertCircle, Loader2, Plus } from "lucide-react";
+import PlannerCalendarPanel from "@/components/planner/PlannerCalendarPanel";
 import PlannerCreateForm from "@/components/planner/PlannerCreateForm";
 import PlannerItemRow from "@/components/planner/PlannerItemRow";
 import PlannerPlanCard from "@/components/planner/PlannerPlanCard";
@@ -133,6 +134,8 @@ export default function PlannerClient() {
                 단원 플래너 만들기
               </button>
             )}
+
+            {state.plans.length > 0 && <PlannerCalendarPanel />}
 
             {state.plans.length > 0 && (
               <section className="space-y-3">

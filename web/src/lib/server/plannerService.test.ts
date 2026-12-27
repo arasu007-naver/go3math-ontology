@@ -6,6 +6,7 @@ import fs from "node:fs";
 import { after, before, describe, test } from "node:test";
 import pg from "pg";
 import { DEFAULT_WEEKDAY_LIMITS, defaultPlanOptions, presetOptions } from "../planner/plan.ts";
+import { getCalendarFeed, issueCalendarFeed, removeCalendarFeed, renderCalendarFeed, setCalendarStartTime } from "./plannerCalendar.ts";
 import {
   PlannerError, createPlan, deletePlan, getItemContent, getPlannerState, moveItem, previewPlan, reflowPlan, setItemResult,
 } from "./plannerService.ts";
@@ -167,6 +168,26 @@ describe("plannerService (Postgres)", { skip: url ? false : "PLANNER_TEST_PG_URL
     assert.ok(maxDay(after) <= 30);
     assert.equal(await reflowPlan(pool, "u5", planId, today), 0);
     await assert.rejects(reflowPlan(pool, "u1", planId, today), status(404));
+  });
+
+  test("캘린더 주소: 본인 일정만, 바꾸면 이전 주소는 끊긴다", async () => {
+    const tokenOf = (f: Awaited<ReturnType<typeof getCalendarFeed>>) => f!.path.split("/").at(-2)!;
+    assert.equal(await getCalendarFeed(pool, "u1"), null);
+    await assert.rejects(setCalendarStartTime(pool, "u1", "19:00"), status(404));
+    const first = tokenOf(await issueCalendarFeed(pool, "u1"));
+    const other = tokenOf(await issueCalendarFeed(pool, "nobody"));
+    const ics = (await renderCalendarFeed(pool, first))!;
+    const days = new Set((await items("u1")).map((i) => i.date));
+    assert.equal(ics.match(/BEGIN:VEVENT/g)!.length, days.size);
+    assert.ok(!(await renderCalendarFeed(pool, other))!.includes("VEVENT"), "다른 사람 일정이 섞이지 않는다");
+    await setCalendarStartTime(pool, "u1", "19:00");
+    assert.match((await renderCalendarFeed(pool, first))!, /DTSTART:20270104T100000Z/);
+    const second = await issueCalendarFeed(pool, "u1");
+    assert.equal(second!.startTime, "19:00", "주소를 바꿔도 시각은 남는다");
+    assert.equal(await renderCalendarFeed(pool, first), null);
+    assert.equal(await renderCalendarFeed(pool, "x' OR 1=1"), null);
+    await removeCalendarFeed(pool, "u1");
+    assert.equal(await renderCalendarFeed(pool, tokenOf(second)), null);
   });
 
   test("본문 읽기, 삭제, 지원하지 않는 단원", async () => {
