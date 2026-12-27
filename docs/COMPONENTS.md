@@ -393,6 +393,8 @@
 - **chunk-solutions CLI**: `web/scripts/chunk-solutions.mjs` (별칭: 풀이 호흡 청킹 배치, Index-Only Claude/Gemini Batch + JEV)
 - **postprocess-default-play-script CLI**: `web/scripts/postprocess-default-play-script.mjs` (별칭: 도입부 무손실 후처리 보정)
 - **solutionChunker**: `web/scripts/lib/solutionChunker.mjs` (별칭: tokenizeSolution, validateSolutionChunks, buildJevQualityBody)
+- **refreshKgCache**: `web/scripts/lib/refreshKgCache.mjs` (별칭: 스크립트 커밋 뒤 KG 캐시 무효화)
+- **refreshKgCacheTest**: `web/scripts/lib/refreshKgCache.test.mjs`
 - **solutionChunkerTest**: `web/scripts/lib/solutionChunker.test.mjs`
 - **defaultPlayScript**: `web/src/lib/server/defaultPlayScript.ts` (별칭: getDefaultPlayScript, MariaDB default_play_script 조회)
 - **defaultPlayScriptRoute**: `web/src/app/api/default-play-script/[questionUnitId]/route.ts` (별칭: GET /api/default-play-script/:questionUnitId)

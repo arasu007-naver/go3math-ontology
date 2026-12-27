@@ -433,6 +433,8 @@ export function createKgCache(
     const loadPromise = (async () => {
       const data = await loader();
       try {
+        // 읽는 동안 그래프가 바뀌어 버전이 올라갔으면, 다시 읽히지 않을 옛 버전 키를 남기지 않는다
+        if ((await getVersion()) !== version) return data;
         const serialized = JSON.stringify(data);
         await primaryStore.set(fullKey, serialized, ttlSec);
         if (fallbackStore) {

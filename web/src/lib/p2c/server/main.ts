@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { Semaphore } from "../../e2c/semaphore.ts";
 import { subjectPrefixes, unitInPrefixes } from "../../e2c/subjectMap.ts";
+import { refreshKgCache } from "../../../../scripts/lib/refreshKgCache.mjs";
 import { SKIP_LABELS, runApply, type SkipReason } from "../apply.ts";
 import { createClaudeExtractor } from "../adapters/claude.ts";
 import { createGeminiExtractor } from "../adapters/gemini.ts";
@@ -124,11 +125,13 @@ async function applyCommand(o: CliOpts): Promise<number> {
       const match = new Set(await listProblemIds({ subject: o.subject, year: o.year }));
       ids = (ids ?? [...match]).filter((id) => match.has(id));
     }
-    const s = await runApply(pgApplyBackend(client, getApplySources, `p2c:${os.userInfo().username}`), { write: o.write, ids, limit: o.limit });
+    const s = await runApply(pgApplyBackend(client, getApplySources, `p2c:${os.userInfo().username}`), { write: o.write, ids, limit: o.limit }).finally(async () => {
+      if (o.write) await refreshKgCache(); // 묶음마다 커밋하므로 중간에 실패해도 비운다
+    });
     console.log(`${s.dryRun ? "dry-run(KG 에 쓰지 않았습니다)" : "반영 완료"}: 대상 ${s.targets}문항 / 새 문제 ${s.created} / 개념 연결 추가 ${s.edgesInserted}, 비활성화 ${s.edgesDeactivated}, 변경 없음 ${s.unchanged} / applied ${s.applied}`);
     for (const [reason, list] of Object.entries(s.skipped)) console.log(`  건너뜀 - ${SKIP_LABELS[reason as SkipReason]} ${list.length}문항: ${list.slice(0, 20).join(", ")}${list.length > 20 ? " …" : ""}`);
     if (s.dryRun) console.log("실제 반영: npm run p2c -- apply --write  (운영은 --env prod --write --confirm-prod)");
-    else if (s.applied) console.log("그래프 화면 캐시는 자동으로 비워지지 않습니다. 화면의 Cache KG 로 갱신하세요.");
+    else if (s.applied && o.env === "prod") console.log("캐시는 이 환경의 REDIS_* 설정이 가리키는 곳만 비웠습니다. 운영 Redis 가 다르면 운영 화면의 Cache KG 로 갱신하세요.");
     return 0;
   } finally {
     client.release();

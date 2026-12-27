@@ -7,6 +7,7 @@
 // 사용: node scripts/db-import-concepts.mjs db/concepts-essay.json [--write]   (npm run db:import-essay-concepts -- --write)
 import fs from "node:fs";
 import pg from "pg";
+import { refreshKgCache } from "./lib/refreshKgCache.mjs";
 
 const file = process.argv[2];
 const write = process.argv.includes("--write");
@@ -78,6 +79,7 @@ try {
     }
   }
   await client.query(write ? "COMMIT" : "ROLLBACK");
+  if (write) await refreshKgCache();
   console.log(
     `${write ? "" : "[DRY RUN, 되돌림] "}${file}: 개념 ${concepts.length}개 (새로 ${created}, 갱신 ${updated}), 단원 엣지 새로 ${edges}개 (옮김 ${moved}), 선수 관계 새로 ${prereqs}개`
   );

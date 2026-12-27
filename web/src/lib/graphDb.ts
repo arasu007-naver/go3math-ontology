@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Pool, type PoolClient } from "pg";
+import { invalidateKgCache } from "./server/kgCache.ts";
 import type { BookInput, PageInput, ProblemRef, SavedPage, SavedParagraph } from "./types";
 
 // TOC 중심 knowledge graph (스펙 2026-10-05). Postgres 스키마 kg (db/schema.sql).
@@ -422,7 +423,7 @@ export async function addTocUnitLinks(input: {
   user: string;
 }) {
   const stem = nfc(input.stem);
-  return tx(async (c) => {
+  const count = await tx(async (c) => {
     const parents = (
       await c.query(
         `SELECT n.id, (n.props->>'level')::int AS level,
@@ -485,11 +486,13 @@ export async function addTocUnitLinks(input: {
     }
     return parents.length;
   });
+  await invalidateKgCache();
+  return count;
 }
 
 // 등록 해제: 만든 TOC 노드와 그 아래 등록된 TOC 노드를 모두 지운다 (간선과 이 표의 행도 함께 지워진다). 지운 노드 수를 돌려준다
 export async function deleteTocUnitLink(id: number) {
-  return tx(async (c) => {
+  const deleted = await tx(async (c) => {
     const del = await c.query(
       `WITH RECURSIVE d(id) AS (
          SELECT node_id FROM kg.toc_unit_links WHERE id = $1 AND node_id IS NOT NULL
@@ -501,6 +504,8 @@ export async function deleteTocUnitLink(id: number) {
     await c.query(`DELETE FROM kg.toc_unit_links WHERE id = $1`, [id]);
     return del.rowCount ?? 0;
   });
+  await invalidateKgCache();
+  return deleted;
 }
 
 // ---------- DB 테이블 보기 (/tables) ----------

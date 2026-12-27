@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import { getRawConceptsByIds } from "./legacyDb";
+import { invalidateKgCache } from "./kgCache";
 import { pool } from "./l2oPool";
 import { writeWorkLog } from "./workLog";
 import { actorOfJudgedBy } from "@/lib/l2o/workLogUtil";
@@ -14,7 +15,7 @@ import { TEXTBOOK_WRITER } from "@/lib/textbookSource";
 export type KgWrite = { groupId: number; unitId: string; judgedBy: string; confidence: number | null; rationale: string | null; jobId: string | null };
 export type KgWriteResult = { conceptId: number; created: boolean; edge: "kept" | "added" | "replaced"; retiredEdges: number };
 
-export async function writeGroupToKg(w: KgWrite): Promise<KgWriteResult> {
+export async function writeGroupToKg(w: KgWrite, readConcepts: typeof getRawConceptsByIds = getRawConceptsByIds): Promise<KgWriteResult> {
   const g = await pool.query(
     `SELECT g.representative_legacy_id AS rep, r.kg_concept_id,
             ARRAY(SELECT m.legacy_concept_id FROM l2o.dedupe_member m WHERE m.group_id = g.id ORDER BY m.legacy_concept_id) AS members
@@ -25,11 +26,12 @@ export async function writeGroupToKg(w: KgWrite): Promise<KgWriteResult> {
   const rep = Number(g.rows[0].rep);
   const members: number[] = g.rows[0].members.map(Number);
   const others = members.filter((id) => id !== rep);
-  const raws = await getRawConceptsByIds(members); // 트랜잭션 밖에서 원본을 읽어 둔다
+  const raws = await readConcepts(members); // 트랜잭션 밖에서 원본을 읽어 둔다
   const c = raws.find((r) => r.id === rep);
   if (!c) throw new Error(`원본 개념 #${rep} 를 찾을 수 없습니다.`);
   const notes = raws.filter((r) => r.id !== rep).map((r) => ({ source_id: r.id, title: r.rawTitle, merged_by: "legacy2ontology", group_id: w.groupId }));
 
+  let result: KgWriteResult;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -106,13 +108,16 @@ export async function writeGroupToKg(w: KgWrite): Promise<KgWriteResult> {
       client
     );
     await client.query("COMMIT");
-    return { conceptId, created, edge: edge.kind, retiredEdges };
+    result = { conceptId, created, edge: edge.kind, retiredEdges };
   } catch (e) {
     await client.query("ROLLBACK").catch(() => {});
     throw e;
   } finally {
     client.release();
   }
+  // 단원 수정·묶음 연결·일괄 이전이 모두 이 함수를 거치므로 여기서 한 번에 캐시를 비운다
+  await invalidateKgCache();
+  return result;
 }
 
 // 멤버를 source_id 로 가진 다른 노드(묶기 전에 따로 이전된 개념): 활성 엣지를 비활성화하고 merge_notes 에 흡수 기록.

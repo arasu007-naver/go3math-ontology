@@ -7,6 +7,7 @@
 // 사용: npm run db:import-textbook-qa -- [--restore] [--write] | --rehearse
 import fs from "node:fs";
 import pg from "pg";
+import { refreshKgCache } from "./lib/refreshKgCache.mjs";
 import { checkPlan, EXPECTED, qaHtml, qaKey, type QaItem, type TextbookConcept } from "../src/lib/textbookQa.ts";
 import { FIRST_SOURCE_ID, TEXTBOOK_WRITER } from "../src/lib/textbookSource.ts";
 
@@ -160,6 +161,7 @@ try {
     [summary, Object.values(EXPECTED).reduce((a, b) => a + b, 0), JSON.stringify({ script: "db-import-textbook-qa", restore })]
   );
   await client.query(write ? "COMMIT" : "ROLLBACK");
+  if (write) await refreshKgCache();
   console.log(`${write ? "" : "[DRY RUN, 되돌림] "}${summary}\n기존 개념 연결(전후 동일): ${after}`);
 } catch (err) {
   await client.query("ROLLBACK").catch(() => {});

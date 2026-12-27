@@ -2,6 +2,7 @@
 // 사용: npm run db:setup   (.env.local 의 DATABASE_URL 또는 PG* 사용)
 import fs from "node:fs";
 import pg from "pg";
+import { refreshKgCache } from "./lib/refreshKgCache.mjs";
 
 const nfc = (s) => s.normalize("NFC");
 const client = new pg.Client(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {});
@@ -31,6 +32,7 @@ try {
     [JSON.stringify(edges)]
   );
   await client.query("COMMIT");
+  await refreshKgCache();
   console.log(`kg 스키마 적용 완료. 노드 ${n.rowCount}개, 간선 ${e.rowCount}개 추가.`);
 } catch (err) {
   await client.query("ROLLBACK");

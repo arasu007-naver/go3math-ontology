@@ -1,6 +1,7 @@
 import type pg from "pg";
 import { KG } from "../schema-names.ts";
 import { TEXTBOOK_WRITER } from "../../textbookSource.ts";
+import { invalidateKgCache } from "../../server/kgCache.ts";
 
 // legacy 원본(MariaDB math_concepts)의 수정(admin-web concept-form)을 KG 사본(kg.math_concepts)에 반영한다. 원본은 SELECT 만.
 export type LegacyConceptRaw = {
@@ -51,6 +52,7 @@ export async function syncConceptFromLegacy(db: pg.Pool, conceptId: number, read
       `UPDATE ${KG.concepts} SET title = $2, statement = $3, html_title = $4, html_statement = $5, concept_type = $6, math_field = $7, difficulty_level = $8, img_path = $9, source_updated_at = $10, updated_at = now() WHERE id = $1`,
       [conceptId, raw.rawTitle, raw.rawStatement, raw.htmlTitle, raw.htmlStatement, raw.conceptType, raw.mathField, raw.difficultyLevel, raw.imgPath, raw.updatedAt],
     );
+    await invalidateKgCache();
     return { updated: true };
   } catch (e) {
     return { updated: false, error: e instanceof Error ? e.message : String(e) };
