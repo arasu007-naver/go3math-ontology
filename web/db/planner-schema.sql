@@ -44,3 +44,11 @@ CREATE TABLE IF NOT EXISTS planner.plan_item (
 );
 CREATE INDEX IF NOT EXISTS plan_item_by_plan ON planner.plan_item (plan_id, study_date, position);
 CREATE UNIQUE INDEX IF NOT EXISTS plan_item_one_review ON planner.plan_item (review_of) WHERE review_of IS NOT NULL;
+
+-- 캘린더 구독 주소. token 을 아는 사람은 일정을 읽을 수만 있다. 화면에 주소를 다시 보여 주려고 원문을 저장한다.
+CREATE TABLE IF NOT EXISTS planner.calendar_feed (
+  user_id    TEXT PRIMARY KEY,
+  token      TEXT NOT NULL UNIQUE,
+  start_time TEXT CHECK (start_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'), -- 서울 시각. NULL 이면 종일 일정
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
