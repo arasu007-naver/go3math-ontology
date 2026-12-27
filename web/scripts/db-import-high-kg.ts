@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { refreshKgCache } from "./lib/refreshKgCache.mjs";
 import { buildHighProblems, type HighTextbookMap, type RawHighProblem } from "../src/lib/highKgProblems.ts";
 import { convertAndValidateMathJaxHtml } from "../src/lib/mathjaxHtml.ts";
 
@@ -220,6 +221,7 @@ try {
   await client.query("BEGIN");
   const summary = prepared ? await importAll(client, prepared) : await restoreAll(client);
   await client.query(write ? "COMMIT" : "ROLLBACK");
+  if (write) await refreshKgCache();
   console.log(`${write ? "[COMMIT 완료]" : "[DRY RUN, ROLLBACK]"} ${summary}`);
 } catch (err) {
   await client.query("ROLLBACK").catch(() => {});
