@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { refreshKgCache } from "./lib/refreshKgCache.mjs";
 import mysql, { type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import {
   convertAndValidateMathJaxHtml,
@@ -625,6 +626,7 @@ try {
     if (write) {
       await maria.commit();
       await pgClient.query("COMMIT");
+      await refreshKgCache();
     } else {
       await maria.rollback();
       await pgClient.query("ROLLBACK");
@@ -1142,6 +1144,7 @@ try {
       );
       await maria.commit();
       await pgClient.query("COMMIT");
+      await refreshKgCache();
     } else {
       await maria.rollback();
       await pgClient.query("ROLLBACK");

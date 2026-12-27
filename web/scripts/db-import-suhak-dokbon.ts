@@ -22,6 +22,7 @@
 import fs from "node:fs";
 import mysql, { type RowDataPacket } from "mysql2/promise";
 import pg from "pg";
+import { refreshKgCache } from "./lib/refreshKgCache.mjs";
 
 const WRITE = process.argv.includes("--write");
 const DEFAULT_HTML_PATH =
@@ -857,6 +858,7 @@ async function main() {
       );
       await maria.commit();
       await pgClient.query("COMMIT");
+      await refreshKgCache();
       console.log(`COMMITTED both MariaDB and PostgreSQL in ${Date.now() - t0}ms.`);
     } else {
       await maria.rollback();

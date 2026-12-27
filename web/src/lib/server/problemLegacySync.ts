@@ -1,5 +1,6 @@
 import mysql, { type RowDataPacket } from "mysql2/promise";
 import type pg from "pg";
+import { invalidateKgCache } from "./kgCache.ts";
 import { withImageSrc } from "./legacyDb.ts";
 
 // MariaDB question_units 원본 수정(https://coo.qoolla.com office-manager)을
@@ -73,6 +74,7 @@ export async function syncProblemsFromLegacy(
   read: LegacyUnitReader = defaultUnitReader
 ): Promise<ProblemSyncResult> {
   if (!problemIds.length) return { updatedIds: [], checkedCount: 0 };
+  const updatedIds: number[] = [];
   try {
     const kgRes = await db.query<{
       id: number;
@@ -99,7 +101,6 @@ export async function syncProblemsFromLegacy(
     const rawList = await read(legacyIds);
     const byLegacyId = new Map(rawList.map((r) => [r.id, r]));
 
-    const updatedIds: number[] = [];
     for (const row of kgRes.rows) {
       const legacyId = Number(row.legacy_question_unit_id);
       const raw = byLegacyId.get(legacyId);
@@ -139,6 +140,9 @@ export async function syncProblemsFromLegacy(
       checkedCount: 0,
       error: e instanceof Error ? e.message : String(e),
     };
+  } finally {
+    // 문항마다 따로 커밋되므로 중간에 실패해도 이미 반영된 문항이 있으면 캐시를 비운다
+    if (updatedIds.length) await invalidateKgCache();
   }
 }
 

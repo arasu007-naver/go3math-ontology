@@ -6,6 +6,7 @@
 import { cfg, out } from "./lib/config.mjs";
 import { openPg } from "./lib/kg.mjs";
 import { parseArgs, readJsonl, splitList, writeCsv, writeJsonl } from "./lib/util.mjs";
+import { refreshKgCache } from "../../web/scripts/lib/refreshKgCache.mjs";
 
 const args = parseArgs();
 const reps = new Map(readJsonl(out("concepts_merged.jsonl")).map((c) => [String(c.id), c]));
@@ -152,6 +153,7 @@ try {
   else await pgc.query("COMMIT");
 } finally {
   await pgc.end();
+  if (!cfg.dryRun) await refreshKgCache(); // 배치마다 커밋하므로 중간에 실패해도 비운다
 }
 
 writeJsonl(out("kg_write_plan.jsonl"), logs);

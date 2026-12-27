@@ -382,16 +382,17 @@ export async function warmKgCache(): Promise<KgCacheWarmResult> {
   const ping = await cache.ping();
   const ttlSec = NO_TTL_SEC;
 
-  // 1. Fetch tree & bulk payloads from PG
-  const tree = await getMathOntologyTree();
-  const { chapterConcepts, chapterQuestions, conceptProblems } =
-    await fetchBulkOntologyPayloads(tree);
-
-  // 2. Reuse active version (or initialize to 1) so Cache KG overwrites keys in-place without TTL
+  // 1. Reuse active version (or initialize to 1) so Cache KG overwrites keys in-place without TTL.
+  //    Read it before the PG fetch: if the graph changes meanwhile, the bumped version must not receive this older snapshot.
   let version = await cache.getVersion();
   if (version <= 0) {
     version = await cache.invalidate();
   }
+
+  // 2. Fetch tree & bulk payloads from PG
+  const tree = await getMathOntologyTree();
+  const { chapterConcepts, chapterQuestions, conceptProblems } =
+    await fetchBulkOntologyPayloads(tree);
 
   // 3. Overwrite every ontology key via Redis pipeline (no TTL / EX omitted)
   const entries: { logicalKey: string; value: unknown; ttlSec: number }[] = [

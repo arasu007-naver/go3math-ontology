@@ -10,6 +10,7 @@
 //     scripts/db-sync-kg-to-mariadb.ts [--write]
 import mysql, { type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import pg from "pg";
+import { refreshKgCache } from "./lib/refreshKgCache.mjs";
 
 const WRITE = process.argv.includes("--write");
 
@@ -344,6 +345,7 @@ async function main() {
       );
       await maria.commit();
       await pgClient.query("COMMIT");
+      await refreshKgCache();
       console.log("COMMITTED both MariaDB and PostgreSQL transactions.");
     } else {
       await maria.rollback();

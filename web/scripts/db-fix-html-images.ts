@@ -8,6 +8,7 @@
 // 배치 UPDATE(MariaDB CASE 25건 / PostgreSQL UNNEST 50건)로 고속·원자적으로 반영한다.
 // 기본은 DRY RUN(트랜잭션 내 변환 + 전수 검증 후 ROLLBACK). --write 를 주어야 커밋한다.
 import pg from "pg";
+import { refreshKgCache } from "./lib/refreshKgCache.mjs";
 import mysql, { type RowDataPacket } from "mysql2/promise";
 import {
   applyNonInlineImageWidths,
@@ -373,6 +374,7 @@ try {
     );
     await maria.commit();
     await pgClient.query("COMMIT");
+    await refreshKgCache();
   } else {
     await maria.rollback();
     await pgClient.query("ROLLBACK");

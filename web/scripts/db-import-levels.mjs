@@ -7,6 +7,7 @@
 // 사용: node scripts/db-import-levels.mjs db/level-middle.json   (npm run db:import-middle / db:import-high)
 import fs from "node:fs";
 import pg from "pg";
+import { refreshKgCache } from "./lib/refreshKgCache.mjs";
 
 const PRE = { "L1-NUM": "L2-NUM-PRE", "L1-EXPR": "L2-EXPR-PRE", "L1-EQ": "L2-EQ-PRE", "L1-FUNC": "L2-FUNC-PRE", "L1-PROB": "L2-PROB-PRE", "L1-GEO": "L2-GEO-PRE" };
 const file = process.argv[2];
@@ -69,6 +70,7 @@ try {
     }
   }
   await client.query("COMMIT");
+  await refreshKgCache();
   console.log(`${file}: 중등 대단원 ${data.units?.length ?? 0}개, 고등 과목 ${data.subjects?.length ?? 0}개, 고등 대단원 ${units}개를 반영했습니다.`);
 } catch (err) {
   await client.query("ROLLBACK").catch(() => {});
