@@ -430,6 +430,7 @@
 - **bookIndicesFile**: `web/src/lib/bookIndicesFile.ts`
 - **comicPrompts**: `web/src/lib/comicPrompts.ts`
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`
+- **conceptCross**: `web/src/lib/conceptCross.ts`
 - **textbookQa**: `web/src/lib/textbookQa.ts`
 - **highKgProblems**: `web/src/lib/highKgProblems.ts` (별칭: 고등 교재 문제 정제·적재 계획)
 - **mathjaxHtml**: `web/src/lib/mathjaxHtml.ts` (별칭: Markdown→MathJax HTML 변환 및 MathJaxWrapper 검증기)
