@@ -293,6 +293,7 @@
 - **p2cLegacy**: `web/src/lib/p2c/server/legacy.ts`
 - **p2cStore**: `web/src/lib/p2c/server/store.ts`
 - **p2cServerReport**: `web/src/lib/p2c/server/report.ts`
+- **p2cServerApply**: `web/src/lib/p2c/server/apply.ts`
 - **p2cMain**: `web/src/lib/p2c/server/main.ts`
 - **p2c CLI**: `web/scripts/p2c.ts`
 - **i2cQueries**: `web/src/lib/server/i2cQueries.ts`
@@ -469,6 +470,7 @@
 - **p2cMemoryStore**: `web/src/lib/p2c/memoryStore.ts`
 - **p2cOverride**: `web/src/lib/p2c/override.ts`
 - **p2cAssign**: `web/src/lib/p2c/assign.ts`
+- **p2cApply**: `web/src/lib/p2c/apply.ts`
 - **p2cReport**: `web/src/lib/p2c/report.ts`
 - **p2cCli**: `web/src/lib/p2c/cli.ts`
 - **p2cTestkit**: `web/src/lib/p2c/testkit.ts`
