@@ -32,7 +32,7 @@ export const USAGE = `사용: npm run p2c -- <명령> [옵션]
           [--skip-jev] [--resume <job id>]
   retry-pending [--call-models --write]      pending(재시도 대기)만 다시 실행
   judge         [--call-models --write]      needs_review 만 JEV 호출
-  apply   --env … --confirm-prod             KG 반영(반영 대상 미정이라 지금은 거부)
+  apply   [--write] [--ids …] [--env … --confirm-prod] 분류 결과를 kg.problems·관계 테이블에 반영. 기본 dry-run(쓰지 않음)
   report  --run <job id>                     리포트 생성
 옵션: --ids 1,2,3  --subject COMMON  --year 2025  --limit N  --budget USD(기본 P2C_BUDGET_USD)`;
 

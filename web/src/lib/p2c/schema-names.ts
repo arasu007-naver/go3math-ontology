@@ -7,13 +7,14 @@ export const PROBLEM_TARGET = "subject_type = 'MATH' AND is_on = 1";
 // legacy 문제–개념 연결 테이블: 없음(Open Decision 2). 생기면 이름을 넣고 힌트를 켠다.
 export const LEGACY_PROBLEM_CONCEPT_TABLE: string | null = null;
 
-// KG 반영 대상(문제→개념 관계): 없음(Open Decision 1). apply 는 이 값이 null 이면 거부한다.
-export const KG_PROBLEM_LINK: string | null = null;
-
 export const KG = {
   concepts: "kg.math_concepts",
   conceptUnit: "kg.concept_unit_edges", // is_active AND is_primary
   conceptPrereq: "kg.concept_prerequisites", // src 가 앞
+  problems: "kg.problems", // apply 반영 대상(db/problems-schema.sql). legacy_question_unit_id = question_units.id
+  problemConcept: "kg.problem_concept_edges",
+  problemUnit: "kg.problem_unit_edges",
+  workLog: "kg.work_log",
   nodes: "kg.nodes",
   edges: "kg.edges",
   unitPrefix: "L4-H", // 고등 대단원 level 노드
