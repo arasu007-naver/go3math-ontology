@@ -13,7 +13,7 @@
 | `<<KG_CONCEPT>>` | `kg.math_concepts`: `id`(bigint), `title`, `statement`. 별도 활성 플래그는 없고, 활성 단원 연결이 있는 개념만 쓴다 |
 | `<<KG_CONCEPT_UNIT>>` | `kg.concept_unit_edges` (`is_active AND is_primary`) — 고등(`L4-H*`) 개념 423개, 개념마다 1개 |
 | `<<KG_ORDER_FIELDS>>` | **개념 마스터에 순서 필드가 없다.** 아래 "교육과정 순서 키" 규칙으로 계산해 `p2c.concept_order` 에 스냅샷한다 |
-| `<<KG_PROBLEM_LINK>>` | **없음**. KG 에 문제 노드·문제→개념 관계가 없다. `apply` 는 보류(Open Decision 1) |
+| `<<KG_PROBLEM_LINK>>` | `kg.problems`(`legacy_question_unit_id` = `question_units.id`), `kg.problem_concept_edges`, `kg.problem_unit_edges` (`web/db/problems-schema.sql`). 아래 "KG 반영" 참고 |
 
 ## 교육과정 순서 키 (`OrderKey`, D8)
 
@@ -60,9 +60,24 @@ e2c 와 같은 매핑(`web/src/lib/e2c/subjectMap.ts`, `p2c.config` key `subject
 
 ## Open Decision
 
-1. `<<KG_PROBLEM_LINK>>` 가 없어 `applied`(KG 반영)를 만들 수 없다. 문제 노드·관계를 어디에 둘지 정해야 한다. `p2c apply` 는 지금 종료 코드 3 으로 거부한다.
+1. (해결) 문제·관계는 `kg.problems` 계열 테이블에 둔다. `p2c apply` 가 반영한다. 아래 "KG 반영".
 2. legacy 문제–개념 연결 테이블이 없어 힌트(`legacyHints`)·`hint_conflict` 는 비활성이다.
 3. 단원 내 개념 순서를 선수관계 깊이로 계산했다. 사람이 정한 단원 내 순서 필드가 생기면 `schema-names.ts` 의 순서 쿼리만 바꾼다.
+
+## KG 반영 (`apply`)
+
+`npm run p2c -- apply [--write] [--ids 1,2] [--subject …] [--year …] [--limit N]`. 기본은 dry-run 이고, 운영은 `--env prod --write --confirm-prod` 가 모두 있어야 쓴다. `kg.problems` 계열 테이블이 없는 DB 에서는 종료 코드 3 으로 거부한다(dev: `npm run db:setup-problems`).
+
+- 대상: `p2c.problem_result` 의 `auto_confirmed`, `reviewed`, `overridden`. 반영하면 `applied` 로 바뀌어 다음 실행의 대상에서 빠진다.
+- 문제: `question_units` 문항마다 `kg.problems` 1행(`external_id='QU-<id>'`, `section_type='exam'`, `school_level='high'`). `legacy_question_unit_id` 로 upsert 해 중복이 생기지 않는다. 정답이 없으면 `answer_md='정답 미등록'`, `meta.answerMissing=true`.
+- 개념: 주 개념은 `primary_concept`, 보조(0~2)는 `secondary_concept`. `source='p2c'`, `judged_by='p2c:<agreement|jev|manual>'`, JEV 로 정한 것은 `confidence` 도 남긴다.
+- 단원: 주 개념의 단원(`final_unit_id`)에 `exam_unit` 으로 연결한다.
+- 분류가 바뀐 문제를 다시 반영하면 옛 p2c 연결은 지우지 않고 비활성화한다(`superseded_by` = 새 주 개념 연결).
+- 이미 다른 경로(교재 적재)로 들어온 문제는 본문·단원을 바꾸지 않고 개념 연결만 더한다. p2c 가 만들지 않은 개념 연결이 있고 분류 결과와 다르면 건드리지 않고 "충돌"로 보고한다.
+- 건너뛴 문항(원본 없음, 주 개념 없음, KG 에 없는 개념, 비활성 문제, 충돌)은 상태를 그대로 두어 원인을 고친 뒤 다시 실행할 수 있다.
+- 200문항마다 트랜잭션을 나눈다. 중간에 실패하면 그 묶음만 되돌리고, 다시 실행하면 이어서 반영한다. 이력은 `kg.work_log`(`category='problem'`)에 남는다.
+- 그래프 화면 캐시는 비우지 않는다. 반영 뒤 화면의 Cache KG 로 갱신한다.
+- 실제 Postgres 테스트: `P2C_TEST_PG_URL=postgres://…@127.0.0.1:5432/<이름>_test npm run test:p2c`. 없으면 그 테스트만 건너뛴다. 해당 DB 의 `kg`·`p2c` 스키마를 지우고 다시 만드므로 로컬의 `*_test` DB 만 받는다.
 
 ## Batch 모드 (`--batch`, D6)
 
