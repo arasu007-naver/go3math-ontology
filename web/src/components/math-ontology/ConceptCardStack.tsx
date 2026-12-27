@@ -37,10 +37,6 @@ export interface ConceptCardStackProps {
 const MATH_BODY_CLASS =
   "db-item-body text-xs text-gray-200 leading-relaxed break-words [&_img]:max-w-full [&_img]:bg-white [&_img]:rounded [&_img]:p-1 [&_img]:my-1.5 [&_table]:border-collapse [&_table]:my-1.5 [&_td]:border [&_td]:border-white/20 [&_td]:px-1.5 [&_td]:py-0.5 [&_th]:border [&_th]:border-white/20 [&_th]:px-1.5 [&_th]:py-0.5 [&_th]:bg-white/5";
 
-function hasMathMarkup(text: string): boolean {
-  return text.includes("$") || text.includes("\\(") || text.includes("\\[");
-}
-
 export function ConceptCardStack({
   items,
   highlightedConceptId,
@@ -185,11 +181,7 @@ export function ConceptCardStack({
                 {/* Title + Example Count Badge */}
                 <div className="flex items-start justify-between gap-2">
                   <h4 className="min-w-0 flex-1 text-[13px] font-bold text-white leading-snug break-words">
-                    {hasMathMarkup(concept.title) ? (
-                      <MathView text={concept.title} inline />
-                    ) : (
-                      concept.title
-                    )}
+                    <MathView text={concept.title} inline />
                   </h4>
 
                   {onOpenExamples ? (

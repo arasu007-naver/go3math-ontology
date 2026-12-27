@@ -407,8 +407,8 @@ async function buildPreparedData() {
         const rawStatement = toMariaUtf8(buildRawStatementMd(c, bucket));
         if (!rawStatement) throw new Error(`빈 개념 본문: ${c.id}`);
 
-        const titleCheck = await convertAndValidateMathJaxHtml(rawTitle, `${c.id}.title`, true);
-        const stmtCheck = await convertAndValidateMathJaxHtml(rawStatement, `${c.id}.statement`, false);
+        const titleCheck = await convertAndValidateMathJaxHtml(rawTitle, `${c.id}.title`, true, { imageRole: "body" });
+        const stmtCheck = await convertAndValidateMathJaxHtml(rawStatement, `${c.id}.statement`, false, { imageRole: "body" });
         totalValidatedFields += 2;
         totalValidatedEquations += titleCheck.mathCount + stmtCheck.mathCount;
 
@@ -464,14 +464,14 @@ async function buildPreparedData() {
       const kpMd = p.keyPoint?.trim() ? toMariaUtf8(preprocessMarkdownForMathJax(p.keyPoint)) : null;
       const hintMd = p.hint?.trim() ? toMariaUtf8(preprocessMarkdownForMathJax(p.hint)) : null;
 
-      const probCheck = await convertAndValidateMathJaxHtml(probMd, `${p.id}.problem`, false);
-      const ansCheck = await convertAndValidateMathJaxHtml(ansMd, `${p.id}.answer`, true);
+      const probCheck = await convertAndValidateMathJaxHtml(probMd, `${p.id}.problem`, false, { imageRole: "body" });
+      const ansCheck = await convertAndValidateMathJaxHtml(ansMd, `${p.id}.answer`, true, { imageRole: "solution" });
       totalValidatedFields += 2;
       totalValidatedEquations += probCheck.mathCount + ansCheck.mathCount;
 
       let baseSolHtml = "";
       if (solMd) {
-        const solCheck = await convertAndValidateMathJaxHtml(solMd, `${p.id}.solution`, false);
+        const solCheck = await convertAndValidateMathJaxHtml(solMd, `${p.id}.solution`, false, { imageRole: "solution" });
         baseSolHtml = toMariaUtf8(solCheck.html);
         totalValidatedFields++;
         totalValidatedEquations += solCheck.mathCount;
@@ -479,7 +479,7 @@ async function buildPreparedData() {
 
       let kpHtml: string | null = null;
       if (kpMd) {
-        const kpCheck = await convertAndValidateMathJaxHtml(kpMd, `${p.id}.keyPoint`, false);
+        const kpCheck = await convertAndValidateMathJaxHtml(kpMd, `${p.id}.keyPoint`, false, { imageRole: "solution" });
         kpHtml = toMariaUtf8(kpCheck.html);
         totalValidatedFields++;
         totalValidatedEquations += kpCheck.mathCount;
@@ -487,7 +487,7 @@ async function buildPreparedData() {
 
       let hintHtml: string | null = null;
       if (hintMd) {
-        const hintCheck = await convertAndValidateMathJaxHtml(hintMd, `${p.id}.hint`, false);
+        const hintCheck = await convertAndValidateMathJaxHtml(hintMd, `${p.id}.hint`, false, { imageRole: "solution" });
         hintHtml = toMariaUtf8(hintCheck.html);
         totalValidatedFields++;
         totalValidatedEquations += hintCheck.mathCount;

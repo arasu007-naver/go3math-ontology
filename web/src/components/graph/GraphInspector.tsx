@@ -502,7 +502,7 @@ export default function GraphInspector({
                 {quizzes.slice(0, 8).map((qz) => (
                   <details key={qz.id} className="rounded-lg border border-white/10 bg-black/20 px-2.5 py-1.5">
                     <summary className="cursor-pointer text-[11px] text-gray-200 line-clamp-1">
-                      Q. {qz.question}
+                      Q. <MathView text={qz.question} inline />
                     </summary>
                     <div className="mt-1.5 pt-1.5 border-t border-white/5 space-y-1 text-[11px] text-gray-400">
                       <MathView text={qz.explanation} />
@@ -638,11 +638,11 @@ function ConceptInspectorView({
             </button>
           )}
         </div>
-        {/<img/i.test(c.statementHtml) ? (
+        {c.statementHtml?.trim() ? (
           <MathView
             text={c.statementHtml}
             html
-            className="text-xs text-gray-200 leading-relaxed break-words [&_img]:max-w-full [&_img]:bg-white [&_img]:rounded"
+            className="text-xs text-gray-200 leading-relaxed break-words space-y-1 [&_img]:max-w-full [&_img]:bg-white [&_img]:rounded [&_img]:p-1 [&_img]:my-1.5 [&_table]:border-collapse [&_table]:my-1.5 [&_td]:border [&_td]:border-white/20 [&_td]:px-1.5 [&_td]:py-0.5 [&_th]:border [&_th]:border-white/20 [&_th]:px-1.5 [&_th]:py-0.5 [&_th]:bg-white/5"
           />
         ) : (
           <>
@@ -761,7 +761,7 @@ function ConceptInspectorView({
                     onClick={() => onSelectNode(p.id)}
                     className="px-2 py-0.5 rounded border border-sky-500/30 bg-sky-500/10 text-[10px] text-sky-200 hover:bg-sky-500/20"
                   >
-                    #{p.sourceId} {p.title}
+                    #{p.sourceId} <MathView text={p.title} inline />
                   </button>
                 ))}
               </div>
@@ -778,7 +778,7 @@ function ConceptInspectorView({
                     onClick={() => onSelectNode(p.id)}
                     className="px-2 py-0.5 rounded border border-orange-500/30 bg-orange-500/10 text-[10px] text-orange-200 hover:bg-orange-500/20"
                   >
-                    #{p.sourceId} {p.title}
+                    #{p.sourceId} <MathView text={p.title} inline />
                   </button>
                 ))}
               </div>

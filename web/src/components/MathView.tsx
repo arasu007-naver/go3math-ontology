@@ -47,3 +47,5 @@ export default function MathView({
 
   return <Tag ref={containerRef as unknown as React.Ref<never>} className={className} />;
 }
+
+export { MathView as MathJaxWrapper };

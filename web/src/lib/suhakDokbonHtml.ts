@@ -2,6 +2,7 @@ import {
   markdownInlineToMathJaxHtml,
   markdownToMathJaxHtml,
   validateMathJaxHtml,
+  type MathJaxHtmlOptions,
   type MathJaxValidationError,
   type MathJaxValidationResult,
 } from "./mathjaxHtml.ts";
@@ -449,10 +450,10 @@ export function preprocessSuhakDokbonMarkdown(md: string): string {
   return s.trim();
 }
 
-export function suhakDokbonMdToMathJaxHtml(md: string, inline = false): string {
+export function suhakDokbonMdToMathJaxHtml(md: string, inline = false, opts: MathJaxHtmlOptions = {}): string {
   const pre = preprocessSuhakDokbonMarkdown(md);
   if (!pre) return "";
-  let html = inline ? markdownInlineToMathJaxHtml(pre) : markdownToMathJaxHtml(pre);
+  let html = inline ? markdownInlineToMathJaxHtml(pre, opts) : markdownToMathJaxHtml(pre, opts);
   html = html.replaceAll(BR_PLACEHOLDER, "<br />");
   html = html.replaceAll(DOUBLE_STAR_PLACEHOLDER, "&#42;&#42;");
   // 최종 백틱 가드: <code>/<pre> 바깥의 잔여 백틱을 &#96; 로 이스케이프 (브라우저 AsciiMath 충돌 방지)
@@ -531,9 +532,10 @@ export async function validateSuhakDokbonHtml(html: string): Promise<MathJaxVali
 export async function convertAndValidateSuhakDokbonHtml(
   md: string,
   label: string,
-  inline = false
+  inline = false,
+  opts: MathJaxHtmlOptions = {}
 ): Promise<{ html: string; mathCount: number }> {
-  const html = suhakDokbonMdToMathJaxHtml(md, inline);
+  const html = suhakDokbonMdToMathJaxHtml(md, inline, opts);
   const res = await validateSuhakDokbonHtml(html);
   if (!res.ok) {
     const detail = res.errors.map((e) => `[${e.kind}] ${e.message} (${e.snippet})`).join("; ");

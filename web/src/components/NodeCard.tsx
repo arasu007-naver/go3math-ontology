@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
-import { formatItemBodyForPreview, typeset } from "@/lib/format";
+import { formatItemBodyForPreview } from "@/lib/format";
 
 type NodeView = {
   id: string;
@@ -24,10 +25,9 @@ const TYPE_LABEL: Record<string, string> = {
 
 export const nodeHref = (id: string) => `/node?id=${encodeURIComponent(id)}`;
 
-// 그래프 노드 하나의 내용(문단 본문, 페이지 이미지)과 연결을 보여 준다. 에이전트 결과 URL 이 여는 화면.
+// 그래프 노드 하나의 내용(문단 본문, 페이지 이미지)과 연결을 MathJaxWrapper(MathView)로 보여 준다.
 export default function NodeCard({ id, compact = false }: { id: string; compact?: boolean }) {
   const [node, setNode] = useState<NodeView | null | undefined>(undefined);
-  const body = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -39,10 +39,6 @@ export default function NodeCard({ id, compact = false }: { id: string; compact?
     };
   }, [id]);
 
-  useEffect(() => {
-    if (node) typeset(body.current);
-  }, [node]);
-
   if (node === undefined) return <p className="text-xs text-gray-500 animate-pulse">불러오는 중...</p>;
   if (node === null) return <p className="text-xs text-red-400">그래프에 없는 노드입니다: {id}</p>;
 
@@ -53,16 +49,20 @@ export default function NodeCard({ id, compact = false }: { id: string; compact?
     <div className="space-y-3">
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-[10px] font-bold px-2 py-0.5 rounded border border-orange-500/30 bg-orange-500/10 text-orange-400">{TYPE_LABEL[node.type] ?? node.type}</span>
-        <span className="text-sm font-bold text-gray-100">{title}</span>
+        <MathView text={title} inline className="text-sm font-bold text-gray-100" />
         {compact && (
           <Link href={nodeHref(node.id)} target="_blank" className="text-[10px] text-blue-400 underline ml-auto">
             새 창
           </Link>
         )}
       </div>
-      <div ref={body}>
+      <div>
         {node.type === "paragraph" && (
-          <div className="db-item-body text-xs p-3 rounded-xl bg-white/5 border border-white/5" dangerouslySetInnerHTML={{ __html: formatItemBodyForPreview(String(p.content ?? "")) }} />
+          <MathView
+            text={formatItemBodyForPreview(String(p.content ?? ""))}
+            html
+            className="db-item-body text-xs p-3 rounded-xl bg-white/5 border border-white/5 [&_img]:max-w-full [&_img]:bg-white [&_img]:rounded"
+          />
         )}
         {node.type === "page" && typeof p.imageUrl === "string" && (
           // eslint-disable-next-line @next/next/no-img-element

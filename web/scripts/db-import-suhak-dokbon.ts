@@ -365,10 +365,10 @@ async function main() {
       const baseRaw = stripPriorAppend(mariaRow.raw_statement || pgRow.statement || "");
 
       const blockHtml = `${MARKER_START}\n<hr />\n${appendedHtmlParts.join("\n<hr />\n")}\n${MARKER_END}`;
-      const blockMd = `${MARKER_START}\n\n---\n\n${appendedMdParts.join("\n\n---\n\n")}\n\n${MARKER_END}`;
 
       const newHtml = strip4ByteUtf8(baseHtml ? `${baseHtml}\n\n${blockHtml}` : blockHtml);
-      const newRaw = strip4ByteUtf8(baseRaw ? `${baseRaw}\n\n${blockMd}` : blockMd);
+      // MariaDB raw_statement 와 PG statement 도 반드시 HTML + MathJax LaTeX 로 저장 (원시 Markdown 금지)
+      const newRaw = strip4ByteUtf8(baseRaw ? `${baseRaw}\n\n${blockHtml}` : blockHtml);
 
       conceptUpdates.push({ kgId, mariaId, newRaw, newHtml });
     }

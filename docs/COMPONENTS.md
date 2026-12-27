@@ -153,6 +153,7 @@
 - **problems-schema.sql**: `web/db/problems-schema.sql` (별칭: 중·고등 통합 문제·계층구조 1·2 KG 스키마)
 - **db-setup-problems**: `web/scripts/db-setup-problems.mjs` (별칭: 문제·계층구조 1·2 스키마 DDL 적용)
 - **db-import-middle-kg**: `web/scripts/db-import-middle-kg.ts` (별칭: 중등 3종 통합 온톨로지 MariaDB·KG 적재)
+- **db-fix-html-images**: `web/scripts/db-fix-html-images.ts` (별칭: MariaDB·PG 잔여 Markdown 이미지→<img> 전환 및 본문 960px·해답 420px 너비 표준화)
 - **c2w-schema.md**: `docs/c2w-schema.md`
 - **c2wSchemaNames**: `web/src/lib/c2w/schema-names.ts`
 - **db-setup-c2w**: `web/scripts/db-setup-c2w.mjs`
@@ -370,6 +371,9 @@
 - **c2wBibleStore**: `web/src/lib/c2w/server/bibleStore.ts` (별칭: pgBibleStore)
 - **c2wMain**: `web/src/lib/c2w/server/main.ts`
 - **c2w CLI**: `web/scripts/c2w.ts`
+- **chunk-solutions CLI**: `web/scripts/chunk-solutions.mjs` (별칭: 풀이 호흡 청킹 배치, Index-Only Gemini Batch + JEV)
+- **solutionChunker**: `web/scripts/lib/solutionChunker.mjs` (별칭: tokenizeSolution, validateSolutionChunks, buildJevQualityBody)
+- **solutionChunkerTest**: `web/scripts/lib/solutionChunker.test.mjs`
 - **agentPrompt**: `web/src/lib/server/agentPrompt.ts`
 - **agentQuery**: `web/src/lib/server/agentQuery.ts`
 - **agentTemplates**: `web/src/lib/server/agentTemplates.ts`
@@ -400,6 +404,7 @@
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`
 - **textbookQa**: `web/src/lib/textbookQa.ts`
 - **mathjaxHtml**: `web/src/lib/mathjaxHtml.ts` (별칭: Markdown→MathJax HTML 변환 및 MathJaxWrapper 검증기)
+- **mathjaxHtmlConvert**: `web/src/lib/mathjaxHtmlConvert.ts` (별칭: 클라이언트/서버 공용 Markdown→MathJax HTML 변환 및 비인라인 이미지 너비 규칙)
 - **mathOntology**: `web/src/lib/mathOntology.ts` (별칭: 수학 온톨로지 공통 상수·DTO·기본 과정 필터)
 - **radialLayout**: `web/src/lib/radialLayout.ts` (별칭: 방사형 트리 레이아웃·줌·툴팁 좌표 계산)
 - **textbookSource**: `web/src/lib/textbookSource.ts`

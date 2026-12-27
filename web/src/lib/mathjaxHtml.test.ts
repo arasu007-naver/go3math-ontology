@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  applyNonInlineImageWidths,
   convertAndValidateMathJaxHtml,
   markdownInlineToMathJaxHtml,
+  markdownToMathJaxHtml,
   validateMathJaxHtml,
 } from "./mathjaxHtml.ts";
 
@@ -37,12 +39,31 @@ $$`;
   assert.ok(!html.includes("<pre>"), html);
 });
 
+test("비인라인 이미지는 본문 width:960px, 해답 width:420px 이 적용되고 인라인 이미지는 유지된다", async () => {
+  const blockMd = `다음 그림을 보라.\n![](https://example.com/diagram.png)\n값을 구하시오.`;
+  const bodyHtml = markdownToMathJaxHtml(blockMd, { imageRole: "body" });
+  const solHtml = markdownToMathJaxHtml(blockMd, { imageRole: "solution" });
+  assert.match(bodyHtml, /<img src="https:\/\/example\.com\/diagram\.png"[^>]*style="width:960px;/);
+  assert.match(solHtml, /<img src="https:\/\/example\.com\/diagram\.png"[^>]*style="width:420px;/);
+
+  const inlineMd = `기호 ![](https://example.com/icon.png) 를 사용한다.`;
+  const inlineHtml = markdownToMathJaxHtml(inlineMd, { imageRole: "body" });
+  assert.match(inlineHtml, /<img src="https:\/\/example\.com\/icon\.png"/);
+  assert.ok(!inlineHtml.includes("width:960px"), inlineHtml);
+
+  // 기존 HTML 내 비인라인 vs 인라인 혼재 테스트
+  const mixed = `<div>앞 문장 <img src="https://example.com/in.png" alt=""/> 뒷 문장</div><div><img src="https://example.com/blk.png" alt=""/></div>`;
+  const normalized = applyNonInlineImageWidths(mixed, "solution");
+  assert.ok(!normalized.includes('in.png" alt="" style="width:420px'), normalized);
+  assert.match(normalized, /blk\.png" alt="" style="width:420px;/);
+});
+
 test("Mathpix \\begin{figure} 와 Markdown 이미지가 깔끔한 <img> 로 변환되고 preload 링크가 남지 않는다", async () => {
   const md = `\\begin{figure}
 ![](https://example.com/img1.jpg)
 \\end{figure}`;
   const { html } = await convertAndValidateMathJaxHtml(md, "test-figure");
-  assert.match(html, /<img src="https:\/\/example\.com\/img1\.jpg"/);
+  assert.match(html, /<img src="https:\/\/example\.com\/img1\.jpg"[^>]*style="width:960px;/);
   assert.ok(!html.includes("figure"), html);
   assert.ok(!html.includes("preload"), html);
 });
