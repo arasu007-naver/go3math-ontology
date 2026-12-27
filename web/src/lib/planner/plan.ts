@@ -42,6 +42,8 @@ export const DEFAULT_UNIT_COSTS: UnitCosts = {
 };
 
 export type PlanOptions = {
+  conceptIds: number[] | null; // null 이면 단원 전체, 아니면 고른 개념과 그 개념에 연결된 문제만
+  includeConcepts: boolean; // false 면 문제만 푼다
   examplesPerConcept: number;
   chapterProblems: number;
   exam3: number; // 기출 2·3점
@@ -50,9 +52,25 @@ export type PlanOptions = {
 };
 
 export function defaultPlanOptions(unitId: string): PlanOptions {
+  const base = { conceptIds: null, includeConcepts: true, examplesPerConcept: 2, includeProofs: false };
   return isCommonMathUnitId(unitId)
-    ? { examplesPerConcept: 2, chapterProblems: 20, exam3: 0, exam4: 0, includeProofs: false }
-    : { examplesPerConcept: 2, chapterProblems: 10, exam3: 6, exam4: 10, includeProofs: false };
+    ? { ...base, chapterProblems: 20, exam3: 0, exam4: 0 }
+    : { ...base, chapterProblems: 10, exam3: 6, exam4: 10 };
+}
+
+// 만들 때마다 고르는 내용. 고른 뒤에 개수를 따로 바꾸면 custom 이 된다.
+export type ContentPreset = "all" | "concepts" | "problems";
+
+export function presetOptions(unitId: string, preset: ContentPreset): Omit<PlanOptions, "conceptIds" | "includeProofs"> {
+  const { includeConcepts, examplesPerConcept, chapterProblems, exam3, exam4 } = defaultPlanOptions(unitId);
+  if (preset === "concepts") return { includeConcepts, examplesPerConcept: 0, chapterProblems: 0, exam3: 0, exam4: 0 };
+  return { includeConcepts: preset === "all", examplesPerConcept, chapterProblems, exam3, exam4 };
+}
+
+export function presetOf(unitId: string, options: PlanOptions): ContentPreset | "custom" {
+  const matches = (p: ContentPreset) =>
+    Object.entries(presetOptions(unitId, p)).every(([k, v]) => options[k as keyof PlanOptions] === v);
+  return (["all", "concepts", "problems"] as const).find(matches) ?? "custom";
 }
 
 export function applicableOptions(unitId: string, options: PlanOptions): PlanOptions {
@@ -145,7 +163,8 @@ export function selectPlanItems(
   };
 
   for (const c of orderConcepts(source.concepts, source.prerequisites)) {
-    items.push({ kind: "concept", conceptId: c.id, problemId: null, label: c.title, units: costs.concept });
+    if (options.includeConcepts)
+      items.push({ kind: "concept", conceptId: c.id, problemId: null, label: c.title, units: costs.concept });
     const examples = (source.examples.get(c.id) ?? []).filter(usable).slice(0, options.examplesPerConcept);
     for (const p of examples) addProblem("example", p, c.id);
   }
@@ -281,6 +300,7 @@ export type PlannerPlanDTO = {
   unitName: string;
   subjectName: string;
   startDate: string;
+  options: PlanOptions;
   weekdayLimits: WeekdayLimits;
   items: PlannerItemDTO[];
 };

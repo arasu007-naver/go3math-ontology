@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, before, describe, test } from "node:test";
 import pg from "pg";
-import { DEFAULT_WEEKDAY_LIMITS, defaultPlanOptions } from "../planner/plan.ts";
+import { DEFAULT_WEEKDAY_LIMITS, defaultPlanOptions, presetOptions } from "../planner/plan.ts";
 import {
   PlannerError, createPlan, deletePlan, getItemContent, getPlannerState, moveItem, previewPlan, reflowPlan, setItemResult,
 } from "./plannerService.ts";
@@ -100,6 +100,23 @@ describe("plannerService (Postgres)", { skip: url ? false : "PLANNER_TEST_PG_URL
     const p = await previewPlan(pool, "cm", i);
     assert.deepEqual(p.counts, { concept: 3, example: 6, chapter: 20, exam: 0 });
     assert.deepEqual(p.shortages, []);
+  });
+
+  test("그때그때 고르기: 개념 일부, 문제만, 개념만", async () => {
+    const ids = (await pool.query("SELECT concept_id::int AS id FROM kg.concept_unit_edges WHERE unit_id = $1 ORDER BY 1 LIMIT 2", [ALG])).rows.map((r) => r.id);
+    const linked = (await pool.query("SELECT problem_id AS id FROM kg.problem_unit_edges pue JOIN kg.problems p ON p.id = pue.problem_id WHERE unit_id = $1 AND section_type = 'exam' AND meta->>'points' = '4' LIMIT 1", [ALG])).rows[0].id;
+    await pool.query("INSERT INTO kg.problem_concept_edges (problem_id, concept_id, judged_by) VALUES ($1, $2, 't')", [linked, ids[0]]);
+    const with_ = (o: object) => ({ ...input(ALG), options: { ...defaultPlanOptions(ALG), ...o } });
+    const some = await previewPlan(pool, "u6", with_({ conceptIds: ids }));
+    assert.deepEqual(some.counts, { concept: 2, example: 4, chapter: 0, exam: 1 }, "고른 개념에 연결된 기출만 들어간다");
+    const problems = await previewPlan(pool, "u6", with_({ conceptIds: ids, ...presetOptions(ALG, "problems") }));
+    assert.deepEqual(problems.counts, { concept: 0, example: 4, chapter: 0, exam: 1 });
+    const concepts = await previewPlan(pool, "u6", with_(presetOptions(ALG, "concepts")));
+    assert.deepEqual([concepts.counts.concept, concepts.totalUnits], [11, 11]);
+    const other = (await pool.query("SELECT concept_id::int AS id FROM kg.concept_unit_edges WHERE unit_id = $1 LIMIT 1", [CM])).rows[0].id;
+    await assert.rejects(previewPlan(pool, "u6", with_({ conceptIds: [other] })), status(400));
+    await createPlan(pool, "u6", with_({ conceptIds: ids }));
+    assert.deepEqual((await getPlannerState(pool, "u6", MON)).plans[0].options.conceptIds, ids);
   });
 
   test("두 단원이 겹쳐도 하루 36유닛을 넘지 않는다. 동시에 만들어도 같다", async () => {

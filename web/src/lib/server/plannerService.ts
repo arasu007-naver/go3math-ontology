@@ -111,8 +111,9 @@ async function loadUnit(db: Db, unitId: string): Promise<{ unitName: string; sub
   return { unitName: row.unit_name, subjectName: row.subject_name ?? "" };
 }
 
-async function loadSource(db: Db, unitId: string): Promise<PlanSource> {
-  const concepts = (
+// conceptIds 를 주면 그 개념과, 그 개념에 연결된 단원문제·기출만 읽는다
+async function loadSource(db: Db, unitId: string, conceptIds: number[] | null): Promise<PlanSource> {
+  const unitConcepts = (
     await db.query<{ id: number; source_id: number; title: string | null }>(
       `SELECT mc.id::int AS id, mc.source_id, mc.title
          FROM kg.concept_unit_edges ce JOIN kg.math_concepts mc ON mc.id = ce.concept_id
@@ -121,6 +122,9 @@ async function loadSource(db: Db, unitId: string): Promise<PlanSource> {
       [unitId]
     )
   ).rows;
+  const picked = conceptIds && new Set(conceptIds);
+  const concepts = picked ? unitConcepts.filter((c) => picked.has(c.id)) : unitConcepts;
+  if (picked && concepts.length !== picked.size) throw new PlannerError(400, "이 단원에 없는 개념이 들어 있습니다.");
   const ids = concepts.map((c) => c.id);
   const prerequisites = (
     await db.query<{ before: number; after: number }>(
@@ -145,10 +149,13 @@ async function loadSource(db: Db, unitId: string): Promise<PlanSource> {
          FROM (SELECT problem_id, min(display_order) AS ord FROM kg.problem_unit_edges
                 WHERE is_active AND unit_id = $1 GROUP BY problem_id) u
          JOIN kg.problems p ON p.id = u.problem_id AND p.is_active
+        WHERE $2::bigint[] IS NULL OR EXISTS (
+                SELECT 1 FROM kg.problem_concept_edges pce
+                 WHERE pce.problem_id = p.id AND pce.is_active AND pce.concept_id = ANY($2::bigint[]))
         ORDER BY CASE WHEN p.section_type = 'exam' AND p.meta->>'year' ~ '^[0-9]+$' THEN (p.meta->>'year')::int END DESC NULLS LAST,
                  CASE WHEN p.section_type = 'exam' AND p.meta->>'month' ~ '^[0-9]+$' THEN (p.meta->>'month')::int END DESC NULLS LAST,
                  u.ord, p.problem_num NULLS LAST, p.id`,
-      [unitId]
+      [unitId, picked ? ids : null]
     )
   ).rows;
 
@@ -193,7 +200,7 @@ async function buildPlan(db: Db, userId: string, input: PlanInput) {
   const unit = await loadUnit(db, input.unitId);
   const options = applicableOptions(input.unitId, input.options);
   const [source, costs, occupied] = [
-    await loadSource(db, input.unitId),
+    await loadSource(db, input.unitId, options.conceptIds),
     await loadCosts(db),
     await usedByDate(db, userId),
   ];
@@ -223,7 +230,7 @@ export async function previewPlan(db: Pool, userId: string, input: PlanInput): P
 export async function createPlan(pool: Pool, userId: string, input: PlanInput): Promise<number> {
   return userTx(pool, userId, async (c) => {
     const { unit, options, items } = await buildPlan(c, userId, input);
-    if (items.length === 0) throw new PlannerError(409, "이 단원에는 아직 배정할 개념이나 문제가 없습니다.");
+    if (items.length === 0) throw new PlannerError(409, "고른 범위에는 배정할 개념이나 문제가 없습니다.");
     const planId = Number(
       (
         await c.query<{ id: string }>(
@@ -247,9 +254,9 @@ export async function createPlan(pool: Pool, userId: string, input: PlanInput): 
 export async function getPlannerState(db: Pool, userId: string, today = seoulToday()): Promise<PlannerState> {
   const plans = (
     await db.query<{
-      id: number; unit_id: string; unit_name: string; subject_name: string; start_date: string; weekday_limits: number[];
+      id: number; unit_id: string; unit_name: string; subject_name: string; start_date: string; options: PlanOptions; weekday_limits: number[];
     }>(
-      `SELECT id::int AS id, unit_id, unit_name, subject_name, start_date::text AS start_date, weekday_limits
+      `SELECT id::int AS id, unit_id, unit_name, subject_name, start_date::text AS start_date, options, weekday_limits
          FROM planner.plan WHERE user_id = $1 AND deleted_at IS NULL ORDER BY start_date, id`,
       [userId]
     )
@@ -273,6 +280,7 @@ export async function getPlannerState(db: Pool, userId: string, today = seoulTod
       unitName: p.unit_name,
       subjectName: p.subject_name,
       startDate: p.start_date,
+      options: p.options,
       weekdayLimits: p.weekday_limits,
       items: items
         .filter((i) => i.plan_id === p.id)

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import PlannerItemRow from "@/components/planner/PlannerItemRow";
-import { formatDate, formatUnits, sumUnits } from "@/components/planner/plannerFormat";
+import { describeOptions, formatDate, formatUnits, sumUnits } from "@/components/planner/plannerFormat";
 import type { PlannerItemDTO, PlannerPlanDTO } from "@/lib/planner/plan";
 
 export default function PlannerPlanCard({
@@ -41,7 +41,7 @@ export default function PlannerPlanCard({
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
           {open ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />}
           <span className="min-w-0">
-            <span className="block text-[11px] text-gray-400">{plan.subjectName}</span>
+            <span className="block text-[11px] text-gray-400">{plan.subjectName}, {describeOptions(plan.unitId, plan.options)}</span>
             <span className="block truncate text-sm font-bold text-white">{plan.unitName}</span>
           </span>
         </button>

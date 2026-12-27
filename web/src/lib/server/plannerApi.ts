@@ -7,6 +7,8 @@ export const PlanBody = z.object({
   unitId: z.string().trim().min(1),
   startDate: z.string().refine(isIsoDate, "시작일은 YYYY-MM-DD 형식이어야 합니다."),
   options: z.object({
+    conceptIds: z.array(z.number().int().positive()).min(1, "개념을 하나 이상 골라 주세요.").max(500).nullable(),
+    includeConcepts: z.boolean(),
     examplesPerConcept: z.number().int().min(0).max(10),
     chapterProblems: z.number().int().min(0).max(100),
     exam3: z.number().int().min(0).max(100),

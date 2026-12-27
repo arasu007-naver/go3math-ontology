@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEFAULT_WEEKDAY_LIMITS, MAX_DAILY_UNITS, addDays, applicableOptions, defaultPlanOptions, firstDayWithRoom, isIsoDate, isPlannerUnitId,
-  isProofProblem, itemUnits, limitsError, orderConcepts, pickEvenly, reflowOverdue, scheduleItems, selectPlanItems,
+  isProofProblem, itemUnits, limitsError, orderConcepts, pickEvenly, presetOf, presetOptions, reflowOverdue, scheduleItems, selectPlanItems,
   seoulToday, weekdayOf, type PlanSource, type SourceProblem,
 } from "./plan.ts";
 
@@ -41,8 +41,8 @@ test("대상 단원: 공통수학1·2, 대수, 미적분Ⅰ, 확률과 통계만
 });
 
 test("기본 구성: 공통수학은 기출 대신 단원문제를 늘린다", () => {
-  assert.deepEqual(defaultPlanOptions("L4-HCM1-01"), { examplesPerConcept: 2, chapterProblems: 20, exam3: 0, exam4: 0, includeProofs: false });
-  assert.deepEqual(defaultPlanOptions("L4-HALG-03"), { examplesPerConcept: 2, chapterProblems: 10, exam3: 6, exam4: 10, includeProofs: false });
+  assert.deepEqual(defaultPlanOptions("L4-HCM1-01"), { conceptIds: null, includeConcepts: true, examplesPerConcept: 2, chapterProblems: 20, exam3: 0, exam4: 0, includeProofs: false });
+  assert.deepEqual(defaultPlanOptions("L4-HALG-03"), { conceptIds: null, includeConcepts: true, examplesPerConcept: 2, chapterProblems: 10, exam3: 6, exam4: 10, includeProofs: false });
 });
 
 test("증명문제 판정: 출처 또는 문구", () => {
@@ -83,10 +83,12 @@ test("항목 고르기: 같은 문제는 한 번만, 증명은 켤 때만, 모�
     chapterProblems: [prob(11), prob(12), prob(13)],
     exams: [prob(20, { points: 4 }), prob(21, { points: null })],
   };
-  const opt = { examplesPerConcept: 2, chapterProblems: 2, exam3: 1, exam4: 1, includeProofs: false };
+  const opt = { conceptIds: null, includeConcepts: true, examplesPerConcept: 2, chapterProblems: 2, exam3: 1, exam4: 1, includeProofs: false };
   const off = selectPlanItems(src, opt);
   assert.deepEqual(off.items.map((i) => i.problemId), [null, 11, 12, 13, 20]);
   assert.deepEqual(off.shortages, [{ stage: "chapterProblems", wanted: 2, found: 1 }, { stage: "exam3", wanted: 1, found: 0 }]);
+  const only = selectPlanItems(src, { ...opt, includeConcepts: false }).items;
+  assert.deepEqual(only.map((i) => i.problemId), off.items.filter((i) => i.kind !== "concept").map((i) => i.problemId), "문제만 고르면 개념 항목만 빠진다");
   const on = selectPlanItems(src, { ...opt, includeProofs: true });
   assert.deepEqual(on.items.map((i) => [i.problemId, i.units]), [[null, 1], [10, 3], [11, 2], [12, 2], [13, 2], [20, 3]]);
 });
@@ -149,7 +151,16 @@ test("밀린 항목: 6유닛 안이면 오늘 여유분에, 넘치면 전체를 
 });
 
 test("공통수학에는 기출을 넣지 않는다", () => {
-  const opt = { examplesPerConcept: 1, chapterProblems: 5, exam3: 6, exam4: 10, includeProofs: false };
+  const opt = { conceptIds: null, includeConcepts: true, examplesPerConcept: 1, chapterProblems: 5, exam3: 6, exam4: 10, includeProofs: false };
   assert.deepEqual(applicableOptions("L4-HCM2-01", opt), { ...opt, exam3: 0, exam4: 0 });
   assert.deepEqual(applicableOptions("L4-HPS-01", opt), opt);
+});
+
+test("내용 고르기: 개념만, 문제만, 개수를 바꾸면 직접 고른 구성", () => {
+  for (const unit of ["L4-HCM1-01", "L4-HALG-03"]) {
+    const base = defaultPlanOptions(unit);
+    assert.equal(presetOf(unit, base), "all");
+    for (const p of ["all", "concepts", "problems"] as const) assert.equal(presetOf(unit, { ...base, ...presetOptions(unit, p) }), p);
+    assert.equal(presetOf(unit, { ...base, chapterProblems: 3 }), "custom");
+  }
 });

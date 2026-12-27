@@ -1,4 +1,4 @@
-import { MINUTES_PER_UNIT, weekdayOf, type ItemKind } from "@/lib/planner/plan";
+import { MINUTES_PER_UNIT, presetOf, weekdayOf, type ContentPreset, type ItemKind, type PlanOptions } from "@/lib/planner/plan";
 
 export const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
@@ -8,6 +8,20 @@ export const KIND_LABEL: Record<ItemKind, string> = {
   chapter: "단원문제",
   exam: "기출",
 };
+
+export const PRESET_LABEL: Record<ContentPreset, string> = {
+  all: "개념과 문제",
+  concepts: "개념만",
+  problems: "문제만",
+};
+
+// 예: "개념 2개, 문제만"
+export function describeOptions(unitId: string, options: PlanOptions): string {
+  const preset = presetOf(unitId, options);
+  return `${options.conceptIds ? `개념 ${options.conceptIds.length}개` : "단원 전체"}, ${
+    preset === "custom" ? "직접 고른 구성" : PRESET_LABEL[preset]
+  }`;
+}
 
 export const formatDate = (date: string) =>
   `${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일(${WEEKDAYS[weekdayOf(date)]})`;

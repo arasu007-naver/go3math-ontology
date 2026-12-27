@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
-import { KIND_LABEL, WEEKDAYS, formatDate, formatUnits } from "@/components/planner/plannerFormat";
+import MathView from "@/components/MathView";
+import { KIND_LABEL, PRESET_LABEL, WEEKDAYS, formatDate, formatUnits } from "@/components/planner/plannerFormat";
 import { api } from "@/lib/api";
-import type { OntologySubjectDTO, OntologyTreeResponse } from "@/lib/mathOntology";
+import type { ChapterConceptsResponse, OntologyConceptDTO, OntologySubjectDTO, OntologyTreeResponse } from "@/lib/mathOntology";
 import {
   DEFAULT_WEEKDAY_LIMITS,
   MAX_DAILY_UNITS,
@@ -13,6 +14,9 @@ import {
   isCommonMathUnitId,
   isPlannerUnitId,
   limitsError,
+  presetOf,
+  presetOptions,
+  type ContentPreset,
   type ItemKind,
   type PlanOptions,
   type PlannerPreview,
@@ -30,7 +34,7 @@ const STAGE_LABEL: Record<Shortage["stage"], string> = {
   exam4: "기출 4점",
 };
 
-type NumberOption = Exclude<keyof PlanOptions, "includeProofs">;
+type NumberOption = "examplesPerConcept" | "chapterProblems" | "exam3" | "exam4";
 
 export default function PlannerCreateForm({
   today,
@@ -49,6 +53,7 @@ export default function PlannerCreateForm({
   const [startDate, setStartDate] = useState(today);
   const [options, setOptions] = useState<PlanOptions>(() => defaultPlanOptions(initialUnitId ?? ""));
   const [limits, setLimits] = useState<number[]>([...DEFAULT_WEEKDAY_LIMITS]);
+  const [concepts, setConcepts] = useState<{ unitId: string; list: OntologyConceptDTO[] | null } | null>(null);
   const [preview, setPreview] = useState<{ key: string; data: PlannerPreview | null; error: string | null } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -79,8 +84,27 @@ export default function PlannerCreateForm({
     };
   }, [initialUnitId]);
 
+  const byConcept = options.conceptIds !== null;
+  useEffect(() => {
+    if (!byConcept || !unitId) return;
+    let cancelled = false;
+    api(`/api/math-ontology/chapter-concepts?unitId=${encodeURIComponent(unitId)}&track=high`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error();
+        const data = (await res.json()) as ChapterConceptsResponse;
+        if (!cancelled) setConcepts({ unitId, list: data.concepts });
+      })
+      .catch(() => {
+        if (!cancelled) setConcepts({ unitId, list: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [byConcept, unitId]);
+
   const limitProblem = limitsError(limits);
-  const body = unitId && startDate && !limitProblem ? JSON.stringify({ unitId, startDate, options, weekdayLimits: limits }) : null;
+  const noConcept = options.conceptIds?.length === 0;
+  const body = unitId && startDate && !limitProblem && !noConcept ? JSON.stringify({ unitId, startDate, options, weekdayLimits: limits }) : null;
 
   useEffect(() => {
     if (!body) return;
@@ -110,12 +134,19 @@ export default function PlannerCreateForm({
   }, [body]);
 
   const ready = body !== null && preview?.key === body;
-  const shown = preview?.data ?? null;
+  const shown = noConcept ? null : (preview?.data ?? null);
+  const preset = presetOf(unitId, options);
   const isCommon = isCommonMathUnitId(unitId);
 
   const changeUnit = (next: string) => {
     // 공통수학과 수능 과목은 기본 개수가 달라 과목 종류가 바뀔 때만 기본값으로 돌린다
-    if (isCommonMathUnitId(next) !== isCommon) setOptions(defaultPlanOptions(next));
+    if (isCommonMathUnitId(next) !== isCommon) {
+      setOptions({
+        ...options,
+        ...presetOptions(next, preset === "custom" ? "all" : preset),
+        conceptIds: byConcept ? [] : null,
+      });
+    } else if (byConcept) setOptions({ ...options, conceptIds: [] });
     setUnitId(next);
   };
 
@@ -157,6 +188,28 @@ export default function PlannerCreateForm({
       />
     </label>
   );
+
+  const toggleConcept = (id: number) => {
+    const ids = options.conceptIds ?? [];
+    setOptions({ ...options, conceptIds: ids.includes(id) ? ids.filter((n) => n !== id) : [...ids, id] });
+  };
+
+  const choice = (label: string, on: boolean, testId: string, onClick: () => void) => (
+    <button
+      key={testId}
+      type="button"
+      aria-pressed={on}
+      data-testid={testId}
+      onClick={onClick}
+      className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+        on ? "border-orange-500 bg-orange-500/20 text-orange-300" : "border-white/10 text-gray-400 hover:text-white"
+      }`}
+    >
+      {label}
+    </button>
+  );
+
+  const conceptList = concepts?.unitId === unitId ? concepts.list : undefined;
 
   return (
     <section
@@ -201,12 +254,54 @@ export default function PlannerCreateForm({
           </label>
         </div>
 
+        <div role="group" aria-label="범위" className="flex flex-wrap items-center gap-2">
+          <span className="w-8 text-[11px] text-gray-400">범위</span>
+          {choice("단원 전체", !byConcept, "planner-scope-unit", () => setOptions({ ...options, conceptIds: null }))}
+          {choice("개념 고르기", byConcept, "planner-scope-concept", () =>
+            setOptions({ ...options, conceptIds: options.conceptIds ?? [] })
+          )}
+        </div>
+        {byConcept && (
+          <div className="max-h-52 overflow-y-auto rounded-xl border border-white/10 bg-black/25 p-3" data-testid="planner-concepts">
+            {conceptList === undefined && <p className="text-xs text-gray-400">개념을 불러오는 중입니다…</p>}
+            {conceptList === null && <p className="text-xs text-rose-300">개념 목록을 불러오지 못했습니다.</p>}
+            {conceptList?.length === 0 && <p className="text-xs text-gray-400">이 단원에 등록된 개념이 없습니다.</p>}
+            <ul className="grid gap-1.5 sm:grid-cols-2">
+              {conceptList?.map((c) => (
+                <li key={c.id}>
+                  <label className="flex items-start gap-2 text-xs text-gray-200">
+                    <input
+                      type="checkbox"
+                      checked={options.conceptIds?.includes(c.id) ?? false}
+                      onChange={() => toggleConcept(c.id)}
+                      className="mt-0.5 accent-orange-500"
+                    />
+                    <MathView text={c.title} inline />
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div role="group" aria-label="내용" className="flex flex-wrap items-center gap-2">
+          <span className="w-8 text-[11px] text-gray-400">내용</span>
+          {(Object.keys(PRESET_LABEL) as ContentPreset[]).map((p) =>
+            choice(PRESET_LABEL[p], preset === p, `planner-preset-${p}`, () =>
+              setOptions({ ...options, ...presetOptions(unitId, p) })
+            )
+          )}
+          {preset === "custom" && <span className="text-[11px] text-gray-400">직접 고른 구성</span>}
+        </div>
+
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {numberField("examplesPerConcept", "개념당 예시·유제", 10)}
           {numberField("chapterProblems", "단원문제", 100)}
           {!isCommon && numberField("exam3", "기출 2·3점", 100)}
           {!isCommon && numberField("exam4", "기출 4점", 100)}
         </div>
+        {byConcept && (
+          <p className="text-[11px] text-gray-400">단원문제와 기출은 고른 개념에 연결된 것만 넣습니다.</p>
+        )}
         <label className="flex items-center gap-2 text-xs text-gray-300">
           <input
             type="checkbox"
@@ -246,10 +341,11 @@ export default function PlannerCreateForm({
           미리보기 {body && !ready && <Loader2 className="w-3.5 h-3.5 animate-spin text-gray-400" />}
         </h3>
         {ready && preview?.error && <p className="text-xs text-rose-300">{preview.error}</p>}
+        {noConcept && <p className="text-xs text-gray-400">개념을 하나 이상 골라 주세요.</p>}
         {shown && (
           <div className={`space-y-3 text-xs text-gray-300 ${ready ? "" : "opacity-50"}`}>
             {shown.totalUnits === 0 ? (
-              <p className="text-amber-200">이 단원에 넣을 개념이나 문제가 아직 등록되어 있지 않습니다.</p>
+              <p className="text-amber-200">고른 범위에 넣을 개념이나 문제가 아직 등록되어 있지 않습니다.</p>
             ) : (
               <>
                 <p className="text-sm font-bold text-white">
