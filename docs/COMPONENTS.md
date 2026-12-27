@@ -46,7 +46,7 @@
 ## 공용 UI
 
 - **ChatAgentModal**: `web/src/components/agent/ChatAgentModal.tsx` (별칭: ChatAgentFab, Chat Agent FAB, Cache KG 버튼)
-- **ConceptSearchFormModal**: `web/src/components/agent/ConceptSearchFormModal.tsx` (별칭: 개념 검색 모달)
+- **ConceptSearchFormModal**: `web/src/components/agent/ConceptSearchFormModal.tsx` (별칭: 개념 검색 모달, 과정·과목·단원 칩 탐색)
 - **AgentChat**: `web/src/components/AgentChat.tsx`
 - **AppHeader**: `web/src/components/AppHeader.tsx`
 - **BookBars**: `web/src/components/BookBars.tsx`
