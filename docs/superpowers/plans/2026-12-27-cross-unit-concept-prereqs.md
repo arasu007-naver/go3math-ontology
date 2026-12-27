@@ -253,9 +253,10 @@ CREATE TABLE IF NOT EXISTS kg.concept_prerequisite_reviews (
 **Interfaces:**
 - Consumes: `loadCross`, `judgeCross`, `defaultCrossDeps`, `planCross`, `scoreCross`
 - 정답 파일: `[{ "unitId": string, "src": number, "dst": number, "srcTitle": string, "dstTitle": string }]`
-- CLI: `npm run concept-cross:trial -- --units L4-HCAL1-01,L4-HCAL1-04 --out <dir>`. DB 는 `default_transaction_read_only=on` 으로 연결하고 `saveCross` 를 import 하지 않는다.
+- CLI: `npm run concept-cross:trial -- --units L4-HCAL1-01,L4-HCAL1-03,L4-HCAL1-04 --out <dir>`. DB 는 `default_transaction_read_only=on` 으로 연결하고 `saveCross` 를 import 하지 않는다.
 
-- [ ] **Step 1:** 두 단원의 개념을 읽고 정답 약 30개의 초안을 만든다. 모델 실행보다 **먼저** 사용자에게 보여 확정받는다.
+- [x] **Step 1:** 정답 22개를 모델 실행 전에 사용자가 확정했다(앞 개념 id>대상 개념 id): `63>156 392>156 1003>156 999>158 383>162 156>166 163>168 79>411 1039>171 970>171 346>173 168>173 323>1041 959>178 411>325 423>414 423>427 373>476 951>476 411>1040 81>1040 963>1042`
+  - 재현율은 도달 가능성으로 센다. `scoreCross(proposed, gold, existing = [])` 로 바꿔, `existing` 과 `proposed` 를 합친 그래프에서 `src` 에서 `dst` 까지 이어지면 찾은 것이다. 기존 테스트는 그대로 통과해야 한다.
 - [ ] **Step 2:** CLI 를 만든다. 출력은 `proposals.csv`(앞 개념, 대상 개념, 두 단원 경로, 합의/JEV, 빈 `맞음` 칸)와 `summary.json`(재현율, 놓친 정답, 모델별 입력·출력 토큰, 호출 수, 52개 단원 기준 어림).
 - [ ] **Step 3:** 유료 호출이므로 사용자 승인을 받은 뒤 실행한다. Expected: 종료 코드 0, 전후 `SELECT count(*) FROM kg.concept_prerequisites` 가 같음.
 - [ ] **Step 4:** 사용자가 `맞음` 칸을 채우면 정밀도를 합의와 JEV 로 나눠 계산한다. 기준은 둘을 합친 값에 적용한다.
