@@ -162,6 +162,8 @@
 - **db-setup-planner**: `web/scripts/db-setup-planner.mjs` (별칭: 플래너 스키마 DDL 적용)
 - **db-setup-default-play-script**: `web/scripts/db-setup-default-play-script.mjs` (별칭: MariaDB default_play_script DDL 적용, `web/db/default-play-script-mariadb.sql`)
 - **db-import-middle-kg**: `web/scripts/db-import-middle-kg.ts` (별칭: 중등 3종 통합 온톨로지 MariaDB·KG 적재)
+- **db-import-high-kg**: `web/scripts/db-import-high-kg.ts` (별칭: 고등 교재 문제집 KG 적재)
+- **high-textbook-tukjak.json**: `web/db/high-textbook-tukjak.json` (별칭: 특작 수학 10-가/나 장→2022 개정 단원 대응표)
 - **db-fix-html-images**: `web/scripts/db-fix-html-images.ts` (별칭: MariaDB·PG 잔여 Markdown 이미지→<img> 전환 및 본문 960px·해답 420px 너비 표준화)
 - **c2w-schema.md**: `docs/c2w-schema.md`
 - **c2wSchemaNames**: `web/src/lib/c2w/schema-names.ts`
@@ -422,6 +424,7 @@
 - **comicPrompts**: `web/src/lib/comicPrompts.ts`
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`
 - **textbookQa**: `web/src/lib/textbookQa.ts`
+- **highKgProblems**: `web/src/lib/highKgProblems.ts` (별칭: 고등 교재 문제 정제·적재 계획)
 - **mathjaxHtml**: `web/src/lib/mathjaxHtml.ts` (별칭: Markdown→MathJax HTML 변환 및 MathJaxWrapper 검증기)
 - **mathjaxHtmlConvert**: `web/src/lib/mathjaxHtmlConvert.ts` (별칭: 클라이언트/서버 공용 Markdown→MathJax HTML 변환 및 비인라인 이미지 너비 규칙)
 - **mathOntology**: `web/src/lib/mathOntology.ts` (별칭: 수학 온톨로지 공통 상수·DTO·기본 과정 필터)
