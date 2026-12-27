@@ -4,6 +4,7 @@ import {
   applyStarts,
   buildJevQualityBody,
   buildUserPrompt,
+  enforceIntroSplits,
   fallbackStarts,
   tokenizeSolution,
   validateSolutionChunks,
@@ -66,6 +67,28 @@ describe("applyStarts", () => {
     assert.equal(res.ok, true);
     assert.deepEqual(res.chunks, ["A ", "B C ", "D"]);
     assert.equal(res.chunks.join(""), units.join(""));
+  });
+
+  it("enforceIntroSplits splits unsplit '~이므로' cues while preserving label colons like '출제의도 :'", () => {
+    const raw =
+      "<div>[힌트] 약수의 개수가 2인 자연수는 소수이다.<br /></div>\n<div>약수가 2개인 수는 소수이므로 30 미만의 수 중 소수는 2, 3, 5, 7, 11, 13, 17, 19, 23, 29의 10개이다.</div>";
+    const units = tokenizeSolution(raw);
+    const enforced = enforceIntroSplits(units, [0, 1]);
+    assert.deepEqual(enforced, [0, 1, 2]);
+    const applied = applyStarts(units, enforced);
+    assert.equal(applied.chunks.join(""), raw);
+    assert.ok(applied.chunks[1].includes("소수이므로"));
+    assert.ok(applied.chunks[2].startsWith("30 미만의 수"));
+
+    const labelRaw = "<div>출제의도 : 집합의 원소의 개수를 구할 수 있는가? <br /> `A=B`이므로 `n(A)=3`</div>";
+    const labelUnits = tokenizeSolution(labelRaw);
+    const labelEnforced = enforceIntroSplits(labelUnits, [0]);
+    const labelChunks = applyStarts(labelUnits, labelEnforced).chunks;
+    assert.equal(labelChunks.join(""), labelRaw);
+    // "출제의도 :" should NOT be isolated as a standalone chunk
+    assert.ok(!labelChunks.some((c) => c.replace(/<[^>]+>/g, "").trim() === "출제의도 :"));
+    // "`A=B`이므로" SHOULD be separated from "`n(A)=3`"
+    assert.ok(labelChunks.some((c) => c.includes("`A=B`이므로") && !c.includes("`n(A)=3`")));
   });
 });
 
@@ -139,6 +162,7 @@ describe("prompt & JEV builders", () => {
     const jev = buildJevQualityBody("jev-latest", 101, units.join(""), units);
     assert.equal(jev.model, "jev-latest");
     assert.equal(jev.questions.intro_split.type, "choice");
+    assert.ok("not_applicable" in jev.questions.intro_split.criteria);
     assert.equal(jev.questions.breath_rhythm.type, "choice");
   });
 });

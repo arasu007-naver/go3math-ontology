@@ -36,6 +36,7 @@
     "p2c": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/p2c.ts",
     "c2w": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/c2w.ts",
     "chunk:solutions": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/chunk-solutions.mjs",
+    "chunk:postprocess": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/postprocess-default-play-script.mjs",
     "test:chunk-solutions": "node --test \"scripts/lib/solutionChunker.test.mjs\"",
     "db:import-middle": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-levels.mjs db/level-middle.json",
     "db:import-high": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-levels.mjs db/level-high.json",

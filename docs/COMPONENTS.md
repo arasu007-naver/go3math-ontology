@@ -373,7 +373,8 @@
 - **c2wBibleStore**: `web/src/lib/c2w/server/bibleStore.ts` (별칭: pgBibleStore)
 - **c2wMain**: `web/src/lib/c2w/server/main.ts`
 - **c2w CLI**: `web/scripts/c2w.ts`
-- **chunk-solutions CLI**: `web/scripts/chunk-solutions.mjs` (별칭: 풀이 호흡 청킹 배치, Index-Only Gemini Batch + JEV)
+- **chunk-solutions CLI**: `web/scripts/chunk-solutions.mjs` (별칭: 풀이 호흡 청킹 배치, Index-Only Claude/Gemini Batch + JEV)
+- **postprocess-default-play-script CLI**: `web/scripts/postprocess-default-play-script.mjs` (별칭: 도입부 무손실 후처리 보정)
 - **solutionChunker**: `web/scripts/lib/solutionChunker.mjs` (별칭: tokenizeSolution, validateSolutionChunks, buildJevQualityBody)
 - **solutionChunkerTest**: `web/scripts/lib/solutionChunker.test.mjs`
 - **defaultPlayScript**: `web/src/lib/server/defaultPlayScript.ts` (별칭: getDefaultPlayScript, MariaDB default_play_script 조회)

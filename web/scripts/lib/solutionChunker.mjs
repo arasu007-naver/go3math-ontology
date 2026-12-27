@@ -31,6 +31,11 @@ const LONELY_CONNECTORS = new Set([
   "결국",
 ]);
 
+const LABEL_COLON_RE =
+  /(?:출제의도|힌트|풀이|정답|참고|주의|비고|예시|보기|Key\s*Point|테크닉|전략|해설)\s*:$/i;
+
+const DANGLING_TAIL_RE = /^(?:이다|된다|한다|입니다|됩니다|같다|성립한다)\.?$/;
+
 export const stripWs = (s) => s.replace(/\s+/g, "");
 
 /**
@@ -428,6 +433,19 @@ export const CHUNKER_RESPONSE_SCHEMA = {
   required: ["starts"],
 };
 
+// Standard JSON Schema (lowercase types) for Anthropic Structured Outputs
+export const CLAUDE_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    starts: {
+      type: "array",
+      items: { type: "integer" },
+    },
+  },
+  required: ["starts"],
+  additionalProperties: false,
+};
+
 export function buildUserPrompt(units) {
   return `[입력 답안 조각 (총 ${units.length}개, 인덱스 0~${units.length - 1})]\n${formatNumberedUnitsForPrompt(units)}`;
 }
@@ -456,6 +474,45 @@ export function applyStarts(units, starts) {
     chunks.push(units.slice(from, to).join(""));
   }
   return { ok: true, starts: clean, chunks };
+}
+
+/**
+ * 결정론적 도입부 강제 분리 후처리 (비용 $0, 100% 원문 무손실).
+ * LLM이 짧은 문장 등을 이유로 도입부("~이므로", "~하면", "~대입하면", ":")와
+ * 뒤따르는 결과 전개·수식·결론을 한 청크로 합쳐둔 경우, 해당 경계(i + 1)를 starts 에 추가한다.
+ * 단순 라벨 콜론("출제의도 :", "힌트 :" 등)과 짧은 단독 접속어·어미 꼬리는 분리하지 않는다.
+ */
+export function enforceIntroSplits(units, starts) {
+  if (!Array.isArray(units) || units.length <= 1) return [0];
+  if (!Array.isArray(starts) || starts.length === 0) return [0];
+
+  const startSet = new Set(starts.filter((v) => Number.isInteger(v) && v >= 0 && v < units.length));
+  startSet.add(0);
+
+  const stripText = (s) => s.replace(/<[^>]+>/g, "").trim();
+  const hasRichContent = (u, plain) =>
+    /<(?:img|table)\b/i.test(u) ||
+    /[$`]|\\\(|\\\[|\\begin\{/.test(u) ||
+    (plain.length >= 4 && !DANGLING_TAIL_RE.test(plain));
+
+  for (let i = 0; i < units.length - 1; i++) {
+    if (startSet.has(i + 1)) continue;
+    const curPlain = stripText(units[i]);
+    if (curPlain.length < 5) continue;
+
+    const isIntro =
+      INTRO_ENDINGS_RE.test(curPlain) ||
+      (/:$/.test(curPlain) && !LABEL_COLON_RE.test(curPlain));
+    if (!isIntro) continue;
+
+    const nextUnit = units[i + 1];
+    const nextPlain = stripText(nextUnit);
+    if (!hasRichContent(nextUnit, nextPlain)) continue;
+
+    startSet.add(i + 1);
+  }
+
+  return [...startSet].sort((a, b) => a - b);
 }
 
 /**
@@ -817,8 +874,9 @@ export function buildJevQualityBody(jevModel, questionUnitId, rawSolution, chunk
         instructions:
           "수능 수학 답안에서 전개 행동/전제를 제시하는 도입부('~하면', '~이므로', '~놓으면', '~대입하면', ':' 등)가 뒤에 오는 결과 수식·결론과 적절히 별도 청크로 분리되어 학습자가 스스로 시도할 수 있는가?",
         criteria: {
-          pass: "도입부와 결과 식·결론이 능동적 풀이에 적합하게 잘 분리되었거나, 분리할 도입부가 없음",
-          fail: "명확한 도입부와 결과 수식이 한 청크에 붙어 있거나, 어색한 위치에서 잘림",
+          pass: "도입부 구문이 존재하며, 뒤에 오는 결과 수식·결론과 능동적 풀이에 적합하게 잘 분리됨",
+          not_applicable: "풀이가 짧거나 단순 나열·계산 위주여서 분리해야 할 명확한 도입부 구문이 없음",
+          fail: "명확한 도입부 구문이 있는데 바로 뒤 결과 수식·결론과 한 청크에 붙어 있거나 어색하게 잘림",
         },
       },
       breath_rhythm: {

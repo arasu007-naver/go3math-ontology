@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 // MariaDB mathdb.question_units 전체 풀이(raw_note_statement) 호흡 단위 청킹 파이프라인
-// 조합: Index-Only + Gemini Batch API (50% 할인) + Prompt Caching + 코드 기반 검증 + JEV 품질 검수
+// 기본 조합: Index-Only + claude-sonnet-5-5 Message Batches (50% 할인) + Prompt Cache + 코드 검증 + JEV 전수 검수
+// 결과 저장: JSONL 체크포인트 + MariaDB mathdb.default_play_script 자동 UPSERT
 //
-// 사용 예시 (web/ 디렉토리에서 실행):
-//   1) 드라이런 (API 호출 0, DB 조회 + 토크나이저 + 코드검증 + 비용 추정):
-//      node scripts/chunk-solutions.mjs --dry-run --limit=100
-//   2) 파일럿 100건 (실시간 모드 + JEV 전수 검수):
-//      node scripts/chunk-solutions.mjs --mode=realtime --limit=100 --jev=all
-//   3) 전수 배치 실행 (Index-Only + Gemini Batch API + 프롬프트 캐시 + JEV 전수):
-//      node scripts/chunk-solutions.mjs --mode=batch --jev=all
-//   4) 특정 모델 지정 / 활성 문항만:
-//      node scripts/chunk-solutions.mjs --model=gemini-3-flash --only-active --batch-size=500
+// ⚠️ Windows PowerShell 에서는 `npm run ... -- --limit=50` 의 `--` 가 먹힐 수 있으므로
+//    반드시 아래와 같이 `node scripts/chunk-solutions.mjs ...` 로 직접 실행하세요 (web/ 디렉토리 기준):
+//
+//   1) 드라이런 (API 호출 0, 잔여 건수·토크나이징·코드검증·비용 추정):
+//      node scripts/chunk-solutions.mjs --dry-run
+//   2) 파일럿 50건 (실시간 모드 + Claude 캐시 + JEV 전수 + DB 저장):
+//      node scripts/chunk-solutions.mjs --mode=realtime --limit=50 --jev=all
+//   3) 전수 배치 실행 (Index-Only + Claude Message Batches 50% + 캐시 + JEV 전수 + DB 저장):
+//      node scripts/chunk-solutions.mjs --mode=batch --all --jev=all --budget-usd=15
+//   4) 이미 생성된 JSONL 을 MariaDB default_play_script 에 일괄 적재:
+//      node scripts/chunk-solutions.mjs --import-jsonl=../output/solution-chunks/results.jsonl
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -21,9 +24,11 @@ import { createRequire } from "node:module";
 import {
   CHUNKER_RESPONSE_SCHEMA,
   CHUNKER_SYSTEM_PROMPT,
+  CLAUDE_RESPONSE_SCHEMA,
   applyStarts,
   buildJevQualityBody,
   buildUserPrompt,
+  enforceIntroSplits,
   fallbackStarts,
   tokenizeSolution,
   validateSolutionChunks,
@@ -36,6 +41,7 @@ const REPO_DIR = path.resolve(WEB_DIR, "..");
 
 const require = createRequire(path.join(WEB_DIR, "package.json"));
 const mysql = require("mysql2/promise");
+const Anthropic = require("@anthropic-ai/sdk").default;
 
 // ---------------- .env 로더 (Node --env-file 없이 실행해도 자동 로드) ----------------
 
@@ -75,26 +81,27 @@ function loadEnvFiles(explicitEnvPath) {
 
 // ---------------- 단가표 (web/src/lib/e2c/config.ts 및 p2c/cost.ts 기준, USD / 1M tok) ----------------
 
-const GEMINI_PRICING = {
-  "gemini-4-hydrogen": { input: 1.5, output: 7.5, cachedInput: 0.075, batchDiscount: 0.5 },
-  "gemini-4-argon": { input: 2.0, output: 10.0, cachedInput: 0.1, batchDiscount: 0.5 },
-  "gemini-4-carbon": { input: 2.0, output: 10.0, cachedInput: 0.1, batchDiscount: 0.5 },
-  "gemini-4-neon": { input: 3.0, output: 15.0, cachedInput: 0.15, batchDiscount: 0.5 },
-  "gemini-3.8-flash": { input: 0.75, output: 3.75, cachedInput: 0.075, batchDiscount: 0.5 },
-  "gemini-3-flash": { input: 0.5, output: 3.0, cachedInput: 0.05, batchDiscount: 0.5 },
-  "gemini-3.1-pro": { input: 2.0, output: 12.0, cachedInput: 0.2, batchDiscount: 0.5 },
-  "gemini-2.5-pro": { input: 1.25, output: 10.0, cachedInput: 0.125, batchDiscount: 0.5 },
-  "gemini-2.5-flash": { input: 0.3, output: 2.5, cachedInput: 0.03, batchDiscount: 0.5 },
-  "gemini-3.5-flash-lite": { input: 0.3, output: 2.5, cachedInput: 0.03, batchDiscount: 0.5 },
-  "gemini-3.1-flash-lite": { input: 0.25, output: 1.5, cachedInput: 0.025, batchDiscount: 0.5 },
-  "gemini-2.5-flash-lite": { input: 0.1, output: 0.4, cachedInput: 0.01, batchDiscount: 0.5 },
+const MODEL_PRICING = {
+  // Anthropic Claude
+  "claude-sonnet-5-5": { input: 2.0, output: 10.0, cachedInput: 0.1, cacheWrite: 2.5, batchDiscount: 0.5 },
+  "claude-sonnet-4-5": { input: 3.0, output: 15.0, cachedInput: 0.3, cacheWrite: 3.75, batchDiscount: 0.5 },
+  "claude-haiku-4-5": { input: 0.8, output: 4.0, cachedInput: 0.08, cacheWrite: 1.0, batchDiscount: 0.5 },
+  // Google Gemini
+  "gemini-4-hydrogen": { input: 1.5, output: 7.5, cachedInput: 0.075, cacheWrite: 0, batchDiscount: 0.5 },
+  "gemini-4-argon": { input: 2.0, output: 10.0, cachedInput: 0.1, cacheWrite: 0, batchDiscount: 0.5 },
+  "gemini-3-flash": { input: 0.5, output: 3.0, cachedInput: 0.05, cacheWrite: 0, batchDiscount: 0.5 },
+  "gemini-2.5-flash": { input: 0.3, output: 2.5, cachedInput: 0.03, cacheWrite: 0, batchDiscount: 0.5 },
+  "gemini-2.5-flash-lite": { input: 0.1, output: 0.4, cachedInput: 0.01, cacheWrite: 0, batchDiscount: 0.5 },
 };
 const JEV_INPUT_PRICE_PER_1M = 0.042; // 출력 무료
 
-function getGeminiPricing(model) {
-  if (GEMINI_PRICING[model]) return GEMINI_PRICING[model];
-  const hit = Object.entries(GEMINI_PRICING).find(([k]) => model.startsWith(k));
-  return hit ? hit[1] : GEMINI_PRICING["gemini-4-hydrogen"];
+function getModelPricing(provider, model) {
+  if (MODEL_PRICING[model]) return MODEL_PRICING[model];
+  const hit = Object.entries(MODEL_PRICING).find(([k]) => model.startsWith(k));
+  if (hit) return hit[1];
+  return provider === "claude"
+    ? MODEL_PRICING["claude-sonnet-5-5"]
+    : MODEL_PRICING["gemini-4-hydrogen"];
 }
 
 // ---------------- CLI 인자 파싱 ----------------
@@ -102,42 +109,44 @@ function getGeminiPricing(model) {
 function parseArgs(argv) {
   const opts = {
     envFile: null,
+    provider: "claude", // 기본: claude (claude-sonnet-5-5) | gemini
     mode: "batch", // batch | realtime
-    model: null, // 기본: process.env.GEMINI_MODEL || 'gemini-4-hydrogen'
+    model: null, // 기본: claude -> CLAUDE_MODEL||'claude-sonnet-5-5', gemini -> GEMINI_MODEL||'gemini-2.5-flash'
     jev: "all", // all | warnings | off
     jevModel: null,
     onlyActive: false,
+    all: false, // 전수 실행 명시 플래그 (PowerShell `--` 누락 사고 방지 가드)
     limit: null,
     offset: 0,
     ids: null,
-    batchSize: 500,
-    pollMs: 10000,
+    batchSize: 1000, // Claude Message Batches 1회당 요청 수 (프롬프트 캐시 적중률 극대화)
+    pollMs: 15000,
     realtimeConcurrency: 5,
     jevConcurrency: 5,
-    explicitCache: true, // Explicit Context Cache 우선 시도 → 최소 토큰 미달 시 Implicit Cache 자동 폴백
-    cacheTtl: "3600s",
-    thinking: null, // 기본: 2.5는 budget 0, 3/4는 low
+    claudeCache: true, // system prompt cache_control: ephemeral
+    claudeMaxTokens: 512,
+    thinking: null,
     out: path.join(REPO_DIR, "output", "solution-chunks", "results.jsonl"),
     dryRun: false,
     overwrite: false,
-    writeDb: true, // 기본: MariaDB default_play_script 에 자동 저장 (--no-write-db 로 끌 수 있음)
-    importJsonl: null, // 기존 JSONL 파일을 default_play_script 에 일괄 적재
+    writeDb: true,
+    importJsonl: null,
     budgetUsd: null,
   };
 
   for (const arg of argv) {
     if (arg === "--dry-run") opts.dryRun = true;
+    else if (arg === "--all") opts.all = true;
     else if (arg === "--only-active") opts.onlyActive = true;
     else if (arg === "--overwrite") opts.overwrite = true;
     else if (arg === "--write-db") opts.writeDb = true;
     else if (arg === "--no-write-db") opts.writeDb = false;
-    else if (arg === "--no-explicit-cache") opts.explicitCache = false;
-    else if (arg === "--explicit-cache") opts.explicitCache = true;
-    else if (arg.startsWith("--import-jsonl=")) opts.importJsonl = path.resolve(process.cwd(), arg.slice(15));
+    else if (arg === "--no-cache") opts.claudeCache = false;
     else if (arg.startsWith("--env=")) opts.envFile = arg.slice(6);
-    else if (arg.startsWith("--mode=")) opts.mode = arg.slice(7);
+    else if (arg.startsWith("--provider=")) opts.provider = arg.slice(11).toLowerCase();
+    else if (arg.startsWith("--mode=")) opts.mode = arg.slice(7).toLowerCase();
     else if (arg.startsWith("--model=")) opts.model = arg.slice(8);
-    else if (arg.startsWith("--jev=")) opts.jev = arg.slice(6);
+    else if (arg.startsWith("--jev=")) opts.jev = arg.slice(6).toLowerCase();
     else if (arg.startsWith("--jev-model=")) opts.jevModel = arg.slice(12);
     else if (arg.startsWith("--limit=")) opts.limit = Number(arg.slice(8));
     else if (arg.startsWith("--offset=")) opts.offset = Number(arg.slice(9));
@@ -151,31 +160,35 @@ function parseArgs(argv) {
     else if (arg.startsWith("--poll-ms=")) opts.pollMs = Math.max(2000, Number(arg.slice(10)));
     else if (arg.startsWith("--concurrency=")) opts.realtimeConcurrency = Math.max(1, Number(arg.slice(14)));
     else if (arg.startsWith("--jev-concurrency=")) opts.jevConcurrency = Math.max(1, Number(arg.slice(18)));
-    else if (arg.startsWith("--cache-ttl=")) opts.cacheTtl = arg.slice(12);
     else if (arg.startsWith("--thinking=")) opts.thinking = arg.slice(11);
     else if (arg.startsWith("--out=")) opts.out = path.resolve(process.cwd(), arg.slice(6));
+    else if (arg.startsWith("--import-jsonl=")) opts.importJsonl = path.resolve(process.cwd(), arg.slice(15));
     else if (arg.startsWith("--budget-usd=")) opts.budgetUsd = Number(arg.slice(13));
     else if (arg === "--help" || arg === "-h") {
       console.log(`
-사용법: node scripts/chunk-solutions.mjs [옵션]
+사용법 (Windows PowerShell 에서는 node 직접 실행 권장):
+  node scripts/chunk-solutions.mjs [옵션]
 
-옵션:
-  --dry-run                API 호출 없이 DB 조회·토크나이징·코드검증·비용추정만 실행
-  --mode=batch|realtime    Gemini 호출 모드 (기본: batch, 50% 할인)
-  --model=<name>           Gemini 모델 (기본: env GEMINI_MODEL 또는 gemini-4-hydrogen)
-  --jev=all|warnings|off   JEV 2차 품질 검수 범위 (기본: all)
-  --only-active            is_on = 1 인 활성 문항만 대상 (기본: 전체 풀이 보유 문항)
+필수 범위 옵션 (유료 실행 시 하나 이상 필수 — 실수 전수 실행 방지):
   --limit=N                최대 N건만 처리 (파일럿용)
-  --offset=N               OFFSET N
   --ids=1,2,3              특정 question_units.id 만 처리
-  --batch-size=500         Gemini Batch 1회당 요청 수 (기본: 500)
-  --poll-ms=10000          Batch 상태 폴링 간격 ms (기본: 10000)
-  --no-explicit-cache      Explicit cachedContents 생성 건너뛰고 Implicit 캐시만 사용
-  --budget-usd=20          추정/누적 비용 상한(USD) 초과 시 중단
+  --all                    전체 미처리 문항 실행
+
+주요 옵션:
+  --dry-run                API 호출 없이 DB 조회·토크나이징·코드검증·비용추정만 실행
+  --provider=claude|gemini 모델 공급자 (기본: claude)
+  --model=<name>           모델명 (기본: claude-sonnet-5-5 / gemini-2.5-flash)
+  --mode=batch|realtime    호출 모드 (기본: batch, 50% 할인)
+  --jev=all|warnings|off   JEV 2차 품질 검수 범위 (기본: all)
+  --only-active            is_on = 1 인 활성 문항만 대상
+  --batch-size=1000        Batch 1회당 요청 수 (기본: 1000)
+  --poll-ms=15000          Batch 상태 폴링 간격 ms (기본: 15000)
+  --no-cache               Claude 프롬프트 캐시 비활성화
+  --no-write-db            MariaDB default_play_script 저장 건너뛰기
+  --import-jsonl=<path>    기존 JSONL 파일을 MariaDB default_play_script 로 일괄 적재
+  --budget-usd=15          추정/누적 비용 상한(USD) 초과 시 중단
   --out=<path>             결과 JSONL 경로 (기본: ../output/solution-chunks/results.jsonl)
-  --no-write-db            MariaDB default_play_script 저장 건너뛰기 (기본: 자동 저장)
-  --import-jsonl=<path>    이미 생성된 JSONL 파일을 MariaDB default_play_script 로 일괄 적재
-  --overwrite              기존 결과 무시하고 처음부터 다시 실행
+  --overwrite              기존 DB/JSONL 기록 무시하고 다시 실행
   --env=<path>             특정 .env 파일 경로 지정
 `);
       process.exit(0);
@@ -252,127 +265,165 @@ async function runPool(items, concurrency, worker) {
   return results;
 }
 
-// ---------------- Gemini API (Prompt Cache + Batch + Realtime) ----------------
+// ---------------- Provider 1: Anthropic Claude (Prompt Cache + Message Batches) ----------------
+
+const claudeCustomId = (id) => `q${id}`;
+
+function buildClaudeParams({ units, model, enableCache, maxTokens }) {
+  // claude-sonnet-5-5 는 temperature 를 받지 않으며, output_config.format.json_schema 로 JSON 강제
+  // effort: 'low' + thinking_tokens = 0 실측 확인됨
+  const sysBlock = {
+    type: "text",
+    text: CHUNKER_SYSTEM_PROMPT,
+    ...(enableCache ? { cache_control: { type: "ephemeral" } } : {}),
+  };
+  return {
+    model,
+    max_tokens: maxTokens,
+    output_config: {
+      effort: "low",
+      format: { type: "json_schema", schema: CLAUDE_RESPONSE_SCHEMA },
+    },
+    system: [sysBlock],
+    messages: [{ role: "user", content: buildUserPrompt(units) }],
+  };
+}
+
+function extractClaudeResponse(msg, fallbackModel) {
+  const u = msg?.usage ?? {};
+  const cacheRead = u.cache_read_input_tokens ?? 0;
+  const cacheWrite = u.cache_creation_input_tokens ?? 0;
+  const plainInput = u.input_tokens ?? 0;
+  const usage = {
+    inputTokens: plainInput + cacheRead + cacheWrite,
+    cachedInputTokens: cacheRead,
+    cacheWriteTokens: cacheWrite,
+    outputTokens: u.output_tokens ?? 0,
+    thinkingTokens: u.output_tokens_details?.thinking_tokens ?? 0,
+  };
+  if (msg?.stop_reason === "refusal" || msg?.stop_reason === "max_tokens") {
+    return { ok: false, error: `claude_${msg.stop_reason}`, usage, modelVersion: msg?.model ?? fallbackModel };
+  }
+  const text = (msg?.content ?? [])
+    .filter((b) => b.type === "text")
+    .map((b) => b.text ?? "")
+    .join("");
+  try {
+    const parsed = JSON.parse(text);
+    return { ok: true, starts: parsed?.starts, usage, modelVersion: msg?.model ?? fallbackModel };
+  } catch (e) {
+    return { ok: false, error: `json_parse_error:${e.message}`, usage, modelVersion: msg?.model ?? fallbackModel };
+  }
+}
+
+async function callClaudeRealtime({ client, model, units, enableCache, maxTokens }) {
+  const msg = await client.messages.create(buildClaudeParams({ units, model, enableCache, maxTokens }));
+  return extractClaudeResponse(msg, model);
+}
+
+async function submitClaudeBatch({ client, model, items, enableCache, maxTokens }) {
+  const requests = items.map((it) => ({
+    custom_id: claudeCustomId(it.id),
+    params: buildClaudeParams({ units: it.units, model, enableCache, maxTokens }),
+  }));
+  const created = await client.messages.batches.create({ requests });
+  if (!created?.id) throw new Error("Anthropic Message Batch id 가 없습니다.");
+  return created.id;
+}
+
+async function pollClaudeBatch({ client, batchId, items, model, pollMs }) {
+  while (true) {
+    const status = await client.messages.batches.retrieve(batchId);
+    const counts = status?.request_counts ?? {};
+    if (status?.processing_status === "ended") {
+      const byCustom = new Map(items.map((it) => [claudeCustomId(it.id), it]));
+      const map = new Map();
+      for await (const r of await client.messages.batches.results(batchId)) {
+        const it = byCustom.get(r.custom_id);
+        if (!it) continue;
+        if (r.result?.type === "succeeded" && r.result.message) {
+          map.set(String(it.id), extractClaudeResponse(r.result.message, model));
+        } else {
+          const errDetail = r.result?.error?.error?.message ?? r.result?.type ?? "claude_batch_failed";
+          map.set(String(it.id), {
+            ok: false,
+            error: String(errDetail).slice(0, 200),
+            usage: { inputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0, thinkingTokens: 0 },
+          });
+        }
+      }
+      return { ok: true, state: "ended", responses: map };
+    }
+    console.log(
+      `  [Claude Batch Poll] ${batchId} → ${status?.processing_status} (processing=${counts.processing ?? "?"}, succeeded=${counts.succeeded ?? 0}, errored=${counts.errored ?? 0}) (${pollMs / 1000}s 후 재확인)`
+    );
+    await sleep(pollMs);
+  }
+}
+
+// ---------------- Provider 2: Google Gemini (Batch + Realtime, 선택 사용) ----------------
 
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
-function buildThinkingConfig(model, override) {
-  if (override === "off" || override === "0") {
-    return model.startsWith("gemini-2.5") ? { thinkingBudget: 0 } : { thinkingLevel: "low" };
-  }
+function buildGeminiThinkingConfig(model, override) {
+  if (override === "off" || override === "0") return { thinkingBudget: 0 };
   if (override) {
     return model.startsWith("gemini-2.5")
       ? { thinkingBudget: Number(override) || 0 }
       : { thinkingLevel: override };
   }
-  // 청킹은 비추론/최소 추론으로 비용 절감
-  if (model.startsWith("gemini-2.5")) return { thinkingBudget: 0 };
-  return { thinkingLevel: "low" };
+  return model.startsWith("gemini-2.5") ? { thinkingBudget: 0 } : { thinkingBudget: 0 };
 }
 
-/**
- * Gemini Explicit Context Cache 생성 시도.
- * 시스템 프롬프트가 모델의 최소 Explicit Cache 토큰(보통 1,024~2,048 tok) 미만이면
- * API가 400을 반환할 수 있으며, 이 경우 자동으로 null을 반환해 Implicit Prefix Caching으로 폴백한다.
- */
-async function tryCreateGeminiCache({ apiKey, model, ttl }) {
-  try {
-    const res = await fetchJson(`${GEMINI_BASE}/cachedContents`, {
-      method: "POST",
-      headers: { "x-goog-api-key": apiKey },
-      body: {
-        model: `models/${model}`,
-        displayName: `solution-chunker-${Date.now()}`,
-        systemInstruction: { parts: [{ text: CHUNKER_SYSTEM_PROMPT }] },
-        ttl,
-      },
-      timeoutMs: 30000,
-    });
-    if (res?.name) {
-      console.log(`[Cache] Explicit Context Cache 생성 완료: ${res.name} (TTL=${ttl})`);
-      return res.name;
-    }
-  } catch (err) {
-    console.log(
-      `[Cache] Explicit Cache 미사용 → Implicit Prefix Caching 자동 폴백 (${err.message.slice(0, 140)})`
-    );
-  }
-  return null;
-}
-
-async function deleteGeminiCache(apiKey, cacheName) {
-  if (!cacheName) return;
-  try {
-    await fetchJson(`${GEMINI_BASE}/${cacheName}`, {
-      method: "DELETE",
-      headers: { "x-goog-api-key": apiKey },
-      timeoutMs: 15000,
-    });
-    console.log(`[Cache] Explicit Cache 정리 완료: ${cacheName}`);
-  } catch {
-    // TTL 만료로 자동 삭제되므로 무시
-  }
-}
-
-function buildGeminiRequestBody({ units, model, cachedContentName, thinkingOverride }) {
-  const body = {
+function buildGeminiRequestBody({ units, model, thinkingOverride }) {
+  return {
+    systemInstruction: { parts: [{ text: CHUNKER_SYSTEM_PROMPT }] },
     contents: [{ role: "user", parts: [{ text: buildUserPrompt(units) }] }],
     generationConfig: {
       temperature: 0,
-      thinkingConfig: buildThinkingConfig(model, thinkingOverride),
+      thinkingConfig: buildGeminiThinkingConfig(model, thinkingOverride),
       responseMimeType: "application/json",
       responseSchema: CHUNKER_RESPONSE_SCHEMA,
     },
   };
-  if (cachedContentName) {
-    body.cachedContent = cachedContentName;
-  } else {
-    // Implicit Prompt Caching: 모든 요청에 동일한 systemInstruction 접두사 유지
-    body.systemInstruction = { parts: [{ text: CHUNKER_SYSTEM_PROMPT }] };
-  }
-  return body;
 }
 
-function extractGeminiResponse(resp) {
+function extractGeminiResponse(resp, fallbackModel) {
   const text = resp?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
   const u = resp?.usageMetadata ?? {};
+  const thinking = u.thoughtsTokenCount ?? 0;
   const usage = {
     inputTokens: u.promptTokenCount ?? 0,
-    outputTokens: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0),
     cachedInputTokens: u.cachedContentTokenCount ?? 0,
+    cacheWriteTokens: 0,
+    outputTokens: (u.candidatesTokenCount ?? 0) + thinking,
+    thinkingTokens: thinking,
   };
   try {
     const parsed = JSON.parse(text);
-    return { ok: true, starts: parsed?.starts, usage, modelVersion: resp?.modelVersion ?? null };
+    return { ok: true, starts: parsed?.starts, usage, modelVersion: resp?.modelVersion ?? fallbackModel };
   } catch (e) {
-    return { ok: false, error: `json_parse_error:${e.message}`, usage, rawText: text.slice(0, 200) };
+    return { ok: false, error: `json_parse_error:${e.message}`, usage, modelVersion: resp?.modelVersion ?? fallbackModel };
   }
 }
 
-async function callGeminiRealtime({ apiKey, model, units, cachedContentName, thinkingOverride }) {
-  const body = buildGeminiRequestBody({ units, model, cachedContentName, thinkingOverride });
+async function callGeminiRealtime({ apiKey, model, units, thinkingOverride }) {
   const resp = await withRetry(() =>
     fetchJson(`${GEMINI_BASE}/models/${model}:generateContent`, {
       method: "POST",
       headers: { "x-goog-api-key": apiKey },
-      body,
+      body: buildGeminiRequestBody({ units, model, thinkingOverride }),
       timeoutMs: 60000,
     })
   );
-  return extractGeminiResponse(resp);
+  return extractGeminiResponse(resp, model);
 }
 
-async function submitGeminiBatch({ apiKey, model, items, cachedContentName, thinkingOverride, batchTag }) {
+async function submitGeminiBatch({ apiKey, model, items, thinkingOverride, batchTag }) {
   const requests = items.map((it) => ({
-    request: buildGeminiRequestBody({
-      units: it.units,
-      model,
-      cachedContentName,
-      thinkingOverride,
-    }),
+    request: buildGeminiRequestBody({ units: it.units, model, thinkingOverride }),
     metadata: { key: String(it.id) },
   }));
-
   const op = await withRetry(() =>
     fetchJson(`${GEMINI_BASE}/models/${model}:batchGenerateContent`, {
       method: "POST",
@@ -390,7 +441,7 @@ async function submitGeminiBatch({ apiKey, model, items, cachedContentName, thin
   return op.name;
 }
 
-async function pollGeminiBatch({ apiKey, batchName, pollMs }) {
+async function pollGeminiBatch({ apiKey, batchName, model, pollMs }) {
   while (true) {
     const op = await withRetry(() =>
       fetchJson(`${GEMINI_BASE}/${batchName}`, {
@@ -410,18 +461,18 @@ async function pollGeminiBatch({ apiKey, batchName, pollMs }) {
         const key = item?.metadata?.key != null ? String(item.metadata.key) : null;
         if (!key) continue;
         if (item.response) {
-          map.set(key, extractGeminiResponse(item.response));
+          map.set(key, extractGeminiResponse(item.response, model));
         } else {
           map.set(key, {
             ok: false,
             error: item?.error?.message ?? "batch_item_failed",
-            usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
+            usage: { inputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0, thinkingTokens: 0 },
           });
         }
       }
       return { ok: true, state, responses: map };
     }
-    console.log(`  [Batch Poll] ${batchName} → ${state} (${pollMs / 1000}s 후 재확인)`);
+    console.log(`  [Gemini Batch Poll] ${batchName} → ${state} (${pollMs / 1000}s 후 재확인)`);
     await sleep(pollMs);
   }
 }
@@ -612,7 +663,6 @@ async function importJsonlToDb(dsn, jsonlPath) {
     }
   }
   const records = [...byId.values()];
-  // rawNoteHash 누락 시 chunks 원문 합으로 채움 (Index-Only 는 100% 원문 동일)
   for (const r of records) {
     if (!r.rawNoteHash) r.rawNoteHash = sha256(r.chunks.join(""));
   }
@@ -625,14 +675,13 @@ async function importJsonlToDb(dsn, jsonlPath) {
 function loadCompletedIds(jsonlPath) {
   const done = new Set();
   if (!fs.existsSync(jsonlPath)) return done;
-  const lines = fs.readFileSync(jsonlPath, "utf8").split(/\r?\n/);
-  for (const line of lines) {
+  for (const line of fs.readFileSync(jsonlPath, "utf8").split(/\r?\n/)) {
     if (!line.trim()) continue;
     try {
       const obj = JSON.parse(line);
       if (obj?.id != null) done.add(Number(obj.id));
     } catch {
-      // 불완전한 마지막 줄 무시
+      // ignore malformed line
     }
   }
   return done;
@@ -661,29 +710,34 @@ async function saveBatchState(statePath, state) {
 
 // ---------------- 비용 집계 ----------------
 
-function createCostTracker(model, isBatch) {
-  const p = getGeminiPricing(model);
-  const mult = isBatch ? p.batchDiscount : 1;
+function createCostTracker(provider, model, isBatch) {
+  const p = getModelPricing(provider, model);
   const totals = {
-    geminiInputPlain: 0,
-    geminiInputCached: 0,
-    geminiOutput: 0,
-    geminiUsd: 0,
+    inputPlain: 0,
+    inputCacheRead: 0,
+    inputCacheWrite: 0,
+    output: 0,
+    thinking: 0,
+    llmUsd: 0,
     jevInput: 0,
     jevUsd: 0,
   };
   return {
     totals,
-    addGemini(usage, batch = isBatch) {
+    addLlm(usage, batch = isBatch) {
       if (!usage) return;
-      const cached = usage.cachedInputTokens ?? 0;
-      const plain = Math.max(0, (usage.inputTokens ?? 0) - cached);
+      const cacheRead = usage.cachedInputTokens ?? 0;
+      const cacheWrite = usage.cacheWriteTokens ?? 0;
+      const plain = Math.max(0, (usage.inputTokens ?? 0) - cacheRead - cacheWrite);
       const out = usage.outputTokens ?? 0;
       const m = batch ? p.batchDiscount : 1;
-      totals.geminiInputPlain += plain;
-      totals.geminiInputCached += cached;
-      totals.geminiOutput += out;
-      totals.geminiUsd += ((plain * p.input + cached * p.cachedInput + out * p.output) * m) / 1e6;
+      totals.inputPlain += plain;
+      totals.inputCacheRead += cacheRead;
+      totals.inputCacheWrite += cacheWrite;
+      totals.output += out;
+      totals.thinking += usage.thinkingTokens ?? 0;
+      totals.llmUsd +=
+        ((plain * p.input + cacheRead * p.cachedInput + cacheWrite * p.cacheWrite + out * p.output) * m) / 1e6;
     },
     addJev(inputTokens) {
       if (!inputTokens) return;
@@ -691,18 +745,24 @@ function createCostTracker(model, isBatch) {
       totals.jevUsd += (inputTokens * JEV_INPUT_PRICE_PER_1M) / 1e6;
     },
     totalUsd() {
-      return totals.geminiUsd + totals.jevUsd;
+      return totals.llmUsd + totals.jevUsd;
+    },
+    cacheHitPct() {
+      const denom = totals.inputCacheRead + totals.inputCacheWrite;
+      return denom > 0 ? +((totals.inputCacheRead / denom) * 100).toFixed(1) : 0;
     },
     format() {
       return {
-        geminiInputPlain: totals.geminiInputPlain,
-        geminiInputCached: totals.geminiInputCached,
-        geminiOutput: totals.geminiOutput,
-        geminiUsd: +totals.geminiUsd.toFixed(4),
+        inputPlain: totals.inputPlain,
+        inputCacheRead: totals.inputCacheRead,
+        inputCacheWrite: totals.inputCacheWrite,
+        cacheHitPct: this.cacheHitPct(),
+        output: totals.output,
+        thinking: totals.thinking,
+        llmUsd: +totals.llmUsd.toFixed(4),
         jevInput: totals.jevInput,
         jevUsd: +totals.jevUsd.toFixed(4),
         totalUsd: +this.totalUsd().toFixed(4),
-        batchMultiplier: mult,
       };
     },
   };
@@ -715,21 +775,52 @@ async function main() {
   loadEnvFiles(opts.envFile);
 
   const dsn = process.env.MARIADB_DSN || process.env.LEGACY_MARIADB_URL;
-  const geminiApiKey = process.env.GEMINI_API_KEY;
-  const jevApiKey = process.env.JEV_API_KEY || process.env.JEV_KEY;
-  const jevApiUrl = process.env.JEV_API_URL || "https://api.typesafe.ai/v1/systemone";
-  const model = opts.model || process.env.GEMINI_MODEL || "gemini-4-hydrogen";
-  const jevModel = opts.jevModel || process.env.JEV_MODEL || "jev-latest";
-
   if (!dsn) throw new Error("MARIADB_DSN (또는 LEGACY_MARIADB_URL) 이 .env 에 설정되어 있지 않습니다.");
 
-  // JSONL → MariaDB default_play_script 단독 적재 모드
+  // JSONL 단독 적재 모드
   if (opts.importJsonl) {
     await importJsonlToDb(dsn, opts.importJsonl);
     return;
   }
 
-  if (!opts.dryRun && !geminiApiKey) throw new Error("GEMINI_API_KEY 가 .env 에 설정되어 있지 않습니다.");
+  // 안전 가드: PowerShell `--` 누락 등으로 인자 없이 전수 유료 실행되는 사고 원천 차단
+  const hasExplicitScope = opts.all || opts.limit != null || (opts.ids && opts.ids.length > 0);
+  if (!opts.dryRun && !hasExplicitScope) {
+    console.error(
+      [
+        "[안전 중단] 실행 범위(--limit=N, --ids=..., 또는 --all)가 지정되지 않았습니다.",
+        "Windows PowerShell 에서 `npm run chunk:solutions -- ...` 실행 시 `--` 가 누락되어 인자가 전달되지 않을 수 있습니다.",
+        "아래처럼 `node` 로 직접 실행해 주세요 (web/ 디렉토리 기준):",
+        "  • 파일럿 50건: node scripts/chunk-solutions.mjs --mode=realtime --limit=50 --jev=all",
+        "  • 잔여 전수 배치: node scripts/chunk-solutions.mjs --mode=batch --all --jev=all --budget-usd=15",
+      ].join("\n")
+    );
+    process.exit(2);
+  }
+
+  const provider = opts.provider;
+  if (provider !== "claude" && provider !== "gemini") {
+    throw new Error(`지원하지 않는 --provider=${provider} (claude | gemini 중 선택)`);
+  }
+
+  const model =
+    opts.model ||
+    (provider === "claude"
+      ? process.env.CLAUDE_MODEL || "claude-sonnet-5-5"
+      : process.env.GEMINI_MODEL || "gemini-2.5-flash");
+
+  const anthropicApiKey = process.env.ANTHROPIC_API_KEY;
+  const geminiApiKey = process.env.GEMINI_API_KEY;
+  const jevApiKey = process.env.JEV_API_KEY || process.env.JEV_KEY;
+  const jevApiUrl = process.env.JEV_API_URL || "https://api.typesafe.ai/v1/systemone";
+  const jevModel = opts.jevModel || process.env.JEV_MODEL || "jev-latest";
+
+  if (!opts.dryRun && provider === "claude" && !anthropicApiKey) {
+    throw new Error("ANTHROPIC_API_KEY 가 .env 에 설정되어 있지 않습니다.");
+  }
+  if (!opts.dryRun && provider === "gemini" && !geminiApiKey) {
+    throw new Error("GEMINI_API_KEY 가 .env 에 설정되어 있지 않습니다.");
+  }
   if (!opts.dryRun && opts.jev !== "off" && !jevApiKey) {
     throw new Error("JEV_API_KEY (또는 JEV_KEY) 가 .env 에 설정되어 있지 않습니다. (--jev=off 로 비활성화 가능)");
   }
@@ -738,49 +829,55 @@ async function main() {
     await ensureDefaultPlayScriptTable(dsn);
   }
 
-  console.log("=== Solution Chunking Pipeline (Index-Only + Gemini Batch + Prompt Cache + JEV) ===");
+  console.log("=== Solution Chunking Pipeline (Index-Only + Batch + Prompt Cache + JEV) ===");
   console.log({
-    mode: opts.dryRun ? "dry-run" : opts.mode,
+    provider,
     model,
+    mode: opts.dryRun ? "dry-run" : opts.mode,
     jevMode: opts.jev,
     jevModel,
     onlyActive: opts.onlyActive,
     batchSize: opts.batchSize,
-    explicitCache: opts.explicitCache,
+    claudeCache: provider === "claude" ? opts.claudeCache : "n/a",
     writeDb: !opts.dryRun && opts.writeDb,
     out: opts.out,
   });
 
-  // 1. MariaDB 조회
+  // 1. MariaDB 조회 + 기완료(DB 동일 해시 / JSONL) 스킵
+  const existingDbHashes = opts.overwrite || !opts.writeDb ? new Map() : await fetchExistingDbHashes(dsn);
+  const completedIds = opts.overwrite ? new Set() : loadCompletedIds(opts.out);
+
+  // --limit=N 지정 시, 이미 완료된 항목을 제외하고 실제 미처리 대상에서 N건을 자름
   const allRows = await fetchQuestionUnits({
     dsn,
     onlyActive: opts.onlyActive,
-    limit: opts.limit,
-    offset: opts.offset,
+    limit: null,
+    offset: 0,
     ids: opts.ids,
   });
 
-  if (opts.overwrite && fs.existsSync(opts.out)) {
-    await fsp.unlink(opts.out);
-  }
-  const completedIds = opts.overwrite ? new Set() : loadCompletedIds(opts.out);
-  const existingDbHashes = opts.overwrite || !opts.writeDb ? new Map() : await fetchExistingDbHashes(dsn);
-  const pendingRows = allRows.filter((r) => {
+  let pendingRows = allRows.filter((r) => {
     if (completedIds.has(r.id)) return false;
     const dbHash = existingDbHashes.get(r.id);
     if (dbHash && dbHash === r.rawNoteHash) return false;
     return true;
   });
 
+  const totalPendingBeforeLimit = pendingRows.length;
+  if (opts.offset > 0) pendingRows = pendingRows.slice(opts.offset);
+  if (opts.limit != null && Number.isFinite(opts.limit)) {
+    pendingRows = pendingRows.slice(0, opts.limit);
+  }
+
   console.log(
-    `[DB] 조회 ${allRows.length}건 / 기완료 스킵 ${allRows.length - pendingRows.length}건 (JSONL=${completedIds.size}, DB동일해시=${existingDbHashes.size}) / 처리 대상 ${pendingRows.length}건`
+    `[DB] 전체 풀이 ${allRows.length}건 / 기완료 스킵 ${allRows.length - totalPendingBeforeLimit}건 (DB동일해시=${existingDbHashes.size}, JSONL=${completedIds.size}) / 이번 실행 대상 ${pendingRows.length}건`
   );
   if (pendingRows.length === 0) {
     console.log("처리할 문항이 없습니다. 종료합니다.");
     return;
   }
 
-  // 2. 전수 원자 토크나이징 (100% 무손실 검증 포함)
+  // 2. 전수 원자 토크나이징 (100% 무손실 불변식 확인)
   const prepared = pendingRows.map((row) => {
     const units = tokenizeSolution(row.rawSolution);
     if (units.join("") !== row.rawSolution) {
@@ -796,19 +893,20 @@ async function main() {
     ? +(llmItems.reduce((s, it) => s + it.units.length, 0) / llmItems.length).toFixed(1)
     : 0;
 
-  // 비용 추정치 출력
-  const pricing = getGeminiPricing(model);
-  const estInPlain = totalChars * 0.65 + llmItems.length * 60;
-  const estInSys = llmItems.length * 650;
-  const estOut = llmItems.length * 35;
-  const estGeminiBatchUsd =
-    ((estInPlain * pricing.input + estInSys * pricing.cachedInput + estOut * pricing.output) *
-      pricing.batchDiscount) /
-    1e6;
+  // 실측 기반 비용 추정 (claude-sonnet-5-5 실측: cache_read=2011, user≈0.85 tok/자, out≈25 tok, thinking=0)
+  const pricing = getModelPricing(provider, model);
+  const batchMult = opts.mode === "batch" ? pricing.batchDiscount : 1;
+  const estUserTok = totalChars * (provider === "claude" ? 0.85 : 0.72) + llmItems.length * 60;
+  const estSysTok = llmItems.length * (provider === "claude" ? 2011 : 1220);
+  const estOutTok = llmItems.length * (provider === "claude" ? 25 : model.startsWith("gemini-4") ? 380 : 35);
+  const estLlmUsd =
+    provider === "claude" && opts.claudeCache
+      ? ((estUserTok * pricing.input + estSysTok * pricing.cachedInput + estOutTok * pricing.output) * batchMult) / 1e6
+      : (((estUserTok + estSysTok) * pricing.input + estOutTok * pricing.output) * batchMult) / 1e6;
   const estJevUsd =
     opts.jev === "off"
       ? 0
-      : ((prepared.length * 250 + totalChars * 0.65 * 1.05) *
+      : ((prepared.length * 250 + totalChars * 0.72 * 1.05) *
           (opts.jev === "warnings" ? 0.2 : 1.0) *
           JEV_INPUT_PRICE_PER_1M) /
         1e6;
@@ -817,23 +915,21 @@ async function main() {
     `[Tokenize] LLM 대상 ${llmItems.length}건 (평균 ${avgUnits}조각, 총 ${totalChars.toLocaleString()}자) / 단일 조각 ${singleUnitItems.length}건`
   );
   console.log(
-    `[Est. Cost] Gemini(${model}, Batch+Cache): ~$${estGeminiBatchUsd.toFixed(2)} | JEV(${opts.jev}): ~$${estJevUsd.toFixed(2)} | 합계: ~$${(estGeminiBatchUsd + estJevUsd).toFixed(2)}`
+    `[Est. Cost] ${provider}(${model}, ${opts.mode}${provider === "claude" && opts.claudeCache ? "+cache" : ""}): ~$${estLlmUsd.toFixed(2)} | JEV(${opts.jev}): ~$${estJevUsd.toFixed(2)} | 합계: ~$${(estLlmUsd + estJevUsd).toFixed(2)}`
   );
 
-  if (opts.budgetUsd != null && estGeminiBatchUsd + estJevUsd > opts.budgetUsd) {
+  if (opts.budgetUsd != null && estLlmUsd + estJevUsd > opts.budgetUsd) {
     throw new Error(
-      `추정 비용($${(estGeminiBatchUsd + estJevUsd).toFixed(2)})이 --budget-usd=$${opts.budgetUsd} 를 초과합니다.`
+      `추정 비용($${(estLlmUsd + estJevUsd).toFixed(2)})이 --budget-usd=$${opts.budgetUsd} 를 초과합니다.`
     );
   }
 
-  // DRY-RUN: 규칙 기반 폴백 + 코드 검증기로 전수 검증 시뮬레이션
   if (opts.dryRun) {
     let okCount = 0;
     let errCount = 0;
     let warnCount = 0;
     for (const it of prepared) {
-      const starts = fallbackStarts(it.units);
-      const applied = applyStarts(it.units, starts);
+      const applied = applyStarts(it.units, fallbackStarts(it.units));
       const check = validateSolutionChunks(it.rawSolution, applied.chunks);
       if (check.ok) okCount++;
       else errCount++;
@@ -842,17 +938,13 @@ async function main() {
     console.log(
       `[Dry-Run 완료] 총 ${prepared.length}건 검증: ok=${okCount}, errors=${errCount}, warnings=${warnCount}`
     );
-    const sample = llmItems[0];
-    if (sample) {
-      const s = fallbackStarts(sample.units);
-      const a = applyStarts(sample.units, s);
-      console.log(`\n[Dry-Run 샘플 id=${sample.id} (${sample.units.length}조각 → ${a.chunks.length}호흡)]`);
-      a.chunks.slice(0, 6).forEach((c, idx) => console.log(`  (${idx + 1}) ${c.replace(/\s+/g, " ").trim().slice(0, 120)}`));
-    }
     return;
   }
 
-  const cost = createCostTracker(model, opts.mode === "batch");
+  const claudeClient =
+    provider === "claude" ? new Anthropic({ apiKey: anthropicApiKey, maxRetries: 4, timeout: 120000 }) : null;
+
+  const cost = createCostTracker(provider, model, opts.mode === "batch");
   const stats = {
     total: 0,
     llmOk: 0,
@@ -865,7 +957,6 @@ async function main() {
     jevFail: 0,
   };
 
-  // 단일 조각 문항 먼저 저장
   if (singleUnitItems.length > 0) {
     const records = singleUnitItems.map((it) => {
       const chunks = [it.rawSolution];
@@ -886,61 +977,73 @@ async function main() {
       };
     });
     await appendJsonl(opts.out, records);
-    if (opts.writeDb) {
-      await upsertDefaultPlayScripts(dsn, records);
-    }
-  }
-
-  // 3. Explicit Context Cache 생성 (실패 시 Implicit Prefix Cache 자동 폴백)
-  let cachedContentName = null;
-  if (opts.explicitCache && llmItems.length > 0) {
-    cachedContentName = await tryCreateGeminiCache({
-      apiKey: geminiApiKey,
-      model,
-      ttl: opts.cacheTtl,
-    });
+    if (opts.writeDb) await upsertDefaultPlayScripts(dsn, records);
   }
 
   const batchStatePath = path.join(path.dirname(opts.out), "batches.json");
   const batchState = loadBatchState(batchStatePath);
 
-  async function finalizeAndSaveGroup(groupItems, geminiResultMap) {
+  async function callSingleRealtime(units) {
+    if (provider === "claude") {
+      return callClaudeRealtime({
+        client: claudeClient,
+        model,
+        units,
+        enableCache: opts.claudeCache,
+        maxTokens: opts.claudeMaxTokens,
+      });
+    }
+    return callGeminiRealtime({
+      apiKey: geminiApiKey,
+      model,
+      units,
+      thinkingOverride: opts.thinking,
+    });
+  }
+
+  async function finalizeAndSaveGroup(groupItems, llmResultMap) {
     const finalized = [];
+    const primarySource =
+      provider === "claude"
+        ? opts.mode === "batch"
+          ? "claude_batch"
+          : "claude_realtime"
+        : opts.mode === "batch"
+          ? "gemini_batch"
+          : "gemini_realtime";
 
     for (const it of groupItems) {
-      let res = geminiResultMap.get(String(it.id));
-      let source = opts.mode === "batch" ? "gemini_batch" : "gemini_realtime";
+      let res = llmResultMap.get(String(it.id));
+      let source = primarySource;
       let applied = null;
       let validation = null;
 
       if (res?.ok) {
-        applied = applyStarts(it.units, res.starts);
-        if (applied.ok) {
-          validation = validateSolutionChunks(it.rawSolution, applied.chunks);
+        const checked = applyStarts(it.units, res.starts);
+        if (checked.ok) {
+          applied = applyStarts(it.units, enforceIntroSplits(it.units, checked.starts));
+          if (applied.ok) validation = validateSolutionChunks(it.rawSolution, applied.chunks);
         }
       }
 
       // 실패 또는 코드 검증 불통과 시 1회 Realtime 재시도
       if (!applied?.ok || !validation?.ok) {
         try {
-          const retryRes = await callGeminiRealtime({
-            apiKey: geminiApiKey,
-            model,
-            units: it.units,
-            cachedContentName,
-            thinkingOverride: opts.thinking,
-          });
-          cost.addGemini(retryRes.usage, false);
+          const retryRes = await callSingleRealtime(it.units);
+          cost.addLlm(retryRes.usage, false);
           if (retryRes.ok) {
-            const retryApplied = applyStarts(it.units, retryRes.starts);
-            if (retryApplied.ok) {
-              const retryVal = validateSolutionChunks(it.rawSolution, retryApplied.chunks);
-              if (retryVal.ok) {
-                res = retryRes;
-                applied = retryApplied;
-                validation = retryVal;
-                source = "gemini_realtime_retry";
-                stats.realtimeRecovered++;
+            const retryChecked = applyStarts(it.units, retryRes.starts);
+            if (retryChecked.ok) {
+              const retryApplied = applyStarts(it.units, enforceIntroSplits(it.units, retryChecked.starts));
+              if (retryApplied.ok) {
+                const retryVal = validateSolutionChunks(it.rawSolution, retryApplied.chunks);
+                if (retryVal.ok) {
+                  res = retryRes;
+                  applied = retryApplied;
+                  validation = retryVal;
+                  source = `${provider}_realtime_retry`;
+                  stats.realtimeRecovered++;
+                }
               }
             }
           }
@@ -951,12 +1054,11 @@ async function main() {
 
       // 최종 실패 시 100% 무손실 규칙 기반 폴백
       if (!applied?.ok || !validation?.ok) {
-        const fbStarts = fallbackStarts(it.units);
-        applied = applyStarts(it.units, fbStarts);
+        applied = applyStarts(it.units, fallbackStarts(it.units));
         validation = validateSolutionChunks(it.rawSolution, applied.chunks);
         source = "rule_fallback";
         stats.fallbackUsed++;
-      } else if (source !== "gemini_realtime_retry") {
+      } else if (!source.endsWith("_retry")) {
         stats.llmOk++;
       }
 
@@ -1002,7 +1104,8 @@ async function main() {
         f.record.jev = jevRes;
         cost.addJev(jevRes.inputTokens);
         stats.jevChecked++;
-        if (jevRes.ok && jevRes.introSplit === "pass" && jevRes.breathRhythm === "good") {
+        const introOk = jevRes.introSplit === "pass" || jevRes.introSplit === "not_applicable";
+        if (jevRes.ok && introOk && jevRes.breathRhythm === "good") {
           stats.jevPass++;
         } else {
           stats.jevFail++;
@@ -1017,93 +1120,100 @@ async function main() {
     }
   }
 
-  try {
-    if (opts.mode === "realtime") {
-      // Realtime 모드 (파일럿용)
-      const slices = [];
-      for (let i = 0; i < llmItems.length; i += opts.batchSize) {
-        slices.push(llmItems.slice(i, i + opts.batchSize));
-      }
-      for (let sIdx = 0; sIdx < slices.length; sIdx++) {
-        const group = slices[sIdx];
-        const map = new Map();
-        await runPool(group, opts.realtimeConcurrency, async (it) => {
-          try {
-            const res = await callGeminiRealtime({
-              apiKey: geminiApiKey,
-              model,
-              units: it.units,
-              cachedContentName,
-              thinkingOverride: opts.thinking,
-            });
-            cost.addGemini(res.usage, false);
-            map.set(String(it.id), res);
-          } catch (err) {
-            map.set(String(it.id), { ok: false, error: err.message });
-          }
-        });
-        await finalizeAndSaveGroup(group, map);
-        console.log(
-          `[Realtime ${sIdx + 1}/${slices.length}] 누적 ${stats.total}건 | 비용 $${cost.totalUsd().toFixed(4)}`
-        );
-        if (opts.budgetUsd != null && cost.totalUsd() >= opts.budgetUsd) {
-          console.warn(`[Budget] 상한($${opts.budgetUsd}) 도달로 중단합니다.`);
-          break;
+  if (opts.mode === "realtime") {
+    const slices = [];
+    for (let i = 0; i < llmItems.length; i += opts.batchSize) {
+      slices.push(llmItems.slice(i, i + opts.batchSize));
+    }
+    for (let sIdx = 0; sIdx < slices.length; sIdx++) {
+      const group = slices[sIdx];
+      const map = new Map();
+      // 첫 1건은 프롬프트 캐시 워밍업을 위해 먼저 호출 (이후 동시 호출 시 100% 캐시 히트)
+      if (provider === "claude" && opts.claudeCache && group.length > 1) {
+        const first = group[0];
+        try {
+          const res = await callSingleRealtime(first.units);
+          cost.addLlm(res.usage, false);
+          map.set(String(first.id), res);
+        } catch (err) {
+          map.set(String(first.id), { ok: false, error: err.message });
         }
       }
-    } else {
-      // Batch API 모드 (50% 할인 + Prompt Caching)
-      const totalBatches = Math.ceil(llmItems.length / opts.batchSize);
-      for (let b = 0; b < totalBatches; b++) {
-        const group = llmItems.slice(b * opts.batchSize, (b + 1) * opts.batchSize);
-        const sig = `${model}:${group[0].id}-${group[group.length - 1].id}:${group.length}`;
-
-        let batchName = batchState[sig]?.batchName;
-        if (!batchName) {
-          console.log(
-            `[Batch ${b + 1}/${totalBatches}] 제출 중... (${group.length}건, id ${group[0].id}~${group[group.length - 1].id})`
-          );
-          batchName = await submitGeminiBatch({
-            apiKey: geminiApiKey,
-            model,
-            items: group,
-            cachedContentName,
-            thinkingOverride: opts.thinking,
-            batchTag: `${b + 1}of${totalBatches}`,
-          });
-          batchState[sig] = { batchName, submittedAt: new Date().toISOString(), count: group.length };
-          await saveBatchState(batchStatePath, batchState);
-          console.log(`  → 제출 완료: ${batchName}`);
-        } else {
-          console.log(`[Batch ${b + 1}/${totalBatches}] 기존 배치 재개: ${batchName}`);
+      const rest = map.size > 0 ? group.slice(1) : group;
+      await runPool(rest, opts.realtimeConcurrency, async (it) => {
+        try {
+          const res = await callSingleRealtime(it.units);
+          cost.addLlm(res.usage, false);
+          map.set(String(it.id), res);
+        } catch (err) {
+          map.set(String(it.id), { ok: false, error: err.message });
         }
-
-        const polled = await pollGeminiBatch({
-          apiKey: geminiApiKey,
-          batchName,
-          pollMs: opts.pollMs,
-        });
-
-        for (const res of polled.responses.values()) {
-          cost.addGemini(res.usage, true);
-        }
-
-        await finalizeAndSaveGroup(group, polled.responses);
-        delete batchState[sig];
-        await saveBatchState(batchStatePath, batchState);
-
-        console.log(
-          `[Batch ${b + 1}/${totalBatches} 완료] 누적 ${stats.total}건 | LLM성공=${stats.llmOk} | 재시도복구=${stats.realtimeRecovered} | 폴백=${stats.fallbackUsed} | JEV(pass/fail)=${stats.jevPass}/${stats.jevFail} | 누적비용=$${cost.totalUsd().toFixed(4)}`
-        );
-
-        if (opts.budgetUsd != null && cost.totalUsd() >= opts.budgetUsd) {
-          console.warn(`[Budget] 상한($${opts.budgetUsd}) 도달로 중단합니다.`);
-          break;
-        }
+      });
+      await finalizeAndSaveGroup(group, map);
+      console.log(
+        `[Realtime ${sIdx + 1}/${slices.length}] 누적 ${stats.total}건 | LLM성공=${stats.llmOk} | 캐시적중=${cost.cacheHitPct()}% | JEV(pass/fail)=${stats.jevPass}/${stats.jevFail} | 누적비용=$${cost.totalUsd().toFixed(4)}`
+      );
+      if (opts.budgetUsd != null && cost.totalUsd() >= opts.budgetUsd) {
+        console.warn(`[Budget] 상한($${opts.budgetUsd}) 도달로 중단합니다.`);
+        break;
       }
     }
-  } finally {
-    await deleteGeminiCache(geminiApiKey, cachedContentName);
+  } else {
+    const totalBatches = Math.ceil(llmItems.length / opts.batchSize);
+    for (let b = 0; b < totalBatches; b++) {
+      const group = llmItems.slice(b * opts.batchSize, (b + 1) * opts.batchSize);
+      const sig = `${provider}:${model}:${group[0].id}-${group[group.length - 1].id}:${group.length}`;
+
+      let batchId = batchState[sig]?.batchId;
+      if (!batchId) {
+        console.log(
+          `[Batch ${b + 1}/${totalBatches}] 제출 중... (${provider}/${model}, ${group.length}건, id ${group[0].id}~${group[group.length - 1].id})`
+        );
+        batchId =
+          provider === "claude"
+            ? await submitClaudeBatch({
+                client: claudeClient,
+                model,
+                items: group,
+                enableCache: opts.claudeCache,
+                maxTokens: opts.claudeMaxTokens,
+              })
+            : await submitGeminiBatch({
+                apiKey: geminiApiKey,
+                model,
+                items: group,
+                thinkingOverride: opts.thinking,
+                batchTag: `${b + 1}of${totalBatches}`,
+              });
+        batchState[sig] = { batchId, provider, model, submittedAt: new Date().toISOString(), count: group.length };
+        await saveBatchState(batchStatePath, batchState);
+        console.log(`  → 제출 완료: ${batchId}`);
+      } else {
+        console.log(`[Batch ${b + 1}/${totalBatches}] 기존 배치 재개: ${batchId}`);
+      }
+
+      const polled =
+        provider === "claude"
+          ? await pollClaudeBatch({ client: claudeClient, batchId, items: group, model, pollMs: opts.pollMs })
+          : await pollGeminiBatch({ apiKey: geminiApiKey, batchName: batchId, model, pollMs: opts.pollMs });
+
+      for (const res of polled.responses.values()) {
+        cost.addLlm(res.usage, true);
+      }
+
+      await finalizeAndSaveGroup(group, polled.responses);
+      delete batchState[sig];
+      await saveBatchState(batchStatePath, batchState);
+
+      console.log(
+        `[Batch ${b + 1}/${totalBatches} 완료] 누적 ${stats.total}건 | LLM성공=${stats.llmOk} | 재시도=${stats.realtimeRecovered} | 폴백=${stats.fallbackUsed} | 캐시적중=${cost.cacheHitPct()}% | JEV(pass/fail)=${stats.jevPass}/${stats.jevFail} | 누적비용=$${cost.totalUsd().toFixed(4)}`
+      );
+
+      if (opts.budgetUsd != null && cost.totalUsd() >= opts.budgetUsd) {
+        console.warn(`[Budget] 상한($${opts.budgetUsd}) 도달로 중단합니다.`);
+        break;
+      }
+    }
   }
 
   console.log("\n=== 최종 완료 요약 ===");
