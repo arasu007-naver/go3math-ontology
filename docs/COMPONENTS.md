@@ -32,6 +32,7 @@
 - **LoginPage**: `web/src/app/login/page.tsx`
 - **MathOntologyPage**: `web/src/app/math-ontology/page.tsx` (별칭: 수학 온톨로지 페이지, 방사형 온톨로지 차트)
 - **ChapterQuestionsPage**: `web/src/app/chapter-questions/page.tsx` (별칭: 단원 문제 페이지)
+- **PlannerPage**: `web/src/app/planner/page.tsx` (별칭: 학습 플래너 페이지)
 - **MdViewerPage**: `web/src/app/md-viewer/page.tsx`
 - **Md2CartoonPage**: `web/src/app/md2cartoon/page.tsx` (별칭: MD 카툰 페이지)
 - **CartoonViewsPage**: `web/src/app/cartoon-views/page.tsx` (별칭: 게시 카툰 목록·보기·수정 페이지)
@@ -55,6 +56,10 @@
 - **QuestionCard**: `web/src/components/math-ontology/QuestionCard.tsx` (별칭: 문제 카드, 해답 펼치기, 단계별 풀이, 문제 수정 요청, 단원 전이)
 - **DefaultPlayScriptDock**: `web/src/components/math-ontology/DefaultPlayScriptDock.tsx` (별칭: 단계별 스스로 풀이 Dock, 1/3 우측 Dock, 3슬롯 중앙 포커스)
 - **ChapterQuestionsClient**: `web/src/components/math-ontology/ChapterQuestionsClient.tsx` (별칭: 단원 문제 클라이언트, 단원 전이)
+- **PlannerClient**: `web/src/components/planner/PlannerClient.tsx` (별칭: 단원별 학습 플래너, 오늘 할 일)
+- **PlannerCreateForm**: `web/src/components/planner/PlannerCreateForm.tsx` (별칭: 단원 플래너 만들기, 플래너 미리보기)
+- **PlannerPlanCard**: `web/src/components/planner/PlannerPlanCard.tsx` (별칭: 단원 일정 카드, 밀린 항목 다시 배정)
+- **PlannerItemRow**: `web/src/components/planner/PlannerItemRow.tsx` (별칭: 플래너 항목 줄, 완료·오답·날짜 옮기기)
 - **MathOntologyClient**: `web/src/components/math-ontology/MathOntologyClient.tsx` (별칭: 수학 온톨로지 클라이언트, 개념 검색·방사형 차트·왼쪽 개념 카드 스택·오른쪽 예제 Dock 쉘)
 - **ImageSourceModal**: `web/src/components/md-viewer/ImageSourceModal.tsx` (별칭: 이미지 소스 모달)
 - **Md2CartoonClient**: `web/src/components/md2cartoon/Md2CartoonClient.tsx`
@@ -153,6 +158,8 @@
 - **c2w-worklog.sql**: `web/db/c2w-worklog.sql`
 - **problems-schema.sql**: `web/db/problems-schema.sql` (별칭: 중·고등 통합 문제·계층구조 1·2 KG 스키마)
 - **db-setup-problems**: `web/scripts/db-setup-problems.mjs` (별칭: 문제·계층구조 1·2 스키마 DDL 적용)
+- **planner-schema.sql**: `web/db/planner-schema.sql` (별칭: 플래너 테이블, planner.plan, planner.plan_item, planner.unit_rule)
+- **db-setup-planner**: `web/scripts/db-setup-planner.mjs` (별칭: 플래너 스키마 DDL 적용)
 - **db-setup-default-play-script**: `web/scripts/db-setup-default-play-script.mjs` (별칭: MariaDB default_play_script DDL 적용, `web/db/default-play-script-mariadb.sql`)
 - **db-import-middle-kg**: `web/scripts/db-import-middle-kg.ts` (별칭: 중등 3종 통합 온톨로지 MariaDB·KG 적재)
 - **db-fix-html-images**: `web/scripts/db-fix-html-images.ts` (별칭: MariaDB·PG 잔여 Markdown 이미지→<img> 전환 및 본문 960px·해답 420px 너비 표준화)
@@ -212,6 +219,13 @@
 - **mathOntologyProblemTransferRoute**: `web/src/app/api/math-ontology/problem-transfer/route.ts` (별칭: 예제 개념 전이 API)
 - **problemUnitTransfer**: `web/src/lib/server/problemUnitTransfer.ts` (별칭: 단원 문제 전이 서비스, kg.problem_unit_edges soft-supersede)
 - **mathOntologyProblemUnitTransferRoute**: `web/src/app/api/math-ontology/problem-unit-transfer/route.ts` (별칭: 단원 문제 전이 API)
+- **plannerService**: `web/src/lib/server/plannerService.ts` (별칭: createPlan, reflowPlan, 플래너 저장·재배정 서비스)
+- **plannerApi**: `web/src/lib/server/plannerApi.ts` (별칭: plannerRoute, 플래너 요청 검증)
+- **plannerPlansRoute**: `web/src/app/api/planner/plans/route.ts` (별칭: 플래너 목록·저장 API)
+- **plannerPreviewRoute**: `web/src/app/api/planner/preview/route.ts` (별칭: 플래너 미리보기 API)
+- **plannerPlanRoute**: `web/src/app/api/planner/plans/[planId]/route.ts` (별칭: 플래너 삭제 API)
+- **plannerReflowRoute**: `web/src/app/api/planner/plans/[planId]/reflow/route.ts` (별칭: 플래너 재배정 API)
+- **plannerItemRoute**: `web/src/app/api/planner/items/[itemId]/route.ts` (별칭: 플래너 항목 본문·완료·이동 API)
 - **problemLegacySync**: `web/src/lib/server/problemLegacySync.ts` (별칭: MariaDB question_units → kg.problems 원본 동기화)
 - **ocrApi**: `web/src/lib/ocrApi.ts`
 - **officeManager**: `web/src/lib/server/officeManager.ts`
@@ -411,6 +425,8 @@
 - **mathjaxHtml**: `web/src/lib/mathjaxHtml.ts` (별칭: Markdown→MathJax HTML 변환 및 MathJaxWrapper 검증기)
 - **mathjaxHtmlConvert**: `web/src/lib/mathjaxHtmlConvert.ts` (별칭: 클라이언트/서버 공용 Markdown→MathJax HTML 변환 및 비인라인 이미지 너비 규칙)
 - **mathOntology**: `web/src/lib/mathOntology.ts` (별칭: 수학 온톨로지 공통 상수·DTO·기본 과정 필터)
+- **plannerPlan**: `web/src/lib/planner/plan.ts` (별칭: 유닛 판정, scheduleItems, selectPlanItems, 플래너 배정 함수)
+- **plannerFormat**: `web/src/components/planner/plannerFormat.ts` (별칭: 플래너 날짜·유닛 표시)
 - **radialLayout**: `web/src/lib/radialLayout.ts` (별칭: 방사형 트리 레이아웃·줌·툴팁 좌표 계산)
 - **textbookSource**: `web/src/lib/textbookSource.ts`
 - **format**: `web/src/lib/format.ts`
@@ -484,6 +500,7 @@
 - **교과서 문답 → KG 개념 반영 설계**: `docs/superpowers/specs/2026-12-20-textbook-qa-concepts-design.md`
 - **중·고등 수학 통합 온톨로지(계층구조 1·2) Knowledge Graph DB 설계**: `docs/superpowers/specs/2026-12-25-middle-kg-problems-design.md`
 - **개념·문제 하이브리드 렌더링(서버사이드 MathJax SVG + Azure Blob 이미지 링크) 설계**: `docs/superpowers/specs/2026-12-27-math-render-svg-azure-image-design.md`
+- **단원별 학습 플래너 설계**: `docs/superpowers/specs/2026-12-27-unit-planner-design.md`
 - **교과서 문답 → KG 개념 반영 Implementation Plan**: `docs/superpowers/plans/2026-12-20-textbook-qa-concepts.md`
 - **교과서 문답 분류 검토표**: `docs/textbook-qa-review.csv`
 - **실행 가이드: NotebookLM 단원 콘텐츠 자동화**: `specs/execution-spec.md`

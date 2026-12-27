@@ -7,6 +7,7 @@ import {
   AlertCircle,
   ArrowLeft,
   BookOpen,
+  CalendarDays,
   ChevronRight,
   Eye,
   EyeOff,
@@ -27,6 +28,7 @@ import {
   type OntologyTrackId,
   type OntologyTreeResponse,
 } from "@/lib/mathOntology";
+import { isPlannerUnitId } from "@/lib/planner/plan";
 
 interface ChapterLocation {
   track: OntologyTrackDTO;
@@ -514,6 +516,16 @@ export default function ChapterQuestionsClient() {
                 </select>
               </label>
             </div>
+          )}
+          {activeUnitId && isPlannerUnitId(activeUnitId) && (
+            <Link
+              href={`/planner?unitId=${encodeURIComponent(activeUnitId)}`}
+              data-testid="chapter-planner-link"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-orange-500/35 bg-orange-500/10 text-xs font-semibold text-orange-200 hover:bg-orange-500/20 transition-colors"
+            >
+              <CalendarDays className="w-3.5 h-3.5" />
+              <span>이 단원 플래너 만들기</span>
+            </Link>
           )}
         </section>
 

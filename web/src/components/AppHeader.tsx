@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 const NAV = [
   { href: "/math-ontology", label: "수학 온톨로지" },
   { href: "/chapter-questions", label: "단원 문제" },
+  { href: "/planner", label: "플래너" },
   { href: "/graph", label: "KG 그래프" },
   { href: "/md-viewer", label: "MD 뷰어" },
   { href: "/qa-grouping", label: "Q&A 묶음" },

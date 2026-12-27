@@ -37,6 +37,8 @@
     "c2w": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/c2w.ts",
     "chunk:solutions": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/chunk-solutions.mjs",
     "chunk:postprocess": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/postprocess-default-play-script.mjs",
+    "test:planner": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test \"src/lib/planner/*.test.ts\" \"src/lib/server/plannerService.test.ts\"",
+    "db:planner": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-setup-planner.mjs",
     "test:chunk-solutions": "node --test \"scripts/lib/solutionChunker.test.mjs\"",
     "db:import-middle": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-levels.mjs db/level-middle.json",
     "db:import-high": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-levels.mjs db/level-high.json",
