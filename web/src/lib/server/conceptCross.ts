@@ -1,9 +1,15 @@
+import type { PoolClient } from "pg";
 import { parseEdges, type Edge } from "@/lib/conceptOrder";
-import { compareCross, unionPairs, type CrossDispute } from "@/lib/conceptCross";
+import { checkEdge, compareCross, isCrossUnit, planCross, priorUnits, sortCrossUnits, unionPairs, type CrossDispute } from "@/lib/conceptCross";
 import { askClaude, askGemini, JEV_CONCURRENCY, JEV_URL, JSON_FORMAT, STATEMENT_MAX, type Usage } from "./conceptOrder";
+import { invalidateKgCache } from "./kgCache";
+import { stripHtml } from "./legacyDb";
+import { pool } from "./l2oPool";
+import { unitPaths } from "./l2oUnits";
 import { postJson, withRetry } from "./selectors/common";
 
 // 단원을 넘는 개념 선수관계: Gemini·Claude 가 제목으로 후보를 모으고, 둘 다 본문으로 확인한다. 갈린 쌍은 JEV 가 정한다.
+// 합의는 kg.concept_prerequisites 에 'concept-cross:agree' 로 저장하고, JEV 가 인정한 쌍은 kg.concept_prerequisite_reviews 에서 사람이 승인하면 'concept-cross:jev' 로 저장한다.
 
 export type CrossConcept = { id: number; unitId: string; title: string; statement: string };
 
@@ -146,4 +152,198 @@ export function defaultCrossDeps(paths: Map<string, string>, onUsage?: (u: Usage
     claude: (user, system) => askClaude(user, system, onUsage),
     jev: (prior, target) => askJev(paths, prior, target),
   };
+}
+
+type Db = Pick<PoolClient, "query">;
+
+// 관계 표를 읽고 고치는 동안 다른 저장·승인이 끼어들지 못하게 한다. 트랜잭션이 끝나면 풀린다.
+const lockPrerequisites = (db: Db) => db.query("SELECT pg_advisory_xact_lock(hashtext('kg.concept_prerequisites'))");
+
+const toEdges = (rows: { src_concept_id: string; dst_concept_id: string }[]): Edge[] =>
+  rows.map((x) => [Number(x.src_concept_id), Number(x.dst_concept_id)]);
+
+async function unitsWithConcepts(db: Db): Promise<Map<string, number>> {
+  const r = await db.query(`SELECT unit_id, count(*)::int AS n FROM kg.concept_unit_edges WHERE is_active AND is_primary GROUP BY unit_id`);
+  return new Map(r.rows.filter((x) => isCrossUnit(x.unit_id)).map((x) => [x.unit_id, x.n]));
+}
+
+// 대상 단원의 개념과, 선수가 될 수 있는 앞 단원의 개념. 단원 순, 단원 안은 id 순.
+export async function loadCross(db: Db, unitId: string): Promise<{ priors: CrossConcept[]; targets: CrossConcept[] }> {
+  if (!isCrossUnit(unitId)) throw new Error(`대상 단원이 아닙니다: ${unitId}`);
+  const priorIds = priorUnits(unitId, [...(await unitsWithConcepts(db)).keys()]);
+  const unitIds = [...priorIds, unitId];
+  const r = await db.query(
+    `SELECT c.id, e.unit_id, c.title, c.statement FROM kg.concept_unit_edges e JOIN kg.math_concepts c ON c.id = e.concept_id
+      WHERE e.unit_id = ANY($1::text[]) AND e.is_active AND e.is_primary ORDER BY c.id`,
+    [unitIds]
+  );
+  const concepts: CrossConcept[] = r.rows.map((x) => ({
+    id: Number(x.id),
+    unitId: x.unit_id,
+    title: stripHtml(x.title),
+    statement: stripHtml(x.statement).slice(0, STATEMENT_MAX),
+  }));
+  const targets = concepts.filter((c) => c.unitId === unitId);
+  if (!targets.length) throw new Error(`개념이 없는 단원입니다: ${unitId}`);
+  const priors = concepts.filter((c) => c.unitId !== unitId).sort((a, b) => unitIds.indexOf(a.unitId) - unitIds.indexOf(b.unitId));
+  return { priors, targets };
+}
+
+// 개념이 있고, 개념이 있는 앞 단원이 있는 단원.
+export async function listCrossUnits(): Promise<{ unitId: string; path: string; concepts: number }[]> {
+  const [counts, paths] = await Promise.all([unitsWithConcepts(pool), unitPaths()]);
+  const all = [...counts.keys()];
+  return sortCrossUnits(all)
+    .filter((id) => priorUnits(id, all).length)
+    .map((id) => ({ unitId: id, path: paths.get(id) ?? id, concepts: counts.get(id)! }));
+}
+
+export type CrossSaved = { saved: number; pending: number; cyclesDropped: number; redundant: number; skippedRejected: number };
+
+// 트랜잭션 안에서 부른다. 지우는 것은 대상 개념의 'concept-cross:agree' 관계와 대기 행뿐이다.
+export async function saveCross(db: Db, targetIds: number[], j: CrossJudgement): Promise<CrossSaved> {
+  await lockPrerequisites(db);
+  // 이번에 다시 정할 관계를 뺀 나머지 전부
+  const existing = await db.query(
+    `SELECT src_concept_id, dst_concept_id FROM kg.concept_prerequisites
+      WHERE NOT (judged_by = 'concept-cross:agree' AND dst_concept_id = ANY($1::bigint[]))`,
+    [targetIds]
+  );
+  const rejected = await db.query(
+    `SELECT src_concept_id, dst_concept_id FROM kg.concept_prerequisite_reviews WHERE status = 'rejected' AND dst_concept_id = ANY($1::bigint[])`,
+    [targetIds]
+  );
+  const plan = planCross({
+    existing: toEdges(existing.rows),
+    agreed: j.agreed,
+    review: j.review.map((d) => d.edge),
+    rejected: toEdges(rejected.rows),
+  });
+
+  await db.query(`DELETE FROM kg.concept_prerequisites WHERE judged_by = 'concept-cross:agree' AND dst_concept_id = ANY($1::bigint[])`, [targetIds]);
+  let saved = 0;
+  for (const [src, dst] of plan.insert) {
+    const r = await db.query(
+      `INSERT INTO kg.concept_prerequisites (src_concept_id, dst_concept_id, judged_by) VALUES ($1, $2, 'concept-cross:agree') ON CONFLICT DO NOTHING`,
+      [src, dst]
+    );
+    saved += r.rowCount ?? 0;
+  }
+
+  // 승인·거절한 행은 남는다(ON CONFLICT DO NOTHING)
+  await db.query(`DELETE FROM kg.concept_prerequisite_reviews WHERE status = 'pending' AND dst_concept_id = ANY($1::bigint[])`, [targetIds]);
+  const votes = new Map(j.review.map((d) => [d.edge.join(), d]));
+  let pending = 0;
+  for (const edge of plan.pending) {
+    const { gemini, claude } = votes.get(edge.join())!;
+    const r = await db.query(
+      `INSERT INTO kg.concept_prerequisite_reviews (src_concept_id, dst_concept_id, gemini, claude) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+      [...edge, gemini, claude]
+    );
+    pending += r.rowCount ?? 0;
+  }
+
+  return { saved, pending, cyclesDropped: plan.cycles.length, redundant: plan.redundant.length, skippedRejected: plan.skippedRejected.length };
+}
+
+export type CrossReview = {
+  src: number;
+  dst: number;
+  srcTitle: string;
+  dstTitle: string;
+  srcPath: string;
+  dstPath: string;
+  gemini: boolean;
+  claude: boolean;
+};
+
+// 승인을 기다리는 쌍.
+export async function listCrossReviews(db: Db): Promise<CrossReview[]> {
+  const [r, paths] = await Promise.all([
+    db.query(
+      `SELECT v.src_concept_id, v.dst_concept_id, v.gemini, v.claude, s.title AS src_title, d.title AS dst_title,
+              su.unit_id AS src_unit, du.unit_id AS dst_unit
+         FROM kg.concept_prerequisite_reviews v
+         JOIN kg.math_concepts s ON s.id = v.src_concept_id
+         JOIN kg.math_concepts d ON d.id = v.dst_concept_id
+         LEFT JOIN kg.concept_unit_edges su ON su.concept_id = s.id AND su.is_active AND su.is_primary
+         LEFT JOIN kg.concept_unit_edges du ON du.concept_id = d.id AND du.is_active AND du.is_primary
+        WHERE v.status = 'pending'
+        ORDER BY du.unit_id, v.dst_concept_id, v.src_concept_id`
+    ),
+    unitPaths(),
+  ]);
+  const path = (unit: string | null) => (unit ? (paths.get(unit) ?? unit) : "");
+  return r.rows.map((x) => ({
+    src: Number(x.src_concept_id),
+    dst: Number(x.dst_concept_id),
+    srcTitle: stripHtml(x.src_title),
+    dstTitle: stripHtml(x.dst_title),
+    srcPath: path(x.src_unit),
+    dstPath: path(x.dst_unit),
+    gemini: x.gemini,
+    claude: x.claude,
+  }));
+}
+
+// 트랜잭션 안에서 부른다. 승인 시점의 관계 표로 다시 검사하고, 순환·중복이면 대기로 남긴다.
+export async function decideCrossReview(
+  db: Db,
+  i: { src: number; dst: number; approve: boolean; actor: string }
+): Promise<"approved" | "rejected" | "cycle" | "redundant" | "not_found"> {
+  await lockPrerequisites(db);
+  const pair = [i.src, i.dst];
+  const found = await db.query(
+    `SELECT 1 FROM kg.concept_prerequisite_reviews WHERE src_concept_id = $1 AND dst_concept_id = $2 AND status = 'pending'`,
+    pair
+  );
+  if (!found.rowCount) return "not_found";
+  if (i.approve) {
+    const existing = await db.query(`SELECT src_concept_id, dst_concept_id FROM kg.concept_prerequisites`);
+    const check = checkEdge(toEdges(existing.rows), [i.src, i.dst]);
+    if (check !== "ok") return check;
+    await db.query(
+      `INSERT INTO kg.concept_prerequisites (src_concept_id, dst_concept_id, judged_by) VALUES ($1, $2, 'concept-cross:jev') ON CONFLICT DO NOTHING`,
+      pair
+    );
+  }
+  const status = i.approve ? "approved" : "rejected";
+  await db.query(
+    `UPDATE kg.concept_prerequisite_reviews SET status = $3, decided_by = $4, decided_at = now() WHERE src_concept_id = $1 AND dst_concept_id = $2`,
+    [...pair, status, i.actor]
+  );
+  return status;
+}
+
+export type CrossResult = CrossSaved & {
+  unitId: string;
+  candidates: number;
+  agreed: number;
+  review: number;
+  jevNone: number;
+  undecided: number;
+};
+
+// 모델을 부르는 동안에는 트랜잭션도 연결도 잡지 않는다.
+export async function runCrossUnit(unitId: string): Promise<CrossResult> {
+  const { priors, targets } = await loadCross(pool, unitId);
+  const paths = await unitPaths();
+  const judged = await judgeCross(unitId, priors, targets, paths, defaultCrossDeps(paths));
+
+  let saved: CrossSaved;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    saved = await saveCross(client, targets.map((c) => c.id), judged);
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  await invalidateKgCache();
+
+  const { candidates, agreed, review, jevNone, undecided } = judged;
+  return { unitId, candidates, agreed: agreed.length, review: review.length, jevNone, undecided, ...saved };
 }
