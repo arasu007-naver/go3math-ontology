@@ -158,11 +158,11 @@ export function planCross(i: { existing: Edge[]; agreed: Edge[]; review: Edge[];
   return { insert, pending, cycles, redundant, skippedRejected };
 }
 
-// 정답 목록 중 몇 개를 찾았는지. 정답이 없으면 재현율 0.
-export function scoreCross(proposed: Edge[], gold: Edge[]): { found: number; recall: number; missed: Edge[] } {
-  const have = new Set(proposed.map(pairKey));
+// 정답 목록 중 몇 개를 찾았는지. existing 과 proposed 를 합친 그래프에서 src→dst 로 이어지면 찾은 것. 정답이 없으면 재현율 0.
+export function scoreCross(proposed: Edge[], gold: Edge[], existing: Edge[] = []): { found: number; recall: number; missed: Edge[] } {
+  const graph = toGraph([...existing, ...proposed]);
   const answers = unionPairs(gold, []);
-  const missed = answers.filter((e) => !have.has(pairKey(e)));
+  const missed = answers.filter(([from, to]) => !reaches(graph, from, to));
   const found = answers.length - missed.length;
   return { found, recall: answers.length ? found / answers.length : 0, missed };
 }

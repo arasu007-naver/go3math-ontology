@@ -119,3 +119,17 @@ test("scoreCross", () => {
   assert.deepEqual(scoreCross([[1, 9], [2, 9]], [[1, 9], [3, 9]]), { found: 1, recall: 0.5, missed: [[3, 9]] });
   assert.deepEqual(scoreCross([[1, 9]], []), { found: 0, recall: 0, missed: [] });
 });
+
+test("scoreCross: 기존 관계를 거쳐 이어지면 찾은 것이다", () => {
+  assert.deepEqual(scoreCross([[1, 2]], [[1, 3]], [[2, 3]]), { found: 1, recall: 1, missed: [] });
+  assert.deepEqual(scoreCross([], [[1, 3]], [[1, 2], [2, 3]]), { found: 1, recall: 1, missed: [] });
+});
+
+test("scoreCross: 상관없는 관계만 있으면 못 찾은 것이다", () => {
+  // 방향이 반대인 경로도 찾은 것이 아니다
+  assert.deepEqual(scoreCross([[4, 5]], [[1, 3]], [[3, 2], [2, 1]]), { found: 0, recall: 0, missed: [[1, 3]] });
+});
+
+test("scoreCross: 순환이 있어도 끝난다", () => {
+  assert.deepEqual(scoreCross([[3, 4]], [[1, 4], [1, 9]], [[1, 2], [2, 1], [2, 3]]), { found: 1, recall: 0.5, missed: [[1, 9]] });
+});
