@@ -513,6 +513,8 @@
 - **중·고등 수학 통합 온톨로지(계층구조 1·2) Knowledge Graph DB 설계**: `docs/superpowers/specs/2026-12-25-middle-kg-problems-design.md`
 - **개념·문제 하이브리드 렌더링(서버사이드 MathJax SVG + Azure Blob 이미지 링크) 설계**: `docs/superpowers/specs/2026-12-27-math-render-svg-azure-image-design.md`
 - **단원별 학습 플래너 설계**: `docs/superpowers/specs/2026-12-27-unit-planner-design.md`
+- **단원을 넘는 개념 선수관계 설계**: `docs/superpowers/specs/2026-12-27-cross-unit-concept-prereqs-design.md`
+- **단원을 넘는 개념 선수관계 Implementation Plan**: `docs/superpowers/plans/2026-12-27-cross-unit-concept-prereqs.md`
 - **교과서 문답 → KG 개념 반영 Implementation Plan**: `docs/superpowers/plans/2026-12-20-textbook-qa-concepts.md`
 - **교과서 문답 분류 검토표**: `docs/textbook-qa-review.csv`
 - **실행 가이드: NotebookLM 단원 콘텐츠 자동화**: `specs/execution-spec.md`
