@@ -318,6 +318,48 @@ describe("conceptCross 저장 (Postgres)", { skip: url ? false : "CROSS_TEST_PG_
     });
   });
 
+  test("개념 정렬 저장은 관계 표를 건드리기 전에 같은 advisory lock 을 기다린다", async () => {
+    const env = { GEMINI_API_KEY: "test", ANTHROPIC_API_KEY: "test" };
+    const before = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+    const realFetch = globalThis.fetch;
+    Object.assign(process.env, env);
+    // 모델 대신 답한다. 밖으로 나가는 요청은 없다.
+    globalThis.fetch = async (input) => {
+      const { hostname } = new URL(input instanceof Request ? input.url : String(input));
+      const text = '{"edges":[{"before":1,"after":2}]}';
+      if (hostname === "generativelanguage.googleapis.com") return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+      if (hostname === "api.anthropic.com") return Response.json({ type: "message", role: "assistant", content: [{ type: "text", text }] });
+      throw new Error(`예상에 없는 요청: ${hostname}`);
+    };
+    const holder = await pool.connect();
+    try {
+      const { lockPrerequisites, orderUnit } = await import("./conceptOrder.ts");
+      await holder.query("BEGIN");
+      await lockPrerequisites(holder);
+      const running = orderUnit("L4-HCM2-01");
+      running.catch(() => {}); // 아래에서 기다리다 실패해도 처리되지 않은 거부로 남지 않게
+      let waiting: { pid: number; touched: boolean }[] = [];
+      for (let i = 0; i < 200 && !waiting.length; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+        waiting = (await pool.query(
+          `SELECT w.pid, EXISTS (SELECT 1 FROM pg_locks t WHERE t.pid = w.pid AND t.relation = 'kg.concept_prerequisites'::regclass) AS touched
+             FROM pg_locks w WHERE w.locktype = 'advisory' AND NOT w.granted
+              AND w.objid = (hashtext('kg.concept_prerequisites')::bigint & 4294967295)::oid`
+        )).rows;
+      }
+      await holder.query("COMMIT");
+      const result = await running;
+      assert.deepEqual(waiting.map((w) => w.touched), [false]);
+      assert.equal(result.saved, 1);
+      assert.deepEqual(await edges(), ["3>4 concept-order:agree"]);
+    } finally {
+      await holder.query("ROLLBACK").catch(() => {});
+      holder.release();
+      globalThis.fetch = realFetch;
+      for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  });
+
   describe("점수 가져오기", () => {
     // 2>5 는 2>3, 3>5 를 승인하면 이미 이어진다. 1>4 는 채점하지 않았다.
     const FILES = [
@@ -360,6 +402,29 @@ describe("conceptCross 저장 (Postgres)", { skip: url ? false : "CROSS_TEST_PG_
         approved: 0, rejected: 0, redundant: [[2, 5]], already: 3, visible: 1, hidden: 1,
       });
       assert.deepEqual(await state(), expected);
+    });
+
+    test("다른 O 나 저장된 관계로 이어지는 O 는 채점 순서와 상관없이 대기에 남는다", async () => {
+      const expected = {
+        edges: ["2>3 concept-cross:agree", "3>5 concept-cross:agree"],
+        reviews: ["1>4 pending", "1>5 pending", "2>3 approved 채점자 @", "2>5 pending", "3>5 approved 채점자 @"],
+      };
+      for (const scores of ["2>5 O\n2>3 O\n3>5 O\n", "2>3 O\n2>5 O\n3>5 O\n", "3>5 O\n2>3 O\n2>5 O\n"]) {
+        await pool.query("TRUNCATE kg.concept_prerequisites, kg.concept_prerequisite_reviews");
+        const dir = folder(scores);
+        for (const already of [0, 2]) {
+          const r = await run(dir);
+          assert.deepEqual([r.approved, r.redundant, r.already], [2 - already, [[2, 5]], already]);
+          assert.deepEqual(await state(), expected);
+        }
+      }
+    });
+
+    test("O 하나와 저장된 관계를 거쳐 이어지는 O 도 나중에 승인한다", async () => {
+      await link(3, 4, "concept-order:agree");
+      const r = await run(folder("2>4 O\n2>3 O\n", [judgement([[2, 4], [2, 3]])]));
+      assert.deepEqual([r.approved, r.redundant], [1, [[2, 4]]]);
+      assert.deepEqual(await edges(), ["2>3 concept-cross:agree", "3>4 concept-order:agree"]);
     });
 
     test("--dry-run 은 같은 수를 세고 아무것도 남기지 않는다", async () => {

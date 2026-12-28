@@ -5,11 +5,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { PoolClient } from "pg";
-import { sortCrossUnits } from "../src/lib/conceptCross.ts";
+import { shortcutsLast, sortCrossUnits } from "../src/lib/conceptCross.ts";
 import type { Edge } from "../src/lib/conceptOrder.ts";
 import {
-  decideCrossReview, listCrossReviews, loadCross, lockPrerequisites, saveCross, type CrossJudgement, type CrossSaved,
+  decideCrossReview, listCrossReviews, loadCross, saveCross, storedEdges, type CrossJudgement, type CrossSaved,
 } from "../src/lib/server/conceptCross.ts";
+import { lockPrerequisites } from "../src/lib/server/conceptOrder.ts";
 import { pool } from "../src/lib/server/l2oPool.ts";
 import { refreshKgCache } from "./lib/refreshKgCache.mjs";
 
@@ -21,7 +22,7 @@ export type ImportResult = {
   units: { unitId: string; saved: CrossSaved | null }[]; // null 이면 채점한 쌍이 이미 모두 들어 있어 다시 넣지 않았다
   approved: number;
   rejected: number;
-  redundant: Edge[]; // O 지만 먼저 승인한 관계로 이미 이어져 대기에 남긴 쌍
+  redundant: Edge[]; // O 지만 다른 O 나 저장된 관계로 이미 이어져 대기에 남긴 쌍
   already: number;
   visible: number;
   hidden: number;
@@ -115,7 +116,10 @@ export async function importScores(db: Db, { judgements, scores }: ImportInput, 
   }
 
   const statuses = await reviewStatuses(db);
-  for (const { edge, approve } of scores) {
+  // 다른 O 를 거쳐 이어지는 O 는 맨 나중에 승인해, 채점 순서와 상관없이 중복으로 대기에 남긴다
+  const accepted = shortcutsLast(await storedEdges(db), scores.filter((s) => s.approve).map((s) => s.edge));
+  const ordered = [...scores.filter((s) => !s.approve), ...accepted.map((edge): Score => ({ edge, approve: true }))];
+  for (const { edge, approve } of ordered) {
     const key = show(edge);
     const status = statuses.get(key);
     if (status === "approved" || status === "rejected") {

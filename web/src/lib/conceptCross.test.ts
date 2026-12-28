@@ -1,7 +1,7 @@
 // 실행: npm run test:concept-cross
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkEdge, compareCross, isCrossUnit, planCross, priorUnits, scoreCross, sortCrossUnits, unionPairs } from "./conceptCross.ts";
+import { checkEdge, compareCross, isCrossUnit, planCross, priorUnits, scoreCross, shortcutsLast, sortCrossUnits, unionPairs } from "./conceptCross.ts";
 import type { Edge } from "./conceptOrder.ts";
 
 const ALL = ["L4-HCAL1-01", "L4-HGEO-01", "L4-HCM2-06", "L4-HCM1-01", "L4-HALG-06", "L4-HPS-01", "L4-HCAL1-04", "L4-HCAL2-01"];
@@ -113,6 +113,12 @@ test("checkEdge", () => {
   assert.equal(checkEdge([[1, 2], [2, 3]], [1, 3]), "redundant");
   assert.equal(checkEdge([[1, 2]], [1, 2]), "redundant");
   assert.equal(checkEdge([[1, 2]], [2, 3]), "ok");
+});
+
+test("shortcutsLast: 다른 쌍이나 기존 관계로 이어지는 쌍은 뒤로, 나머지는 순서대로", () => {
+  assert.deepEqual(shortcutsLast([], [[1, 3], [2, 3], [1, 2]]), [[2, 3], [1, 2], [1, 3]]);
+  assert.deepEqual(shortcutsLast([[2, 3]], [[1, 3], [1, 2]]), [[1, 2], [1, 3]]);
+  assert.deepEqual(shortcutsLast([[1, 2]], [[1, 2], [4, 5]]), [[1, 2], [4, 5]], "자기 자신은 거치는 관계가 아니다");
 });
 
 test("scoreCross", () => {

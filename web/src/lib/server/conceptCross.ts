@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { parseEdges, type Edge } from "@/lib/conceptOrder";
 import { checkEdge, compareCross, isCrossUnit, planCross, priorUnits, sortCrossUnits, unionPairs, type CrossDispute } from "@/lib/conceptCross";
-import { askClaude, askGemini, JEV_CONCURRENCY, JEV_URL, JSON_FORMAT, STATEMENT_MAX, type Usage } from "./conceptOrder";
+import { askClaude, askGemini, JEV_CONCURRENCY, JEV_URL, JSON_FORMAT, lockPrerequisites, STATEMENT_MAX, type Usage } from "./conceptOrder";
 import { stripHtml } from "./legacyDb";
 import { pool } from "./l2oPool";
 import { unitPaths } from "./l2oUnits";
@@ -184,13 +184,10 @@ export function defaultCrossDeps(paths: Map<string, string>, onUsage?: (u: Usage
 
 type Db = Pick<PoolClient, "query">;
 
-// 관계 표를 읽고 고치는 동안 다른 저장·승인이 끼어들지 못하게 한다. 트랜잭션이 끝나면 풀린다.
-export const lockPrerequisites = (db: Db) => db.query("SELECT pg_advisory_xact_lock(hashtext('kg.concept_prerequisites'))");
-
 const toEdges = (rows: { src_concept_id: string; dst_concept_id: string }[]): Edge[] =>
   rows.map((x) => [Number(x.src_concept_id), Number(x.dst_concept_id)]);
 
-async function storedEdges(db: Db): Promise<Edge[]> {
+export async function storedEdges(db: Db): Promise<Edge[]> {
   return toEdges((await db.query("SELECT src_concept_id, dst_concept_id FROM kg.concept_prerequisites")).rows);
 }
 

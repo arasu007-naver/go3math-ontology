@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { PoolClient } from "pg";
 import { compareEdges, dropCycles, parseEdges, toEdge, type Dispute, type Edge, type Verdict } from "@/lib/conceptOrder";
 import { stripHtml } from "./legacyDb";
 import { pool } from "./l2oPool";
@@ -147,6 +148,10 @@ async function askJev(unitPath: string, a: Concept, b: Concept, d: Dispute): Pro
   }
 }
 
+// 관계 표를 읽고 고치는 동안 다른 저장·승인(conceptCross 포함)이 끼어들지 못하게 한다. 트랜잭션이 끝나면 풀린다.
+export const lockPrerequisites = (db: Pick<PoolClient, "query">) =>
+  db.query("SELECT pg_advisory_xact_lock(hashtext('kg.concept_prerequisites'))");
+
 export type OrderResult = {
   unitId: string;
   concepts: number;
@@ -211,6 +216,7 @@ export async function orderUnit(unitId: string): Promise<OrderResult> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    await lockPrerequisites(client);
     await client.query(
       `DELETE FROM kg.concept_prerequisites WHERE judged_by LIKE 'concept-order:%' AND src_concept_id = ANY($1::bigint[]) AND dst_concept_id = ANY($1::bigint[])`,
       [ids]

@@ -110,6 +110,13 @@ export function checkEdge(existing: Edge[], e: Edge): "ok" | "cycle" | "redundan
   return check(toGraph(existing), e);
 }
 
+// 기존 관계와 목록의 다른 관계로 이미 이어지는 쌍을 뒤로 보낸다. 차례로 승인하면 이런 지름길이 중복으로 걸린다.
+export function shortcutsLast(existing: Edge[], edges: Edge[]): Edge[] {
+  const graph = toGraph([...existing, ...edges]);
+  const last = new Set(edges.filter((e) => hasDetour(graph, e)));
+  return [...edges.filter((e) => !last.has(e)), ...last];
+}
+
 // 합의 관계는 저장, 검토 관계는 승인 대기. 거절된 쌍·순환·중복은 따로 모은다.
 export function planCross(i: { existing: Edge[]; agreed: Edge[]; review: Edge[]; rejected: Edge[] }): {
   insert: Edge[];
