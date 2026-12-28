@@ -14,7 +14,7 @@
 
 - 대상은 `^L4-H(CM1|CM2|ALG|CAL1|PS|CAL2|GEO)-\d+$` 단원의 활성·주 연결 개념(`is_active AND is_primary`)뿐이다.
 - 선수 후보 과목: CM1 없음, CM2 ← CM1, ALG·PS·GEO ← CM1·CM2, CAL1 ← CM1·CM2·ALG, CAL2 ← CM1·CM2·ALG·CAL1. 같은 과목은 앞 단원만.
-- `judged_by` 는 `concept-cross:agree`(자동 저장), `concept-cross:jev`(승인 뒤 저장).
+- 모든 관계는 사람이 승인한 뒤에만 저장한다. `judged_by` 는 두 모델 합의면 `concept-cross:agree`, 아니면 `concept-cross:jev`.
 - `concept-cross:*` 가 아닌 기존 관계는 고치거나 지우지 않는다.
 - 시험 적용 기준은 정밀도 90% 이상, 재현율 80% 이상. 통과와 사용자 승인 전에는 실제 DB 에 관계를 저장하지 않는다.
 - 파일을 추가하는 작업은 같은 변경에서 `docs/COMPONENTS.md` 도 고친다.
@@ -264,8 +264,34 @@ CREATE TABLE IF NOT EXISTS kg.concept_prerequisite_reviews (
   - 1차 결과: 재현율 14/22, 불합격. 사용자 승인으로 기준을 넓혀 재시험한다(설계 문서 '시험 적용'). 프롬프트에 정답 쌍이나 그 제목을 예로 넣지 않는다.
   - `judgement-<단원>.json` 에 후보마다 두 모델의 1·2단계 응답과 JEV 답을 남기고, `summary.json` 의 놓친 정답마다 탈락 단계를 적는다.
   - 재시험을 통과하면 새 단원 하나로 확인한다.
-  - 재시험 결과: 정밀도 36/41, 재현율 16/20(정답에서 `373>476`, `1039>171` 제외). 정밀도 불합격이라 Task 6·7 은 멈춘다.
+  - 재시험 결과: 정밀도 36/41, 재현율 16/20(정답에서 `373>476`, `1039>171` 제외). 정밀도 불합격. 사용자가 모두 승인 방식을 골라 Task 5b 로 저장 방식을 바꾼다.
 - [ ] **Step 6:** 커밋: `feat(kg): 단원 간 선수관계 시험 적용 도구와 정답`
+
+### Task 5b: 모두 승인 방식으로 저장 변경
+
+**Files:**
+- Modify: `web/src/lib/server/conceptCross.ts`, `web/src/lib/server/conceptCrossStore.test.ts`, `web/src/lib/server/conceptCross.test.ts`, `web/db/concept-cross-schema.sql`(머리 주석), `web/package.json`, `docs/COMPONENTS.md`
+- Create: `web/scripts/concept-cross-import-scores.ts`
+
+**Interfaces:**
+- `saveCross(db, targetIds, j): Promise<{ pending: number; cyclesDropped: number; redundant: number; skippedRejected: number }>` — `kg.concept_prerequisites` 를 쓰지 않는다. 합의(둘 다 true)와 검토 쌍 중 거절되지 않았고 저장된 관계만 놓고 `checkEdge` 가 `ok` 인 쌍을 대기로 넣는다. 그 대상의 대기 행만 갈아 끼운다.
+- `listCrossReviews(db): Promise<{ reviews: CrossReview[]; hidden: number }>` — 저장된 관계와 대기 쌍을 `planCross`(합의 → `agreed`, 나머지 → `review`)에 넣어 `insert` + `pending` 만 보인다. `hidden` 은 나머지 대기 쌍 수. 순서는 대상 단원(`sortCrossUnits`), 대상 개념 id, 앞 단원, 앞 개념 id.
+- `decideCrossReview` — 승인하면 표의 두 표에 따라 `judged_by` 를 정한다. 반환값은 그대로.
+- `undoCrossReview(db, { src, dst }): Promise<"undone" | "not_found">` — 승인·거절을 대기로 돌린다. 승인이었으면 그 쌍의 `concept-cross:*` 관계만 지운다.
+- `CrossResult` 는 `saved` 없이 `saveCross` 결과를 담는다.
+- `npm run concept-cross:import-scores -- --dir <시험 폴더> --actor <id> (--dry-run | --apply)` — 판정 파일들을 `saveCross` 로 넣고 `scores.txt`(`src>dst O|X 이유`)를 `decideCrossReview` 로 옮긴다. 한 트랜잭션이고, 하나라도 `not_found` 나 뜻밖의 결과면 모두 되돌린다. `--dry-run` 은 끝에 ROLLBACK 한다.
+
+| 테스트 | 기대 |
+|---|---|
+| 판정 저장 | 관계 표는 그대로, 합의와 검토 쌍이 모두 대기 |
+| 합의 쌍 승인 / 갈린 쌍 승인 | `concept-cross:agree` / `concept-cross:jev` |
+| 승인한 뒤 다시 실행하고 합의가 사라짐 | 승인한 관계가 남음 |
+| p→t1, p→t2 대기, t1→t2 저장됨 | p→t2 는 가려지고 `hidden` 1. p→t1 을 거절하면 p→t2 가 보임 |
+| 승인 되돌리기 | 관계가 지워지고 다시 대기. `seed:concepts-essay` 관계는 지우지 않음 |
+| 거절 되돌리기 | 다시 대기 |
+| 점수 가져오기 | O 는 저장, X 는 거절. 두 번 실행해도 같음. `--dry-run` 은 아무것도 남기지 않음 |
+
+- [ ] 커밋: `feat(kg): 단원 간 선수관계를 모두 사람이 승인한 뒤 저장`
 
 ### Task 6: API 와 화면
 
@@ -275,17 +301,23 @@ CREATE TABLE IF NOT EXISTS kg.concept_prerequisite_reviews (
 
 **Interfaces:**
 - `GET /api/concept-cross` → `{ units }`; `POST { unitId }` → `CrossResult`. `isCrossUnit` 이 아니면 400, 모델 실패는 502.
-- `GET /api/concept-cross/reviews` → `{ reviews }`; `POST { src, dst, approve }` → `{ status }`. 정수·불리언이 아니면 400, `not_found` 는 404, `cycle`·`redundant` 는 409. `actor` 는 `session.user.id`. 승인하면 `invalidateKgCache()`.
+- `GET /api/concept-cross/reviews` → `{ reviews, hidden }`; `POST { src, dst, approve }` → `{ status }`; `DELETE { src, dst }` → 결정 되돌리기. 정수·불리언이 아니면 400, `not_found` 는 404, `cycle`·`redundant` 는 409. `actor` 는 `session.user.id`. 결정과 되돌리기는 트랜잭션 안에서 하고, 승인하거나 되돌리면 COMMIT 뒤 `invalidateKgCache()`.
 - 모든 핸들러는 `requireSession()` 으로 시작한다.
 
 화면 문구:
 
 ```
-연결  [단원 간 개념 연결]  12/51 단원 · 고등 > 미적분Ⅰ > 함수의 극한 — 저장 34, 승인 대기 9, 미정 1
-승인 대기 9
-  직선의 방정식 (공통 수학2)  →  접선의 방정식 (미적분Ⅰ)   Gemini 선수 · Claude 아님   [승인] [거절]
+연결  [미적분Ⅰ 전체 ▾]  [단원 간 개념 연결]  2/4 단원 · 미적분Ⅰ > 함수의 연속 — 승인 대기 9, 미정 1
+승인 대기 34 (다른 후보로 이어져 가림 12)
+  나중 · 접선의 방정식 (미적분Ⅰ > 도함수의 활용)  [내용 보기]
+    먼저 · 직선의 방정식 (공통 수학2 > 직선의 방정식)  두 모델 합의  [내용 보기]  [승인] [거절]
+    먼저 · 도함수 (미적분Ⅰ > 미분계수와 도함수)  Gemini 선수 · Claude 아님  [내용 보기]  [승인] [거절]
 ```
 
+- 실행 대상은 과목 전체나 단원 하나를 고른다. 누르면 "유료 모델을 부릅니다. 단원 N개, 단원당 약 0.6달러(시험 기준)입니다. 실행할까요?" 로 확인받는다.
+- 결정한 줄은 '승인함'·'거절함' 과 [되돌리기] 로 바뀌고, 목록은 다시 불러온다.
+- 미정이 있으면 그 단원을 눈에 띄게 표시한다. JEV 장애로 대기 목록이 비었을 수 있다.
+- 본문은 기존 개념 조회 API 와 `MathView` 를 쓴다.
 - `cycle` 은 "순환이 생겨 저장하지 않았습니다.", `redundant` 는 "이미 다른 개념을 거쳐 이어져 있어 저장하지 않았습니다." 를 그 줄에 보인다.
 - 중지와 단원별 실패 표시는 기존 '개념 정렬' 과 같게 한다.
 
@@ -294,9 +326,10 @@ CREATE TABLE IF NOT EXISTS kg.concept_prerequisite_reviews (
 - [ ] **Step 3:** `CROSS_TEST_PG_URL` 의 테스트 DB 에 대기 관계를 넣고 앱을 그 DB 로 띄워 승인, 거절, 순환 안내를 확인한다. '단원 간 개념 연결' 은 유료 호출이므로 누르지 않는다.
 - [ ] **Step 4:** 커밋: `feat(utilities): 단원 간 개념 연결 실행과 승인 화면`
 
-### Task 7: 전체 적용 (사용자 승인 뒤)
+### Task 7: 단계별 적용 (단계마다 사용자 승인 뒤)
 
-- [ ] **Step 1:** 시험 결과와 예상 비용을 보여 주고, 표 생성과 전체 실행을 승인받는다.
-- [ ] **Step 2:** `kg.concept_prerequisites` 를 파일로 내보낸 뒤 `npm run db:concept-cross` 를 실행한다.
-- [ ] **Step 3:** `/utilities` 에서 전체를 실행한다. 실패한 단원은 다시 실행한다.
-- [ ] **Step 4:** 확인: 기존 503개 관계가 그대로임, `concept-cross:*` 관계의 양쪽 단원이 비교 범위 안임, 전체 그래프에 순환이 없음, '함수의 극한' 으로 들어오는 관계가 1개 이상임. 결과를 과목별 개수로 보고한다.
+- [ ] **Step 1:** 기존 순환 14개 관계를 어떻게 할지 묻고, 표 생성과 채점 가져오기를 승인받는다.
+- [ ] **Step 2:** `kg.concept_prerequisites` 를 파일로 내보낸 뒤 `npm run db:concept-cross`, `concept-cross:import-scores` 를 `--dry-run`, `--apply` 순으로 실행한다.
+- [ ] **Step 3:** 유료 실행을 승인받아 미적분Ⅰ 의 남은 네 단원을 실행한다. 사용자가 목록을 승인한다.
+- [ ] **Step 4:** 승인 비율과 실제 비용을 보고하고, 나머지 과목은 과목마다 승인받아 실행한다.
+- [ ] **Step 5:** 확인: 기존 503개 관계가 그대로임, `concept-cross:*` 관계의 양쪽 단원이 비교 범위 안임, 새 관계가 순환을 만들지 않음, '함수의 극한' 으로 들어오는 관계가 1개 이상임.
