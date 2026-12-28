@@ -318,6 +318,80 @@ describe("conceptCross 저장 (Postgres)", { skip: url ? false : "CROSS_TEST_PG_
     });
   });
 
+  describe("요청 처리", () => {
+    let api: typeof import("./conceptCrossHandlers.ts");
+    let refreshed = 0;
+    const refresh = async () => {
+      refreshed++;
+      // COMMIT 뒤여야 다른 연결에서 결정이 보인다
+      seen = await reviews();
+    };
+    let seen: string[] = [];
+    before(async () => {
+      api = await import("./conceptCrossHandlers.ts");
+    });
+    beforeEach(() => {
+      refreshed = 0;
+      seen = [];
+    });
+    const read = async (res: Response) => [res.status, await res.json()];
+    const post = async (src: number, dst: number, approve: boolean) => read(await api.handleDecide({ src, dst, approve }, "u-1", refresh));
+
+    test("승인과 되돌리기는 COMMIT 뒤에 캐시를 무효화하고, 거절은 하지 않는다", async () => {
+      await save(judgement([[1, 3]], [dispute(2, 4)]));
+      assert.deepEqual(await post(2, 4, false), [200, { status: "rejected" }]);
+      assert.equal(refreshed, 0);
+      assert.deepEqual(await post(1, 3, true), [200, { status: "approved" }]);
+      assert.equal(refreshed, 1);
+      assert.deepEqual(seen, ["1>3 approved u-1 @", "2>4 rejected u-1 @"]);
+      assert.deepEqual(await read(await api.handleUndo({ src: 1, dst: 3 }, refresh)), [200, { status: "undone" }]);
+      assert.equal(refreshed, 2);
+      assert.deepEqual(seen, ["1>3 pending", "2>4 rejected u-1 @"]);
+      assert.deepEqual(await edges(), []);
+    });
+
+    test("순환·중복은 409, 없는 쌍은 404. 캐시는 그대로", async () => {
+      await save(judgement([], [dispute(1, 3), dispute(2, 4)]));
+      await link(3, 1, "seed:concepts-essay");
+      await link(2, 3, "seed:concepts-essay");
+      await link(3, 4, "concept-order:agree");
+      assert.deepEqual(await post(1, 3, true), [409, { status: "cycle", error: "순환이 생겨 저장하지 않았습니다." }]);
+      assert.deepEqual(await post(2, 4, true), [409, { status: "redundant", error: "이미 다른 개념을 거쳐 이어져 있어 저장하지 않았습니다." }]);
+      const [status, body] = await post(1, 4, true);
+      assert.deepEqual([status, body.status], [404, "not_found"]);
+      assert.equal((await api.handleUndo({ src: 1, dst: 3 }, refresh)).status, 404);
+      assert.equal(refreshed, 0);
+      assert.deepEqual(await reviews(), ["1>3 pending", "2>4 pending"]);
+    });
+
+    test("캐시 무효화가 실패해도 결정은 성공으로 답한다", async (t) => {
+      t.mock.method(console, "warn", () => {});
+      await save(judgement([[1, 3]]));
+      const broken = async () => { throw new Error("redis"); };
+      assert.deepEqual(await read(await api.handleDecide({ src: 1, dst: 3, approve: true }, "u-1", broken)), [200, { status: "approved" }]);
+      assert.deepEqual(await edges(), ["1>3 concept-cross:agree"]);
+      assert.deepEqual(await read(await api.handleUndo({ src: 1, dst: 3 }, broken)), [200, { status: "undone" }]);
+    });
+
+    test("저장 도중 오류가 나면 모두 되돌리고 500", async () => {
+      await save(judgement([[1, 3]]));
+      // 관계를 넣은 뒤 결정을 적다가 실패한다
+      const [status, body] = await read(await api.handleDecide({ src: 1, dst: 3, approve: true }, "\0", refresh));
+      assert.equal(status, 500);
+      assert.ok(body.error);
+      assert.equal(refreshed, 0);
+      assert.deepEqual(await edges(), []);
+      assert.deepEqual(await reviews(), ["1>3 pending"]);
+    });
+
+    test("목록과 단원", async () => {
+      await save(judgement([[1, 3]]));
+      const [status, body] = await read(await api.handleReviews());
+      assert.deepEqual([status, body.reviews.length, body.hidden], [200, 1, 0]);
+      assert.deepEqual(await read(await api.handleUnits()), [200, { units: await cross.listCrossUnits() }]);
+    });
+  });
+
   test("개념 정렬 저장은 관계 표를 건드리기 전에 같은 advisory lock 을 기다린다", async () => {
     const env = { GEMINI_API_KEY: "test", ANTHROPIC_API_KEY: "test" };
     const before = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));

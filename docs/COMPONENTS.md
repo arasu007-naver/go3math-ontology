@@ -53,6 +53,7 @@
 - **BookBars**: `web/src/components/BookBars.tsx`
 - **GraphForm**: `web/src/components/GraphForm.tsx`
 - **MathView**: `web/src/components/MathView.tsx`
+- **ConceptCrossPanel**: `web/src/components/ConceptCrossPanel.tsx` (별칭: 단원 간 개념 연결 패널, 단원 간 선수관계 실행·승인 목록)
 - **QuestionCard**: `web/src/components/math-ontology/QuestionCard.tsx` (별칭: 문제 카드, 해답 펼치기, 단계별 풀이, 문제 수정 요청, 단원 전이)
 - **DefaultPlayScriptDock**: `web/src/components/math-ontology/DefaultPlayScriptDock.tsx` (별칭: 단계별 스스로 풀이 Dock, 1/3 우측 Dock, 3슬롯 중앙 포커스)
 - **ChapterQuestionsClient**: `web/src/components/math-ontology/ChapterQuestionsClient.tsx` (별칭: 단원 문제 클라이언트, 단원 전이)
@@ -413,6 +414,9 @@
 - **dictionaryPipeline**: `web/src/lib/server/dictionaryPipeline.ts`
 - **serverConceptOrder**: `web/src/lib/server/conceptOrder.ts`
 - **serverConceptCross**: `web/src/lib/server/conceptCross.ts`
+- **conceptCrossHandlers**: `web/src/lib/server/conceptCrossHandlers.ts` (별칭: 단원 간 선수관계 요청 검증·승인 트랜잭션)
+- **conceptCrossRoute**: `web/src/app/api/concept-cross/route.ts` (별칭: 단원 간 개념 연결 실행 API)
+- **conceptCrossReviewsRoute**: `web/src/app/api/concept-cross/reviews/route.ts` (별칭: 단원 간 선수관계 승인·거절·되돌리기 API)
 - **auth**: `web/src/lib/server/auth.ts`
 - **session**: `web/src/lib/server/session.ts`
 - **instagramOAuth**: `web/src/lib/server/instagramOAuth.ts` (별칭: Instagram OAuth 서버 헬퍼, fetchInstagramAccounts)
@@ -437,6 +441,7 @@
 - **comicPrompts**: `web/src/lib/comicPrompts.ts`
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`
 - **conceptCross**: `web/src/lib/conceptCross.ts`
+- **conceptCrossReview**: `web/src/lib/conceptCrossReview.ts` (별칭: 승인 목록 묶기·합치기·이름표)
 - **conceptCrossTrial**: `web/src/lib/conceptCrossTrial.ts` (별칭: 시험 적용 인자·CSV·요약)
 - **textbookQa**: `web/src/lib/textbookQa.ts`
 - **highKgProblems**: `web/src/lib/highKgProblems.ts` (별칭: 고등 교재 문제 정제·적재 계획)
