@@ -50,14 +50,14 @@ export function groupRows(rows: CrossRow[]): CrossGroup[] {
 export const setRowState = (rows: CrossRow[], key: string, state: RowState): CrossRow[] =>
   rows.map((r) => (pairKey(r) === key ? { ...r, state } : r));
 
-// 서버의 대기 목록을 화면에 합친다. 있던 줄은 자리를 지키고, 승인·거절한 줄은 그대로 둔다.
+// 서버의 대기 목록을 화면에 합친다. 있던 줄은 자리를 지키고, 승인·거절한 줄은 서버에서 다시 대기가 됐을 때만 바꾼다.
 // 새 줄은 같은 묶음 끝에 넣는다. 정하고 있는 줄이 되도록 밀리지 않게 하려는 것이다.
 export function mergeReviews(rows: CrossRow[], reviews: CrossReview[]): CrossRow[] {
   const fresh = new Map(reviews.map((v) => [pairKey(v), v]));
   const merged = rows.map((r): CrossRow => {
-    if (r.state === "approved" || r.state === "rejected") return r;
     const now = fresh.get(pairKey(r));
-    return now ? { ...now, state: "pending" } : { ...r, state: "gone" };
+    if (now) return { ...now, state: "pending" };
+    return r.state === "pending" ? { ...r, state: "gone" } : r;
   });
   const known = new Set(rows.map(pairKey));
   reviews.forEach((v, i) => {

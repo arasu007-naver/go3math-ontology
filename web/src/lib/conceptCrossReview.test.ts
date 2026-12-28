@@ -60,6 +60,11 @@ test("mergeReviews: 정한 줄은 서버 목록에 없어도 제자리에 남고
   assert.deepEqual(shown(mergeReviews(merged, [review(2, 8), review(3, 9)])), ["1>8 approved", "2>8 pending", "3>9 pending"], "다시 나타나면 대기");
 });
 
+test("mergeReviews: 새로 받은 목록에서 대기면 정한 줄도 대기로 바꾼다", () => {
+  const rows = setRowState(mergeReviews([], [review(1, 8), review(2, 8)]), "1>8", "approved");
+  assert.deepEqual(shown(mergeReviews(rows, [review(1, 8), review(2, 8)])), ["1>8 pending", "2>8 pending"]);
+});
+
 test("mergeReviews: 새로 보이는 줄은 같은 묶음 끝에, 새 묶음은 서버에서 앞선 묶음 뒤에 넣는다", () => {
   const rows = setRowState(mergeReviews([], [review(1, 7), review(2, 8), review(3, 9)]), "2>8", "rejected");
   // 서버 순서로는 1>8 이 2>8 앞이고, 10 은 8 과 9 사이다

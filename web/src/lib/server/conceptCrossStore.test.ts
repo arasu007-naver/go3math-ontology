@@ -65,7 +65,7 @@ describe("conceptCross 저장 (Postgres)", { skip: url ? false : "CROSS_TEST_PG_
   const save = (j: CrossJudgement, targets = TARGETS) => tx((c) => cross.saveCross(c, targets, j));
   const decide = (src: number, dst: number, approve: boolean) =>
     tx((c) => cross.decideCrossReview(c, { src, dst, approve, actor: "검토자" }));
-  const undo = (src: number, dst: number) => tx((c) => cross.undoCrossReview(c, { src, dst }));
+  const undo = async (src: number, dst: number) => (await tx((c) => cross.undoCrossReview(c, { src, dst }))).status;
   const listed = async () => {
     const { reviews, hidden } = await cross.listCrossReviews(pool);
     return { shown: reviews.map((r) => `${r.src}>${r.dst}`), hidden };
@@ -348,6 +348,19 @@ describe("conceptCross 저장 (Postgres)", { skip: url ? false : "CROSS_TEST_PG_
       assert.equal(refreshed, 2);
       assert.deepEqual(seen, ["1>3 pending", "2>4 rejected u-1 @"]);
       assert.deepEqual(await edges(), []);
+    });
+
+    test("관계가 지워지지 않은 되돌리기는 캐시를 그대로 둔다", async () => {
+      await save(judgement([[1, 3]], [dispute(2, 4)]));
+      await post(2, 4, false);
+      await post(1, 3, true);
+      await pool.query("UPDATE kg.concept_prerequisites SET judged_by = 'seed:concepts-essay'");
+      refreshed = 0;
+      for (const [src, dst] of [[2, 4], [1, 3]]) {
+        assert.deepEqual(await read(await api.handleUndo({ src, dst }, refresh)), [200, { status: "undone" }]);
+      }
+      assert.equal(refreshed, 0);
+      assert.deepEqual(await reviews(), ["1>3 pending", "2>4 pending"]);
     });
 
     test("순환·중복은 409, 없는 쌍은 404. 캐시는 그대로", async () => {

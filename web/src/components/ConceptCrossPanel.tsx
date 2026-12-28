@@ -30,11 +30,11 @@ const SMALL = "px-2 py-0.5 rounded-full border text-xs font-semibold cursor-poin
 const PLAIN = `${SMALL} border-white/10 text-gray-300 hover:bg-white/10`;
 
 // 실패하면 error 에 보여 줄 문구를 담는다. 던지지 않는다.
-async function send<T>(url: string, method = "GET", body?: unknown): Promise<{ data: T; error: null } | { data: null; error: string }> {
+async function send<T>(url: string, method = "GET", body?: unknown): Promise<{ data: T; error: null } | { data: null; error: string; status?: string }> {
   try {
     const res = await api(url, body === undefined ? { method } : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = await res.json().catch(() => null);
-    return res.ok && data ? { data, error: null } : { data: null, error: data?.error || `요청 실패 (HTTP ${res.status})` };
+    return res.ok && data ? { data, error: null } : { data: null, error: data?.error || `요청 실패 (HTTP ${res.status})`, status: data?.status };
   } catch (e) {
     return { data: null, error: `서버에 연결하지 못했습니다: ${(e as Error).message}` };
   }
@@ -122,13 +122,16 @@ export default function ConceptCrossPanel() {
     });
   }, []);
 
+  // 화면을 떠나면 다음 단원을 부르지 않는다. run 이 시작할 때 다시 풀므로 Strict Mode 가 정리를 한 번 더 불러도 괜찮다
+  useEffect(() => () => void (stop.current = true), []);
+
   useEffect(() => {
     void (async () => {
       await Promise.all([loadUnits(), loadReviews()]);
     })();
   }, [loadUnits, loadReviews]);
 
-  // 단원을 하나씩 처리한다. 화면을 닫으면 멈춘다.
+  // 단원을 하나씩 처리한다. 화면을 떠나면 하던 단원까지만 한다.
   const run = async () => {
     const targets = pickUnits(units, target);
     if (!targets.length) return;
@@ -146,10 +149,10 @@ export default function ConceptCrossPanel() {
       if (r.data) {
         p.pending += r.data.pending;
         if (r.data.undecided > 0) p.undecided = [...p.undecided, { name, count: r.data.undecided }];
-        void loadReviews();
       } else {
         p.failed = [...p.failed, { name, error: r.error }];
       }
+      void loadReviews(); // 응답만 실패하고 저장은 됐을 수도 있다
       p.done++;
     }
     setProgress({ ...p, running: false });
@@ -165,14 +168,16 @@ export default function ConceptCrossPanel() {
     const pair = { src: row.src, dst: row.dst };
     const r = action === "undo" ? await send(REVIEWS_URL, "DELETE", pair) : await send(REVIEWS_URL, "POST", { ...pair, approve: action === "approve" });
 
-    if (r.error === null) setTimeout(() => locked.current.delete(key), SETTLE_MS);
+    const gone = action === "undo" && r.error !== null && r.status === "not_found"; // 다른 곳에서 이미 되돌렸다
+    if (r.error === null || gone) setTimeout(() => locked.current.delete(key), SETTLE_MS);
     else locked.current.delete(key);
     const el = root.current?.querySelector(`[data-cross-row="${key}"]`);
     const focused = !!el?.contains(document.activeElement);
     keepPlace(root.current, () => {
       setBusy((prev) => new Set([...prev].filter((k) => k !== key)));
-      if (r.error !== null) return setRowErrors((prev) => ({ ...prev, [key]: r.error }));
-      setRows((prev) => setRowState(prev, key, action === "undo" ? "pending" : action === "approve" ? "approved" : "rejected"));
+      if (r.error !== null) setRowErrors((prev) => ({ ...prev, [key]: r.error }));
+      if (gone) setRows((prev) => setRowState(prev, key, "gone"));
+      else if (r.error === null) setRows((prev) => setRowState(prev, key, action === "undo" ? "pending" : action === "approve" ? "approved" : "rejected"));
     });
     // 누른 버튼이 사라졌으면 같은 줄의 첫 결정 버튼으로 포커스를 옮긴다
     if (focused && !el?.contains(document.activeElement)) el?.querySelector<HTMLElement>("[data-decide]")?.focus({ preventScroll: true });

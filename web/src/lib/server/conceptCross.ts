@@ -339,25 +339,27 @@ export async function decideCrossReview(
 }
 
 // 트랜잭션 안에서 부른다. 승인·거절을 대기로 돌린다. 승인이었으면 그 쌍의 'concept-cross:*' 관계만 지운다.
-export async function undoCrossReview(db: Db, i: { src: number; dst: number }): Promise<"undone" | "not_found"> {
+export async function undoCrossReview(db: Db, i: { src: number; dst: number }): Promise<{ status: "undone" | "not_found"; relationRemoved: boolean }> {
   await lockPrerequisites(db);
   const pair = [i.src, i.dst];
   const found = await db.query(
     `SELECT status FROM kg.concept_prerequisite_reviews WHERE src_concept_id = $1 AND dst_concept_id = $2 AND status <> 'pending'`,
     pair
   );
-  if (!found.rowCount) return "not_found";
+  if (!found.rowCount) return { status: "not_found", relationRemoved: false };
+  let relationRemoved = false;
   if (found.rows[0].status === "approved") {
-    await db.query(
+    const deleted = await db.query(
       `DELETE FROM kg.concept_prerequisites WHERE src_concept_id = $1 AND dst_concept_id = $2 AND judged_by LIKE 'concept-cross:%'`,
       pair
     );
+    relationRemoved = !!deleted.rowCount;
   }
   await db.query(
     `UPDATE kg.concept_prerequisite_reviews SET status = 'pending', decided_by = NULL, decided_at = NULL WHERE src_concept_id = $1 AND dst_concept_id = $2`,
     pair
   );
-  return "undone";
+  return { status: "undone", relationRemoved };
 }
 
 export type CrossResult = CrossSaved & {

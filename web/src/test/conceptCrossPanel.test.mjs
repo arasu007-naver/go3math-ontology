@@ -20,18 +20,25 @@ const review = (src, dst, extra = {}) => ({
 });
 const UNITS = [1, 2, 3].map((n) => ({ unitId: `L4-HCAL1-0${n}`, path: `고등 > 미적분Ⅰ > 단원${n}`, concepts: 3 }));
 
-let calls, server, decide, run, detail, confirms, root;
+let calls, server, decide, run, detail, confirms, root, list;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
 globalThis.fetch = async (url, init = {}) => {
   const method = init.method ?? "GET";
   const body = init.body && JSON.parse(init.body);
   calls.push([method, url, body]);
   if (url === "/api/concept-cross") return method === "GET" ? json({ units: UNITS }) : run(body);
-  if (url === "/api/concept-cross/reviews") return method === "GET" ? json(server) : decide(method, body);
+  if (url === "/api/concept-cross/reviews") return method === "GET" ? list() : settle(method, body);
   if (url.startsWith("/api/graph/node-detail")) return detail(url);
   throw new Error(`예상에 없는 요청: ${method} ${url}`);
 };
 dom.window.confirm = (text) => (confirms.push(text), true);
+
+// 결정이 저장되면 서버의 대기 목록에서 빠진다
+const settle = async (method, body) => {
+  const res = await decide(method, body);
+  if (res.ok && method === "POST") server = { ...server, reviews: server.reviews.filter((v) => v.src !== body.src || v.dst !== body.dst) };
+  return res;
+};
 
 const row = (key) => document.querySelector(`[data-cross-row="${key}"]`);
 const button = (text, scope = document) => [...scope.querySelectorAll("button")].find((b) => b.textContent === text);
@@ -50,10 +57,11 @@ beforeEach(async () => {
   server = { reviews: [review(1, 9), review(2, 9, { claude: false }), review(3, 8)], hidden: 1 };
   decide = (method, b) => json({ status: method === "DELETE" ? "undone" : b.approve ? "approved" : "rejected" });
   run = (b) => json({ unitId: b.unitId, pending: 2, undecided: 0 });
+  list = () => json(server);
   detail = () => json({ concept: { statementHtml: "<i>본문</i>", statement: "본문" } });
   document.body.innerHTML = "<main></main>";
   root = createRoot(document.querySelector("main"));
-  await act(async () => root.render(React.createElement(Panel)));
+  await act(async () => root.render(React.createElement(React.StrictMode, null, React.createElement(Panel))));
   await wait();
 });
 afterEach(() => act(async () => root.unmount()));
@@ -105,6 +113,37 @@ test("거절해서 새로 보이는 줄을 합친다", async () => {
   assert.deepEqual([...document.querySelectorAll("[data-cross-row]")].map((e) => e.dataset.crossRow), ["1>9", "2>9", "4>9", "3>8"]);
 });
 
+test("결정보다 먼저 보낸 목록 요청이 늦게 와도 결정을 덮지 않는다", async () => {
+  const waiting = [];
+  list = () => { const old = json(server); return new Promise((r) => waiting.push(() => r(old))); };
+  await click(button("거절", row("3>8"))); // 1>9 가 아직 대기인 목록을 요청해 둔다
+  await click(button("승인", row("1>9")));
+  assert.equal(waiting.length, 2);
+  waiting[0]();
+  await wait();
+  assert.match(row("1>9").textContent, /승인함/);
+  waiting[1]();
+  await wait();
+  assert.match(row("1>9").textContent, /승인함/);
+});
+
+test("다른 곳에서 되돌린 쌍은 새 목록을 받으면 대기로, 되돌릴 결정이 없으면 빠진 줄로 바뀐다", async () => {
+  await click(button("승인", row("1>9")));
+  server.reviews.push(review(1, 9));
+  await click(button("거절", row("2>9")));
+  assert.ok(button("승인", row("1>9")));
+  await wait(550);
+
+  decide = () => json({ status: "not_found", error: "되돌릴 결정이 없습니다." }, 404);
+  await click(button("되돌리기", row("2>9")));
+  assert.doesNotMatch(row("2>9").textContent, /승인함|거절함/);
+  assert.match(row("2>9").textContent, /대기 목록에서 빠진 쌍입니다.*되돌릴 결정이 없습니다\./);
+  assert.equal(document.activeElement, button("승인", row("2>9")));
+  const before = sent("POST", "/api/concept-cross/reviews").length;
+  await click(button("승인", row("2>9")));
+  assert.equal(sent("POST", "/api/concept-cross/reviews").length, before, "두 번 누른 클릭이 새 버튼에 닿아도 무시한다");
+});
+
 test("순환·중복은 그 줄에 까닭을 보이고 다시 정할 수 있다", async () => {
   decide = () => json({ status: "cycle", error: "순환이 생겨 저장하지 않았습니다." }, 409);
   await click(button("승인", row("1>9")));
@@ -144,6 +183,25 @@ test("실행: 확인받고 단원을 하나씩 돌며, 실패한 단원이 있�
   assert.match(document.body.textContent, /미적분Ⅰ > 단원1: 모델 오류/);
   assert.match(document.body.textContent, /미적분Ⅰ > 단원2: 미정 3/);
   assert.equal(row("1>9"), null, "다시 실행하면 정한 줄을 치운다");
+});
+
+test("실행: 실패한 단원 뒤에도 승인 대기 목록을 다시 받는다", async () => {
+  run = () => json({ error: "모델 오류" }, 502);
+  await choose("L4-HCAL1-01");
+  const before = sent("GET", "/api/concept-cross/reviews").length;
+  await click(button("단원 간 개념 연결"));
+  assert.equal(sent("GET", "/api/concept-cross/reviews").length, before + 1);
+});
+
+test("실행: 화면을 떠나면 하던 단원만 끝내고 더 부르지 않는다", async () => {
+  await choose("L4-HCAL1");
+  let finish;
+  run = () => new Promise((r) => { finish = () => r(json({ pending: 1, undecided: 0 })); });
+  await click(button("단원 간 개념 연결"));
+  await act(async () => root.unmount());
+  finish();
+  await wait(20);
+  assert.equal(sent("POST", "/api/concept-cross").length, 1);
 });
 
 test("실행: 취소하면 부르지 않고, 중지하면 하던 단원까지만 한다", async () => {

@@ -11,6 +11,10 @@ const Run = z.object({ unitId: z.string().refine(isCrossUnit) });
 const Pair = z.object({ src: z.int().positive(), dst: z.int().positive() });
 const Decision = Pair.extend({ approve: z.boolean() });
 
+// 실행 중인 단원. 모듈이 다시 로드되거나 라우트마다 따로 묶여도 서버 프로세스 안에서 하나만 쓰도록 globalThis 에 둔다
+const shared = globalThis as typeof globalThis & { __go3ConceptCrossRunning?: Set<string> };
+const running = (shared.__go3ConceptCrossRunning ??= new Set());
+
 const fail = (status: number, error: string) => Response.json({ error }, { status });
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -62,6 +66,8 @@ export async function handleRun(body: unknown, deps = { units: listCrossUnits, r
   } catch (e) {
     return fail(500, message(e));
   }
+  if (running.has(unitId)) return fail(409, "이미 실행 중인 단원입니다.");
+  running.add(unitId);
   try {
     const result = await deps.run(unitId);
     console.info(`[concept-cross] ${unitId} ${JSON.stringify(result)}`);
@@ -69,6 +75,8 @@ export async function handleRun(body: unknown, deps = { units: listCrossUnits, r
   } catch (e) {
     console.warn(`[concept-cross] ${unitId} 실패: ${message(e)}`);
     return fail(502, message(e).slice(0, 300));
+  } finally {
+    running.delete(unitId);
   }
 }
 
@@ -98,9 +106,9 @@ export async function handleUndo(body: unknown, refresh: () => Promise<unknown> 
   const parsed = Pair.safeParse(body);
   if (!parsed.success) return fail(400, "src·dst(양의 정수)가 필요합니다.");
   try {
-    const status = await inTransaction((c) => undoCrossReview(c, parsed.data));
+    const { status, relationRemoved } = await inTransaction((c) => undoCrossReview(c, parsed.data));
     if (status === "not_found") return Response.json({ status, error: "되돌릴 결정이 없습니다." }, { status: 404 });
-    await refreshCache(refresh);
+    if (relationRemoved) await refreshCache(refresh);
     return Response.json({ status });
   } catch (e) {
     return fail(500, message(e));
