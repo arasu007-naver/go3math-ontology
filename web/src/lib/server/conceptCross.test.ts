@@ -2,8 +2,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { CRITERIA_HASH, defaultCrossDeps, judgeCross, type CrossConcept, type CrossDeps, type CrossJudgement } from "./conceptCross.ts";
+import type { CrossConcept, CrossDeps, CrossJudgement } from "./conceptCross.ts";
 import type { Usage } from "./conceptOrder.ts";
+
+// 서버 모듈은 import 때 DATABASE_URL 로 Pool 을 만들므로, 실제 DB 에 닿지 못하게 먼저 바꾼다
+process.env.DATABASE_URL = "postgres://127.0.0.1:1/cross_test";
+const { CRITERIA_HASH, defaultCrossDeps, judgeCross } = await import("./conceptCross.ts");
 
 const concept = (id: number, unitId: string): CrossConcept => ({ id, unitId, title: `개념${id}`, statement: `본문${id}` });
 const PRIORS = [concept(11, "L4-HCM1-01"), concept(12, "L4-HCM1-01"), concept(13, "L4-HCM1-02")];

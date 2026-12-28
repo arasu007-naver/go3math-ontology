@@ -3,6 +3,8 @@
 // kg 스키마를 지우고 다시 만들므로 로컬의 *_test DB 만 받는다. 모델은 부르지 않는다.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import type { Pool, PoolClient } from "pg";
 import type { CrossDispute } from "../conceptCross.ts";
@@ -44,6 +46,7 @@ const dispute = (src: number, dst: number): CrossDispute => ({ edge: [src, dst],
 describe("conceptCross 저장 (Postgres)", { skip: url ? false : "CROSS_TEST_PG_URL 없음" }, () => {
   let pool: Pool;
   let cross: typeof import("./conceptCross.ts");
+  let importer: typeof import("../../../scripts/concept-cross-import-scores.ts");
 
   const tx = async <T>(fn: (c: PoolClient) => Promise<T>): Promise<T> => {
     const c = await pool.connect();
@@ -62,6 +65,11 @@ describe("conceptCross 저장 (Postgres)", { skip: url ? false : "CROSS_TEST_PG_
   const save = (j: CrossJudgement, targets = TARGETS) => tx((c) => cross.saveCross(c, targets, j));
   const decide = (src: number, dst: number, approve: boolean) =>
     tx((c) => cross.decideCrossReview(c, { src, dst, approve, actor: "검토자" }));
+  const undo = (src: number, dst: number) => tx((c) => cross.undoCrossReview(c, { src, dst }));
+  const listed = async () => {
+    const { reviews, hidden } = await cross.listCrossReviews(pool);
+    return { shown: reviews.map((r) => `${r.src}>${r.dst}`), hidden };
+  };
   const link = (src: number, dst: number, judgedBy: string) =>
     pool.query("INSERT INTO kg.concept_prerequisites (src_concept_id, dst_concept_id, judged_by) VALUES ($1, $2, $3)", [src, dst, judgedBy]);
   const edges = async () =>
@@ -81,6 +89,7 @@ describe("conceptCross 저장 (Postgres)", { skip: url ? false : "CROSS_TEST_PG_
     // 서버 모듈은 import 때 DATABASE_URL 로 Pool 을 만들므로 먼저 바꾼다
     process.env.DATABASE_URL = url;
     cross = await import("./conceptCross.ts");
+    importer = await import("../../../scripts/concept-cross-import-scores.ts");
     ({ pool } = await import("./l2oPool.ts"));
     await pool.query(
       `DROP SCHEMA IF EXISTS kg CASCADE;
@@ -133,64 +142,110 @@ describe("conceptCross 저장 (Postgres)", { skip: url ? false : "CROSS_TEST_PG_
     ]);
   });
 
-  test("같은 판정을 두 번 저장해도 관계 1개, 대기 1개", async () => {
+  test("판정 저장: 관계 표는 그대로 두고 합의와 검토 쌍을 모두 대기로. 두 번 실행해도 같다", async () => {
+    await link(3, 4, "concept-order:agree");
     const j = judgement([[1, 3]], [dispute(2, 4)]);
-    const expected = { saved: 1, pending: 1, cyclesDropped: 0, redundant: 0, skippedRejected: 0 };
-    assert.deepEqual(await save(j), expected);
-    assert.deepEqual(await save(j), expected);
-    assert.deepEqual(await edges(), ["1>3 concept-cross:agree"]);
-    assert.deepEqual(await reviews(), ["2>4 pending"]);
-    assert.deepEqual((await pool.query("SELECT gemini, claude FROM kg.concept_prerequisite_reviews")).rows, [{ gemini: true, claude: false }]);
+    for (let i = 0; i < 2; i++) {
+      assert.deepEqual(await save(j), { pending: 2, cyclesDropped: 0, redundant: 0, skippedRejected: 0 });
+      assert.deepEqual(await edges(), ["3>4 concept-order:agree"]);
+      assert.deepEqual(await reviews(), ["1>3 pending", "2>4 pending"]);
+    }
+    assert.deepEqual((await pool.query("SELECT gemini, claude FROM kg.concept_prerequisite_reviews ORDER BY src_concept_id")).rows, [
+      { gemini: true, claude: true }, { gemini: true, claude: false },
+    ]);
   });
 
-  test("다시 실행하면 그 대상의 합의 관계와 대기만 바뀐다", async () => {
+  test("다시 실행하면 그 대상의 대기만 바뀌고 관계는 모두 남는다", async () => {
     await save(judgement([[1, 3]], [dispute(2, 4)]));
     await link(1, 4, "concept-cross:jev");
-    await link(3, 4, "concept-order:agree");
     await link(2, 3, "seed:concepts-essay");
-    await link(1, 5, "concept-cross:agree"); // 다른 단원이 대상
+    await link(1, 5, "concept-cross:agree");
     await pool.query("INSERT INTO kg.concept_prerequisite_reviews (src_concept_id, dst_concept_id, gemini, claude) VALUES (2, 5, true, false)");
-    assert.deepEqual(await save(judgement()), { saved: 0, pending: 0, cyclesDropped: 0, redundant: 0, skippedRejected: 0 });
-    assert.deepEqual(await edges(), [
-      "1>4 concept-cross:jev", "1>5 concept-cross:agree", "2>3 seed:concepts-essay", "3>4 concept-order:agree",
-    ]);
+    assert.deepEqual(await save(judgement()), { pending: 0, cyclesDropped: 0, redundant: 0, skippedRejected: 0 });
+    assert.deepEqual(await edges(), ["1>4 concept-cross:jev", "1>5 concept-cross:agree", "2>3 seed:concepts-essay"]);
     assert.deepEqual(await reviews(), ["2>5 pending"]);
   });
 
-  test("이미 있는 관계에 합의해도 judged_by 를 바꾸지 않는다", async () => {
-    await link(1, 3, "seed:concepts-essay");
-    assert.deepEqual(await save(judgement([[1, 3]])), { saved: 0, pending: 0, cyclesDropped: 0, redundant: 1, skippedRejected: 0 });
-    assert.deepEqual(await edges(), ["1>3 seed:concepts-essay"]);
-  });
-
-  test("순환을 만드는 관계는 저장하지 않고 센다", async () => {
+  test("저장된 관계와 순환·중복인 쌍은 대기에 넣지 않고 센다", async () => {
     await link(3, 1, "seed:concepts-essay");
-    assert.deepEqual(await save(judgement([[1, 3]], [dispute(1, 3)])), { saved: 0, pending: 0, cyclesDropped: 2, redundant: 0, skippedRejected: 0 });
-    assert.deepEqual(await edges(), ["3>1 seed:concepts-essay"]);
+    await link(2, 3, "seed:concepts-essay");
+    await link(3, 4, "concept-order:agree");
+    // 1>3 순환, 2>3 이미 있음, 2>4 는 3 을 거쳐 이어짐
+    assert.deepEqual(await save(judgement([[1, 3], [2, 3]], [dispute(2, 4)])), { pending: 0, cyclesDropped: 1, redundant: 2, skippedRejected: 0 });
+    assert.deepEqual(await edges(), ["2>3 seed:concepts-essay", "3>1 seed:concepts-essay", "3>4 concept-order:agree"]);
     assert.deepEqual(await reviews(), []);
   });
 
-  test("승인하면 concept-cross:jev 로 저장하고 다시 실행해도 남는다", async () => {
-    await save(judgement([], [dispute(2, 4)]));
+  test("다른 대기 쌍을 거쳐 이어지는 쌍도 대기에는 넣는다", async () => {
+    await link(3, 4, "concept-order:agree");
+    assert.equal((await save(judgement([[1, 3], [1, 4]]))).pending, 2);
+    assert.deepEqual(await reviews(), ["1>3 pending", "1>4 pending"]);
+  });
+
+  test("승인하면 합의는 agree, 갈린 쌍은 jev 로 저장하고, 다시 실행해 합의가 사라져도 남는다", async () => {
+    await save(judgement([[1, 3]], [dispute(2, 4)]));
+    assert.equal(await decide(1, 3, true), "approved");
     assert.equal(await decide(2, 4, true), "approved");
-    assert.deepEqual(await edges(), ["2>4 concept-cross:jev"]);
-    assert.deepEqual(await reviews(), ["2>4 approved 검토자 @"]);
+    const saved = ["1>3 concept-cross:agree", "2>4 concept-cross:jev"];
+    const decided = ["1>3 approved 검토자 @", "2>4 approved 검토자 @"];
+    assert.deepEqual(await edges(), saved);
+    assert.deepEqual(await reviews(), decided);
     assert.equal(await decide(2, 4, false), "not_found", "대기가 아닌 쌍은 다시 정하지 않는다");
-    for (const j of [judgement([[2, 4]]), judgement([], [dispute(2, 4)])]) {
-      assert.deepEqual(await save(j), { saved: 0, pending: 0, cyclesDropped: 0, redundant: 1, skippedRejected: 0 });
-      assert.deepEqual(await edges(), ["2>4 concept-cross:jev"]);
-      assert.deepEqual(await reviews(), ["2>4 approved 검토자 @"]);
+    for (const [j, redundant] of [[judgement([[1, 3], [2, 4]]), 2], [judgement([], [dispute(1, 3)]), 1], [judgement(), 0]] as const) {
+      assert.deepEqual(await save(j), { pending: 0, cyclesDropped: 0, redundant, skippedRejected: 0 });
+      assert.deepEqual(await edges(), saved);
+      assert.deepEqual(await reviews(), decided);
     }
+  });
+
+  test("승인한 행이 있는데 관계가 지워졌어도 다시 실행하면 오류 없이 승인으로 남는다", async () => {
+    await save(judgement([[1, 3]]));
+    await decide(1, 3, true);
+    await pool.query("DELETE FROM kg.concept_prerequisites");
+    assert.deepEqual(await save(judgement([[1, 3]])), { pending: 0, cyclesDropped: 0, redundant: 0, skippedRejected: 0 });
+    assert.deepEqual(await reviews(), ["1>3 approved 검토자 @"]);
   });
 
   test("거절한 쌍은 다시 실행해도 대기와 관계에 나타나지 않는다", async () => {
     await save(judgement([], [dispute(2, 4)]));
     assert.equal(await decide(2, 4, false), "rejected");
     for (const j of [judgement([[2, 4]]), judgement([], [dispute(2, 4)])]) {
-      assert.deepEqual(await save(j), { saved: 0, pending: 0, cyclesDropped: 0, redundant: 0, skippedRejected: 1 });
+      assert.deepEqual(await save(j), { pending: 0, cyclesDropped: 0, redundant: 0, skippedRejected: 1 });
       assert.deepEqual(await edges(), []);
       assert.deepEqual(await reviews(), ["2>4 rejected 검토자 @"]);
     }
+  });
+
+  test("승인 되돌리기: 관계를 지우고 다시 대기로", async () => {
+    await save(judgement([[1, 3]], [dispute(2, 4)]));
+    await decide(1, 3, true);
+    await decide(2, 4, true);
+    assert.equal(await undo(1, 3), "undone");
+    assert.deepEqual(await edges(), ["2>4 concept-cross:jev"], "그 쌍의 관계만 지운다");
+    assert.deepEqual(await reviews(), ["1>3 pending", "2>4 approved 검토자 @"]);
+    assert.equal(await undo(2, 4), "undone");
+    assert.deepEqual(await edges(), []);
+    assert.equal(await decide(1, 3, true), "approved", "다시 정할 수 있다");
+  });
+
+  test("승인 되돌리기: concept-cross 가 아닌 관계는 지우지 않는다", async () => {
+    await save(judgement([[1, 3]]));
+    await decide(1, 3, true);
+    await pool.query("UPDATE kg.concept_prerequisites SET judged_by = 'seed:concepts-essay'");
+    assert.equal(await undo(1, 3), "undone");
+    assert.deepEqual(await edges(), ["1>3 seed:concepts-essay"]);
+    assert.deepEqual(await reviews(), ["1>3 pending"]);
+    assert.deepEqual(await listed(), { shown: [], hidden: 1 });
+  });
+
+  test("거절 되돌리기: 다시 대기로. 대기이거나 없는 쌍은 not_found", async () => {
+    await save(judgement([[1, 3]]));
+    assert.equal(await undo(1, 3), "not_found");
+    assert.equal(await undo(1, 4), "not_found");
+    await decide(1, 3, false);
+    assert.equal(await undo(1, 3), "undone");
+    assert.deepEqual(await reviews(), ["1>3 pending"]);
+    assert.deepEqual(await listed(), { shown: ["1>3"], hidden: 0 });
   });
 
   test("승인 직전에 역방향 관계가 생기면 cycle, 대기 유지. 거절은 가능", async () => {
@@ -218,16 +273,37 @@ describe("conceptCross 저장 (Postgres)", { skip: url ? false : "CROSS_TEST_PG_
     assert.deepEqual(await reviews(), []);
   });
 
-  test("listCrossReviews: 대기만 제목·단원 경로와 함께", async () => {
+  test("listCrossReviews: 대기만 제목·단원과 함께", async () => {
     await save(judgement([], [dispute(2, 4), dispute(1, 3)]));
     await decide(1, 3, false);
-    assert.deepEqual(await cross.listCrossReviews(pool), [{
-      src: 2, dst: 4, srcTitle: "개념2", dstTitle: "개념4",
-      srcPath: "고등 > 공통수학1 > 다항식", dstPath: "고등 > 공통수학2 > 도형", gemini: true, claude: false,
-    }]);
+    assert.deepEqual(await cross.listCrossReviews(pool), {
+      reviews: [{
+        src: 2, dst: 4, srcTitle: "개념2", dstTitle: "개념4", srcUnit: "L4-HCM1-01", dstUnit: "L4-HCM2-01",
+        srcPath: "고등 > 공통수학1 > 다항식", dstPath: "고등 > 공통수학2 > 도형", gemini: true, claude: false,
+      }],
+      hidden: 0,
+    });
   });
 
-  test("저장과 승인은 관계 표의 advisory lock 을 잡는다", async () => {
+  test("listCrossReviews: 대상 단원·대상 개념·앞 단원·앞 개념 순", async () => {
+    // 단원 id 의 글자순이면 대수(HALG)가 공통수학2 보다 앞선다. 개념 1 은 개념 2 보다 뒤 단원이다.
+    await save(judgement([[2, 5]], [dispute(1, 5)]), [5]);
+    await save(judgement([[1, 3]], [dispute(1, 4), dispute(2, 4), dispute(2, 3)]));
+    assert.deepEqual(await listed(), { shown: ["2>3", "1>3", "2>4", "1>4", "2>5", "1>5"], hidden: 0 });
+  });
+
+  test("listCrossReviews: 다른 대기 쌍을 거쳐 이어지는 쌍은 가리고, 앞 쌍을 거절하면 다시 보인다", async () => {
+    await link(3, 4, "concept-order:agree");
+    await save(judgement([[1, 3], [1, 4]]));
+    assert.deepEqual(await listed(), { shown: ["1>3"], hidden: 1 });
+    await decide(1, 3, false);
+    assert.deepEqual(await listed(), { shown: ["1>4"], hidden: 0 });
+    await undo(1, 3);
+    await decide(1, 3, true);
+    assert.deepEqual(await listed(), { shown: [], hidden: 1 });
+  });
+
+  test("저장·승인·되돌리기는 관계 표의 advisory lock 을 잡는다", async () => {
     await tx(async (c) => {
       await cross.saveCross(c, TARGETS, judgement([], [dispute(2, 4)]));
       assert.ok(await holdsLock(c));
@@ -235,6 +311,118 @@ describe("conceptCross 저장 (Postgres)", { skip: url ? false : "CROSS_TEST_PG_
     await tx(async (c) => {
       await cross.decideCrossReview(c, { src: 2, dst: 4, approve: true, actor: "검토자" });
       assert.ok(await holdsLock(c));
+    });
+    await tx(async (c) => {
+      await cross.undoCrossReview(c, { src: 2, dst: 4 });
+      assert.ok(await holdsLock(c));
+    });
+  });
+
+  describe("점수 가져오기", () => {
+    // 2>5 는 2>3, 3>5 를 승인하면 이미 이어진다. 1>4 는 채점하지 않았다.
+    const FILES = [
+      judgement([[2, 3]], [dispute(1, 4)]),
+      { ...judgement([[3, 5], [2, 5]], [dispute(1, 5)]), unitId: "L4-HALG-01" },
+    ];
+    const SCORES = "2>3 O\n3>5 O\n2>5 O\n1>5 X 관련만 있음\n";
+    const dirs: string[] = [];
+    const folder = (scores = SCORES, files = FILES) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "concept-cross-import-"));
+      dirs.push(dir);
+      for (const j of files) {
+        fs.writeFileSync(path.join(dir, `judgement-${j.unitId}.json`), JSON.stringify({ unitId: j.unitId, criteria: "c", judgement: j, usage: [], jevCalls: 0 }));
+      }
+      fs.writeFileSync(path.join(dir, "scores.txt"), scores);
+      return dir;
+    };
+    const run = (dir: string, dryRun = false) => importer.runImport({ dir, actor: "채점자", dryRun });
+    const state = async () => ({ edges: await edges(), reviews: await reviews() });
+    const untouched = { edges: [], reviews: [] };
+    after(() => dirs.forEach((dir) => fs.rmSync(dir, { recursive: true })));
+
+    test("O 는 저장, X 는 거절, 이미 이어진 O 는 대기. 두 번 실행해도 같다", async () => {
+      const dir = folder();
+      const first = await run(dir);
+      assert.deepEqual(first, {
+        units: [
+          { unitId: "L4-HCM2-01", saved: { pending: 2, cyclesDropped: 0, redundant: 0, skippedRejected: 0 } },
+          { unitId: "L4-HALG-01", saved: { pending: 3, cyclesDropped: 0, redundant: 0, skippedRejected: 0 } },
+        ],
+        approved: 2, rejected: 1, redundant: [[2, 5]], already: 0, visible: 1, hidden: 1,
+      });
+      const expected = {
+        edges: ["2>3 concept-cross:agree", "3>5 concept-cross:agree"],
+        reviews: ["1>4 pending", "1>5 rejected 채점자 @", "2>3 approved 채점자 @", "2>5 pending", "3>5 approved 채점자 @"],
+      };
+      assert.deepEqual(await state(), expected);
+      assert.deepEqual(await run(dir), {
+        units: [{ unitId: "L4-HCM2-01", saved: null }, { unitId: "L4-HALG-01", saved: null }],
+        approved: 0, rejected: 0, redundant: [[2, 5]], already: 3, visible: 1, hidden: 1,
+      });
+      assert.deepEqual(await state(), expected);
+    });
+
+    test("--dry-run 은 같은 수를 세고 아무것도 남기지 않는다", async () => {
+      const r = await run(folder(), true);
+      assert.deepEqual([r.approved, r.rejected, r.redundant.length, r.visible, r.hidden], [2, 1, 1, 1, 1]);
+      assert.deepEqual(await state(), untouched);
+    });
+
+    test("이미 다르게 정한 쌍이 있으면 모두 되돌린다", async () => {
+      await save(judgement([[2, 3]]));
+      await decide(2, 3, false);
+      await assert.rejects(run(folder()), /2>3.*거절/);
+      assert.deepEqual(await state(), { edges: [], reviews: ["2>3 rejected 검토자 @"] });
+      await undo(2, 3);
+      await decide(2, 3, true);
+      await assert.rejects(run(folder("3>5 O\n2>3 X\n")), /2>3.*승인/);
+      assert.deepEqual(await state(), { edges: ["2>3 concept-cross:agree"], reviews: ["2>3 approved 검토자 @"] });
+    });
+
+    test("순환이거나 대기에 없는 쌍이 있으면 쌍을 알리고 모두 되돌린다", async () => {
+      await link(5, 3, "seed:concepts-essay"); // 저장할 때 이미 순환이라 대기에 들어가지 않는다
+      await assert.rejects(run(folder()), /3>5/);
+      assert.deepEqual(await state(), { edges: ["5>3 seed:concepts-essay"], reviews: [] });
+      await pool.query("TRUNCATE kg.concept_prerequisites");
+      await save(judgement([[2, 3]], [dispute(1, 4)]));
+      await save(FILES[1], [5]);
+      await link(5, 3, "seed:concepts-essay"); // 대기에 들어간 뒤 순환이 됨
+      const before = await state();
+      await assert.rejects(run(folder()), /3>5.*순환/);
+      assert.deepEqual(await state(), before);
+    });
+
+    test("판정 파일에 없는 채점이나 지금 단원과 맞지 않는 개념이 있으면 멈춘다", async () => {
+      await assert.rejects(run(folder(`${SCORES}2>4 O\n`)), /판정 파일에 없는 쌍.*2>4/);
+      await assert.rejects(run(folder("5>3 O\n", [judgement([[5, 3]])])), /5>3/);
+      assert.deepEqual(await state(), untouched);
+    });
+
+    test("파일과 채점 형식이 잘못되면 멈춘다", async () => {
+      await assert.rejects(run(folder("2>3 0\n")), /1번째 줄/);
+      await assert.rejects(run(folder("2>3 O\n\n2>3 X\n")), /3번째 줄.*2>3/);
+      await assert.rejects(run(folder("\n")), /채점한 쌍이 없습니다/);
+      await assert.rejects(run(folder(SCORES, [])), /판정 파일이 없습니다/);
+      const dir = folder();
+      fs.renameSync(path.join(dir, "judgement-L4-HALG-01.json"), path.join(dir, "judgement-L4-HPS-01.json"));
+      await assert.rejects(run(dir), /단원이 다릅니다/);
+    });
+
+    test("인자: --dir, --actor 와 --dry-run·--apply 중 하나", () => {
+      const args = ["--dir", "d", "--actor", "a"];
+      assert.deepEqual(importer.parseImportArgs([...args, "--dry-run"]), { dir: "d", actor: "a", dryRun: true });
+      assert.deepEqual(importer.parseImportArgs([...args, "--apply"]), { dir: "d", actor: "a", dryRun: false });
+      for (const bad of [args, [...args, "--dry-run", "--apply"], ["--dir", "d", "--apply"], ["--actor", "a", "--apply"], ["--dir", "--actor", "a", "--apply"], [...args, "--apply", "--x"]]) {
+        assert.throws(() => importer.parseImportArgs(bad), /사용법/);
+      }
+    });
+
+    test("가져오기는 관계 표의 advisory lock 을 잡는다", async () => {
+      const input = importer.readImport(folder());
+      await tx(async (c) => {
+        await importer.importScores(c, input, "채점자");
+        assert.ok(await holdsLock(c));
+      });
     });
   });
 });

@@ -165,6 +165,7 @@
 - **db-setup-concept-cross**: `web/scripts/db-setup-concept-cross.mjs` (별칭: 단원 간 선수관계 스키마 DDL 적용)
 - **concept-cross-gold.json**: `web/db/concept-cross-gold.json` (별칭: 단원 간 선수관계 정답)
 - **concept-cross-trial**: `web/scripts/concept-cross-trial.ts` (별칭: 단원 간 선수관계 시험 적용 CLI)
+- **concept-cross-import-scores**: `web/scripts/concept-cross-import-scores.ts` (별칭: 단원 간 선수관계 채점 가져오기 CLI)
 - **db-setup-default-play-script**: `web/scripts/db-setup-default-play-script.mjs` (별칭: MariaDB default_play_script DDL 적용, `web/db/default-play-script-mariadb.sql`)
 - **db-import-middle-kg**: `web/scripts/db-import-middle-kg.ts` (별칭: 중등 3종 통합 온톨로지 MariaDB·KG 적재)
 - **db-import-high-kg**: `web/scripts/db-import-high-kg.ts` (별칭: 고등 교재 문제집 KG 적재)
