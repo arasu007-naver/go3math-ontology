@@ -218,3 +218,135 @@ test("개념 이전: 버튼 순서, 패널 토글, 기타 단원 제외, 제출/
   globalThis.fetch = savedFetch;
   concepts = [concept(1), concept(2), concept(3, { sourceId: 0 })];
 });
+
+// ---- 개념 이전 추가 검증 ----
+const TREE3 = { tracks: [
+  { id: "basic", name: "기본 과정", subtitle: "", subjects: [
+    { id: "s1", name: "수와 연산", order: 1, chapters: [
+      { id: "c1", unitId: "u1", name: "단원1", order: 1, conceptCount: 3 },
+      { id: "c2", unitId: "u2", name: "소수", order: 2, conceptCount: 1, grade: 1 },
+    ] },
+    { id: "s2", name: "도형", order: 2, chapters: [
+      { id: "c3", unitId: "u3", name: "삼각형", order: 1, conceptCount: 0 },
+    ] },
+  ] },
+  { id: "high", name: "고등학교 과정", subtitle: "", subjects: [
+    { id: "s3", name: "대수", order: 1, chapters: [
+      { id: "c4", unitId: "h1", name: "이차방정식", order: 1, conceptCount: 0 },
+    ] },
+  ] },
+] };
+
+async function openT3(handler) {
+  const savedFetch = globalThis.fetch;
+  const store = { u1: [concept(1), concept(2)], u2: [], u3: [] };
+  const tposts = [];
+  const state = { status: 200, body: { edge: "replaced" }, throwNet: false, errBody: null };
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/tree")) { calls.push(url); return new Response(JSON.stringify(TREE3)); }
+    if (url.startsWith("/api/math-ontology/chapter-concepts")) {
+      calls.push(url);
+      const u = new URL(url, "http://x").searchParams.get("unitId");
+      return new Response(JSON.stringify({ concepts: store[u] ?? [] }));
+    }
+    if (url === "/api/graph/concept-unit") {
+      tposts.push(JSON.parse(init.body));
+      if (state.throwNet) throw new Error("net");
+      return new Response(JSON.stringify(state.status === 200 ? state.body : (state.errBody ?? {})), { status: state.status });
+    }
+    return savedFetch(url, init);
+  };
+  await open();
+  const restore = () => { globalThis.fetch = savedFetch; };
+  return { store, tposts, state, restore };
+}
+const setVal = async (el, value, proto, ev) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
+    el.dispatchEvent(new dom.window.Event(ev, { bubbles: true }));
+  });
+};
+
+test("개념 이전: 검색 토큰/과정 칩, 탐색 탭 초기값", async () => {
+  const t = await openT3();
+  await click("concept-transfer-1");
+  for (const u of ["u1", "u2", "u3", "h1"]) assert.ok(q(`concept-transfer-target-${u}`));
+  await setVal(q("concept-transfer-search-input-1"), "중1 수와", dom.window.HTMLInputElement.prototype, "input");
+  assert.ok(q("concept-transfer-target-u2"));
+  assert.equal(q("concept-transfer-target-u1"), null);
+  assert.equal(q("concept-transfer-target-h1"), null);
+  await setVal(q("concept-transfer-search-input-1"), "", dom.window.HTMLInputElement.prototype, "input");
+  await click("concept-transfer-track-high-1");
+  assert.ok(q("concept-transfer-target-h1"));
+  assert.equal(q("concept-transfer-target-u1"), null);
+  await click("concept-transfer-tab-browse-1");
+  assert.equal(q("concept-transfer-browse-track-1").value, "basic");
+  assert.equal(q("concept-transfer-browse-subject-1").value, "s1");
+  assert.ok(q("concept-transfer-browse-target-u1") && q("concept-transfer-browse-target-u2"));
+  assert.equal(q("concept-transfer-browse-target-u3"), null);
+  assert.equal(q("concept-transfer-browse-target-u1").disabled, true);
+  await unmount(); t.restore();
+});
+
+test("개념 이전: kept 응답은 토스트만 띄우고 재요청 없음", async () => {
+  const t = await openT3();
+  t.state.body = { edge: "kept" };
+  await click("concept-transfer-1");
+  await click("concept-transfer-target-u2");
+  const trees = n("/api/math-ontology/tree"), cons = n("/api/math-ontology/chapter-concepts");
+  await click("concept-transfer-submit-1");
+  assert.equal(q("concept-transfer-panel-1"), null);
+  assert.equal(q("concept-examples-toast").textContent, "이미 해당 단원이 주단원입니다.");
+  assert.equal(n("/api/math-ontology/tree"), trees);
+  assert.equal(n("/api/math-ontology/chapter-concepts"), cons);
+  await unmount(); t.restore();
+});
+
+test("개념 이전: 선택된 개념이면 헤더/후보 문제가 대상 단원 기준, 펼친 대상 목록 갱신", async () => {
+  const t = await openT3();
+  // 대상 단원 u2 펼치기
+  await click("chapter-node-u2");
+  await click("concept-select-1");
+  await click("concept-transfer-1");
+  await click("concept-transfer-target-u2");
+  t.store.u1 = [concept(2)];
+  t.store.u2 = [concept(1, { unitId: "u2" })];
+  await click("concept-transfer-submit-1");
+  assert.equal(t.tposts.length, 1);
+  assert.match(q("concept-examples-center").textContent, /소수/);
+  assert.ok(calls.some((c) => c.startsWith("/api/math-ontology/chapter-questions") && c.includes("unitId=u2")));
+  assert.ok(q("concept-card-1"));
+  assert.equal(n("/api/math-ontology/chapter-concepts"), 3);
+  await unmount(); t.restore();
+});
+
+test("개념 이전: 접힌 대상 단원은 캐시를 비워 나중에 새로 불러온다", async () => {
+  const t = await openT3();
+  await click("chapter-node-u2");
+  await click("chapter-node-u2"); // 접기 (캐시 존재)
+  const before = n("/api/math-ontology/chapter-concepts");
+  await click("concept-transfer-1");
+  await click("concept-transfer-target-u2");
+  t.store.u1 = [concept(2)];
+  t.store.u2 = [concept(1, { unitId: "u2" })];
+  await click("concept-transfer-submit-1");
+  assert.equal(n("/api/math-ontology/chapter-concepts"), before + 1); // u1만 재요청
+  await click("chapter-node-u2");
+  assert.equal(n("/api/math-ontology/chapter-concepts"), before + 2);
+  assert.ok(q("concept-card-1"));
+  await unmount(); t.restore();
+});
+
+test("개념 이전: 네트워크 오류와 error 필드 없는 오류", async () => {
+  const t = await openT3();
+  await click("concept-transfer-1");
+  await click("concept-transfer-target-u2");
+  t.state.throwNet = true;
+  await click("concept-transfer-submit-1");
+  assert.equal(q("concept-transfer-error-1").textContent, "개념 이전 실패 (네트워크 오류)");
+  t.state.throwNet = false; t.state.status = 500;
+  await click("concept-transfer-submit-1");
+  assert.equal(q("concept-transfer-error-1").textContent, "개념 이전 실패 (HTTP 500)");
+  assert.ok(q("concept-transfer-panel-1"));
+  await unmount(); t.restore();
+});
