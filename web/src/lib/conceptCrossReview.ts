@@ -40,7 +40,8 @@ export type RunOutcome =
 // 서버는 끝날 때까지 공백을 보내다가 마지막에 JSON 을 보낸다. 모델을 부른 뒤의 오류는 200 의 본문에 error 로 온다.
 // JSON 이 없거나 잘렸으면 상태가 무엇이든 서버의 답이 아니다(중간 프록시의 오류 화면 등).
 export function readRun(status: number, text: string): RunOutcome {
-  if (status === 504) return { kind: "unknown", error: "HTTP 504" };
+  // 이 서버는 502·504 를 보내지 않는다. 중간 프록시의 답이면 본문이 JSON 이어도 단원은 실행 중일 수 있다.
+  if (status === 502 || status === 504) return { kind: "unknown", error: `HTTP ${status}` };
   let data: (CrossResult & { error?: unknown; reason?: unknown }) | null = null;
   try {
     data = JSON.parse(text);

@@ -45,7 +45,7 @@ test("readRun: 결과·실패·알 수 없음을 가른다", () => {
   assert.deepEqual(readRun(200, '  {"error":"모델 오류"}'), { kind: "failed", error: "모델 오류", missingKey: false });
   assert.deepEqual(readRun(409, '{"error":"이미 실행 중인 단원입니다."}'), { kind: "failed", error: "이미 실행 중인 단원입니다.", missingKey: false });
   assert.deepEqual(readRun(503, '{"error":"키 없음","reason":"missing_key"}'), { kind: "failed", error: "키 없음", missingKey: true });
-  for (const [status, text] of [[200, "   "], [200, '  {"unitId":"L4-H'], [200, "null"], [200, "{}"], [502, "<html>Bad Gateway</html>"], [504, ""], [504, '{"error":"timeout"}']] as const) {
+  for (const [status, text] of [[200, "   "], [200, '  {"unitId":"L4-H'], [200, "null"], [200, "{}"], [502, "<html>Bad Gateway</html>"], [502, '{"error":"bad gateway"}'], [504, ""], [504, '{"error":"timeout"}']] as const) {
     assert.equal(readRun(status, text).kind, "unknown", `${status} ${text}`);
   }
 });

@@ -340,7 +340,7 @@ export default function ConceptCrossPanel() {
             {progress.done}/{progress.total} 단원{progress.running && progress.current ? ` · ${progress.current}` : ""} — 승인 대기 {progress.pending}
             {undecided > 0 && <span className="font-semibold text-amber-400">, 미정 {undecided}</span>}
             {progress.failed.length > 0 && <span className="text-red-400"> · 실패 {progress.failed.length}단원</span>}
-            {!progress.running && <span className="text-gray-500"> · {progress.done < progress.total ? "중지됨" : "완료"}</span>}
+            {!progress.running && <span className="text-gray-500"> · {progress.halted || progress.done < progress.total ? "중지됨" : "완료"}</span>}
           </span>
         )}
         {unitsError && (
