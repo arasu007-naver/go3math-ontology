@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw, Upload } from "lucide-react";
+import { AlertCircle, ArrowRightLeft, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw, Upload } from "lucide-react";
 import MathView from "@/components/MathView";
+import ProblemConceptTransferPanel, {
+  type ProblemTransferSuccessPayload,
+} from "@/components/math-ontology/ProblemConceptTransferPanel";
 import UnitFormModal from "@/components/concept-examples/UnitFormModal";
 import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
 import { api } from "@/lib/api";
@@ -57,8 +60,19 @@ const FILTERS: { value: ExampleOwnerFilter; label: string }[] = [
   { value: "without", label: "예제 없음" },
 ];
 
-function CenterProblemCard({ problem, index }: { problem: ConceptProblemDTO; index: number }) {
+function CenterProblemCard({
+  problem,
+  index,
+  conceptId,
+  onTransferred,
+}: {
+  problem: ConceptProblemDTO;
+  index: number;
+  conceptId: number;
+  onTransferred: (r: ProblemTransferSuccessPayload) => void;
+}) {
   const [open, setOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   return (
     <article
       data-testid={`center-problem-card-${problem.id}`}
@@ -72,13 +86,25 @@ function CenterProblemCard({ problem, index }: { problem: ConceptProblemDTO; ind
       <div className="text-xs text-gray-100">
         <MathView text={problem.problemHtml} html className={HTML_CLASS} />
       </div>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="text-[11px] font-semibold text-sky-300 hover:text-sky-200"
-      >
-        {open ? "해답 접기" : "해답 펼치기"}
-      </button>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="text-[11px] font-semibold text-sky-300 hover:text-sky-200"
+        >
+          {open ? "해답 접기" : "해답 펼치기"}
+        </button>
+        <button
+          type="button"
+          data-testid={`center-problem-transfer-${problem.id}`}
+          aria-expanded={transferOpen}
+          onClick={() => setTransferOpen((v) => !v)}
+          className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-300 hover:text-violet-200"
+        >
+          <ArrowRightLeft className="h-3 w-3" />
+          개념 전이
+        </button>
+      </div>
       {open && (
         <div className="space-y-2 border-t border-white/10 pt-2 text-xs text-gray-200">
           {problem.answerHtml?.trim() && (
@@ -94,6 +120,18 @@ function CenterProblemCard({ problem, index }: { problem: ConceptProblemDTO; ind
             </div>
           )}
         </div>
+      )}
+      {transferOpen && (
+        <ProblemConceptTransferPanel
+          problemId={problem.id}
+          externalId={problem.externalId}
+          fromConceptId={conceptId}
+          onCancel={() => setTransferOpen(false)}
+          onTransferred={(r) => {
+            setTransferOpen(false);
+            onTransferred(r);
+          }}
+        />
       )}
     </article>
   );
@@ -887,6 +925,36 @@ export default function ConceptExamplesClient() {
     setCandidatesReload((n) => n + 1);
   };
 
+  const handleProblemTransferred = (r: ProblemTransferSuccessPayload) => {
+    setExamples((cur) =>
+      cur ? { ...cur, problems: cur.problems.filter((p) => p.id !== r.problemId) } : cur
+    );
+    setExamplesReload((n) => n + 1);
+    setConceptsMap((m) => {
+      const next: Record<string, OntologyConceptDTO[]> = {};
+      for (const [unitId, list] of Object.entries(m)) {
+        next[unitId] = list.map((c) =>
+          c.id === r.fromConceptId
+            ? { ...c, exampleCount: r.fromConceptExampleCount }
+            : c.id === r.toConceptId
+              ? { ...c, exampleCount: r.toConceptExampleCount }
+              : c
+        );
+      }
+      return next;
+    });
+    setSelected((cur) =>
+      cur && cur.concept.id === r.fromConceptId
+        ? { ...cur, concept: { ...cur.concept, exampleCount: r.fromConceptExampleCount } }
+        : cur
+    );
+    showToast(
+      r.edgeAction === "merged"
+        ? `문제 #${r.externalId}는 이미 '${r.toConceptTitle}'에 연결되어 있어 현재 개념에서만 연결을 해제했습니다.`
+        : `문제 #${r.externalId}를 '${r.toConceptTitle}' 개념으로 전이했습니다.`
+    );
+  };
+
   const exState = selected && examples?.conceptId === selected.concept.id ? examples : null;
   const exLoading = selected != null && exState == null;
   const candState = selected && candidates?.unitId === selected.chapterUnitId ? candidates : null;
@@ -1178,7 +1246,13 @@ export default function ConceptExamplesClient() {
                 <p className="text-xs text-gray-400">연결된 예제 문제가 없습니다.</p>
               )}
               {exState?.problems.map((p, i) => (
-                <CenterProblemCard key={p.id} problem={p} index={i} />
+                <CenterProblemCard
+                  key={`${selected.concept.id}-${p.id}`}
+                  problem={p}
+                  index={i}
+                  conceptId={selected.concept.id}
+                  onTransferred={handleProblemTransferred}
+                />
               ))}
             </>
           )}
