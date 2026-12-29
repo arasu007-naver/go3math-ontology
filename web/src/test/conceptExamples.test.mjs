@@ -1135,3 +1135,145 @@ test("UnitFormModal 원격 모드(local 없음): GET 한 번, unit-form-choice, 
   await act(async () => r.unmount());
   globalThis.fetch = savedFetch;
 });
+
+// ---- 예제 개념 전이 (CenterProblemCard) ----
+const setInput = (el, value) => act(async () => {
+  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(el, value);
+  el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+});
+
+async function withTransferMocks(fn) {
+  const savedFetch = globalThis.fetch;
+  const tposts = [];
+  const state = { status: 200, body: null };
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/search")) {
+      return new Response(JSON.stringify({ items: [{
+        conceptId: 1, title: "개념1", trackId: "basic", trackName: "기본 과정", subjectName: "수와 연산",
+        chapterName: "단원1", chapterId: "c1",
+      }] }));
+    }
+    if (url === "/api/math-ontology/problem-transfer") {
+      tposts.push(JSON.parse(init.body));
+      return new Response(JSON.stringify(state.status === 200 ? state.body : { error: "전이 실패!" }), { status: state.status });
+    }
+    return savedFetch(url, init);
+  };
+  const savedEx = exHandler;
+  try { await fn(tposts, state); } finally {
+    globalThis.fetch = savedFetch;
+    exHandler = savedEx;
+  }
+}
+
+async function submitTransfer() {
+  await click("center-problem-transfer-100");
+  await setInput(q("transfer-search-input-100"), "개념");
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  await click("transfer-target-concept-1");
+  await click("transfer-submit-100");
+}
+const okBody = (edgeAction) => ({
+  ok: true, problemId: 100, externalId: "E100", fromConceptId: 2, fromConceptTitle: "개념2",
+  toConceptId: 1, toConceptTitle: "개념1", edgeAction, fromConceptExampleCount: 7, toConceptExampleCount: 9,
+});
+
+test("예제 전이: 버튼 순서, 패널 토글, 해답 펼침과 독립, 후보/골라낸 카드에는 없음", async () => {
+  await open();
+  exHandler = async () => ({ problems: [{ ...prob(100), answerHtml: "<p>정답X</p>" }] });
+  await click("concept-select-2");
+  const row = [...q("center-problem-card-100").querySelectorAll("button")].map((b) => b.textContent.trim());
+  assert.deepEqual(row, ["해답 펼치기", "개념 전이"]);
+  assert.equal(q("center-problem-transfer-100").previousElementSibling.textContent, "해답 펼치기");
+  assert.equal(q("center-problem-transfer-100").parentElement, q("center-problem-transfer-100").previousElementSibling.parentElement);
+  assert.equal(q("center-problem-transfer-100").getAttribute("aria-expanded"), "false");
+  assert.equal(q("transfer-panel-100"), null);
+  await click("center-problem-transfer-100");
+  assert.ok(q("transfer-panel-100"));
+  assert.equal(q("center-problem-transfer-100").getAttribute("aria-expanded"), "true");
+  assert.equal(q("center-problem-card-100").querySelector("button").textContent, "해답 펼치기");
+  await click("center-problem-transfer-100");
+  assert.equal(q("transfer-panel-100"), null);
+  await click("center-problem-transfer-100");
+  await click("transfer-cancel-100");
+  assert.equal(q("transfer-panel-100"), null);
+  assert.equal(q("center-problem-transfer-100").getAttribute("aria-expanded"), "false");
+  // 독립: 해답 펼친 뒤에도 패널 토글
+  const sol = q("center-problem-card-100").querySelector("button");
+  await clickEl(sol);
+  assert.equal(sol.textContent, "해답 접기");
+  await click("center-problem-transfer-100");
+  assert.ok(q("transfer-panel-100"));
+  assert.equal(sol.textContent, "해답 접기");
+  await clickEl(sol);
+  assert.ok(q("transfer-panel-100"));
+  assert.equal(sol.textContent, "해답 펼치기");
+  await click("transfer-cancel-100");
+  // 후보/골라낸 카드에는 전이 버튼 없음
+  await click("pick-problem-101");
+  assert.ok(q("candidate-problem-101") && q("picked-problem-card-101"));
+  assert.equal(q("center-problem-transfer-101"), null);
+  assert.equal(q("concept-examples-right").querySelector('[data-testid^="center-problem-transfer"]'), null);
+  assert.ok(!/개념 전이/.test(q("concept-examples-right").textContent));
+  await unmount();
+});
+
+test("예제 전이: 제출 본문, 목록/헤더/트리 수 갱신, moved·merged 토스트", async () => {
+  for (const action of ["moved", "merged"]) {
+    await withTransferMocks(async (tposts, state) => {
+      await open();
+      exHandler = async () => ({ problems: [prob(100)] });
+      await click("concept-select-2");
+      assert.match(q("concept-examples-center").textContent, /예제 1개/);
+      state.body = okBody(action);
+      exHandler = async () => ({ problems: [] });
+      await submitTransfer();
+      assert.deepEqual(tposts, [{ problemId: 100, fromConceptId: 2, toConceptId: 1 }]);
+      assert.equal(q("center-problem-card-100"), null);
+      assert.equal(q("transfer-panel-100"), null);
+      assert.match(q("concept-examples-center").textContent, /예제 0개/);
+      assert.match(q("concept-card-2").textContent, /예제 7/);
+      assert.match(q("concept-card-1").textContent, /예제 9/);
+      assert.equal(
+        q("concept-examples-toast").textContent,
+        action === "moved"
+          ? "문제 #E100를 '개념1' 개념으로 전이했습니다."
+          : "문제 #E100는 이미 '개념1'에 연결되어 있어 현재 개념에서만 연결을 해제했습니다."
+      );
+      await unmount();
+    });
+  }
+});
+
+test("예제 전이: API 실패 시 오류 표시, 목록과 트리 수 불변", async () => {
+  await withTransferMocks(async (tposts, state) => {
+    await open();
+    exHandler = async () => ({ problems: [prob(100)] });
+    await click("concept-select-2");
+    const c1 = q("concept-card-1").textContent;
+    const c2 = q("concept-card-2").textContent;
+    state.status = 500;
+    await submitTransfer();
+    assert.equal(tposts.length, 1);
+    assert.match(q("transfer-error-100").textContent, /전이 실패!/);
+    assert.ok(q("center-problem-card-100"));
+    assert.ok(q("transfer-panel-100"));
+    assert.match(q("concept-examples-center").textContent, /예제 1개/);
+    assert.equal(q("concept-card-1").textContent, c1);
+    assert.equal(q("concept-card-2").textContent, c2);
+    assert.equal(q("concept-examples-toast"), null);
+    await unmount();
+  });
+});
+
+test("예제 전이: 선택 개념이 바뀌면 열린 패널이 사라진다", async () => {
+  await open();
+  exHandler = async () => ({ problems: [prob(100)] });
+  await click("concept-select-2");
+  await click("center-problem-transfer-100");
+  assert.ok(q("transfer-panel-100"));
+  await click("concept-select-3");
+  await click("concept-select-2");
+  assert.equal(q("transfer-panel-100"), null);
+  await unmount();
+});
