@@ -32,6 +32,7 @@
 - **LoginPage**: `web/src/app/login/page.tsx`
 - **MathOntologyPage**: `web/src/app/math-ontology/page.tsx` (별칭: 수학 온톨로지 페이지, 방사형 온톨로지 차트)
 - **ChapterQuestionsPage**: `web/src/app/chapter-questions/page.tsx` (별칭: 단원 문제 페이지)
+- **ConceptExamplesPage**: `web/src/app/concept-examples/page.tsx` (별칭: 개념 예제 페이지, 개념 습득 문제 고르기 3열 페이지)
 - **PlannerPage**: `web/src/app/planner/page.tsx` (별칭: 학습 플래너 페이지)
 - **MdViewerPage**: `web/src/app/md-viewer/page.tsx`
 - **Md2CartoonPage**: `web/src/app/md2cartoon/page.tsx` (별칭: MD 카툰 페이지)
@@ -56,6 +57,7 @@
 - **QuestionCard**: `web/src/components/math-ontology/QuestionCard.tsx` (별칭: 문제 카드, 해답 펼치기, 단계별 풀이, 문제 수정 요청, 단원 전이)
 - **DefaultPlayScriptDock**: `web/src/components/math-ontology/DefaultPlayScriptDock.tsx` (별칭: 단계별 스스로 풀이 Dock, 1/3 우측 Dock, 3슬롯 중앙 포커스)
 - **ChapterQuestionsClient**: `web/src/components/math-ontology/ChapterQuestionsClient.tsx` (별칭: 단원 문제 클라이언트, 단원 전이)
+- **ConceptExamplesClient**: `web/src/components/concept-examples/ConceptExamplesClient.tsx` (별칭: 개념 예제 클라이언트, 3열 개념 트리·예제 목록·골라낸 문제)
 - **PlannerClient**: `web/src/components/planner/PlannerClient.tsx` (별칭: 단원별 학습 플래너, 오늘 할 일)
 - **PlannerCreateForm**: `web/src/components/planner/PlannerCreateForm.tsx` (별칭: 단원 플래너 만들기, 플래너 미리보기)
 - **PlannerPlanCard**: `web/src/components/planner/PlannerPlanCard.tsx` (별칭: 단원 일정 카드, 밀린 항목 다시 배정)
