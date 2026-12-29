@@ -9,6 +9,7 @@ import {
   filterConceptsByOwner,
   togglePicked,
   type ExampleOwnerFilter,
+  buildConceptExamplesPrompt,
 } from "@/lib/conceptExamples";
 import type {
   ChapterConceptsResponse,
@@ -194,6 +195,15 @@ export default function ConceptExamplesClient() {
     fetchUnitConcepts(chapter.unitId, track.id);
   };
 
+  const copyConceptPrompt = async (concept: OntologyConceptDTO) => {
+    try {
+      await navigator.clipboard.writeText(buildConceptExamplesPrompt(concept.id, concept.title));
+      showToast(`개념 #${concept.id} 프롬프트를 복사했습니다.`);
+    } catch {
+      showToast("클립보드 복사에 실패했습니다.", true);
+    }
+  };
+
   const handleTransferred = (concept: OntologyConceptDTO, result: ConceptUnitTransferResult) => {
     setTransferOpenId(null);
     if (result.edge === "kept") {
@@ -339,8 +349,23 @@ export default function ConceptExamplesClient() {
           isSel ? "border-amber-400/70 ring-2 ring-amber-400/30 bg-amber-500/[0.06]" : "border-white/10 bg-white/[0.03]"
         }`}
       >
-        <div className="text-sm font-bold text-white">
-          <MathView text={concept.title} inline />
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1 text-sm font-bold text-white">
+            <MathView text={concept.title} inline />
+          </div>
+          <button
+            type="button"
+            data-testid={`concept-id-copy-${concept.id}`}
+            title={`개념 #${concept.id} 예제 찾기 프롬프트 복사`}
+            aria-label={`개념 #${concept.id} 예제 찾기 프롬프트 복사`}
+            onClick={(e) => {
+              e.stopPropagation();
+              void copyConceptPrompt(concept);
+            }}
+            className="shrink-0 ml-auto px-1.5 py-0.5 rounded-md border text-[10px] font-mono font-semibold border-sky-500/40 text-sky-300 hover:bg-sky-500/10"
+          >
+            #{concept.id}
+          </button>
         </div>
         {concept.statementHtml?.trim() && (
           <div className="max-h-[160px] overflow-y-auto text-xs text-gray-300">

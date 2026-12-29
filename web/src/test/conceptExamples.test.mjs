@@ -179,7 +179,7 @@ test("개념 이전: 버튼 순서, 패널 토글, 기타 단원 제외, 제출/
   };
   await open();
   const btns = [...q("concept-card-1").querySelectorAll("button")].map((b) => b.getAttribute("data-testid"));
-  assert.deepEqual(btns, ["concept-transfer-1", "concept-fix-1", "concept-select-1"]);
+  assert.deepEqual(btns, ["concept-id-copy-1", "concept-transfer-1", "concept-fix-1", "concept-select-1"]);
   await click("concept-transfer-1");
   assert.ok(q("concept-transfer-panel-1"));
   assert.equal(q("concept-transfer-1").getAttribute("aria-expanded"), "true");
@@ -349,4 +349,25 @@ test("개념 이전: 네트워크 오류와 error 필드 없는 오류", async (
   assert.equal(q("concept-transfer-error-1").textContent, "개념 이전 실패 (HTTP 500)");
   assert.ok(q("concept-transfer-panel-1"));
   await unmount(); t.restore();
+});
+
+test("ID 복사 버튼: 프롬프트 복사, 토스트, 실패, 선택/패널 불변", async () => {
+  await open();
+  const written = [];
+  const setClip = (v) => Object.defineProperty(globalThis.navigator, "clipboard", { value: v, configurable: true });
+  setClip({ writeText: async (t) => { written.push(t); } });
+  assert.equal(q("concept-id-copy-1").textContent, "#1");
+  await click("concept-id-copy-1");
+  assert.equal(written.length, 1);
+  assert.match(written[0], /^개념 #1 .*1\.json file로 작성하시오\.$/);
+  assert.equal(q("concept-examples-toast").textContent, "개념 #1 프롬프트를 복사했습니다.");
+  assert.equal(q("concept-select-1").getAttribute("aria-pressed"), "false");
+  assert.equal(q("concept-transfer-1").getAttribute("aria-expanded"), "false");
+  setClip({ writeText: async () => { throw new Error("denied"); } });
+  await click("concept-id-copy-1");
+  assert.equal(q("concept-examples-toast").textContent, "클립보드 복사에 실패했습니다.");
+  setClip(undefined);
+  await click("concept-id-copy-1");
+  assert.equal(q("concept-examples-toast").textContent, "클립보드 복사에 실패했습니다.");
+  await unmount();
 });
