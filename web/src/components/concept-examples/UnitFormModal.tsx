@@ -122,9 +122,9 @@ export default function UnitFormModal({ problem, conceptId, onClose, onSaved, lo
         role="dialog"
         aria-modal="true"
         data-testid="unit-form-modal"
-        className="flex max-h-full w-full max-w-3xl flex-col rounded-2xl border border-white/10 bg-gray-900 shadow-2xl"
+        className="flex h-[80vh] w-[80vw] flex-col rounded-2xl border border-white/10 bg-gray-900 shadow-2xl"
       >
-        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+        <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">
           <h2 className="text-sm font-bold text-white">문제 편집 #{problem.externalId}</h2>
           <button
             type="button"
@@ -137,7 +137,7 @@ export default function UnitFormModal({ problem, conceptId, onClose, onSaved, lo
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto space-y-2 px-4 py-3">
+        <div data-testid="unit-form-body" className="flex-1 min-h-0 overflow-y-auto space-y-2 px-4 py-3">
           {loading ? (
             <div className="text-xs text-gray-400">원본을 불러오는 중입니다…</div>
           ) : (
@@ -198,7 +198,7 @@ export default function UnitFormModal({ problem, conceptId, onClose, onSaved, lo
             </div>
           )}
         </div>
-        <div className="flex justify-end gap-2 border-t border-white/10 px-4 py-3 text-xs">
+        <div className="flex shrink-0 justify-end gap-2 border-t border-white/10 px-4 py-3 text-xs">
           <button
             type="button"
             data-testid="unit-form-cancel"

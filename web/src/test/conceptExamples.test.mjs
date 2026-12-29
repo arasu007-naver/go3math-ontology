@@ -1049,8 +1049,15 @@ test("import 골라낸 문제: 편집은 로컬 모달(서버 호출 없음), �
   assert.ok(q("unit-form-modal"));
   assert.equal(unitCalls.length, 0);
   const order = [...q("unit-form-modal").querySelectorAll("[data-testid]")].map((e) => e.getAttribute("data-testid"))
-    .filter((t) => t.startsWith("unit-form-") && !["unit-form-modal", "unit-form-close", "unit-form-cancel", "unit-form-submit", "unit-form-error"].includes(t));
+    .filter((t) => t.startsWith("unit-form-") && !["unit-form-modal", "unit-form-body", "unit-form-close", "unit-form-cancel", "unit-form-submit", "unit-form-error"].includes(t));
   assert.deepEqual(order, ["unit-form-statement-preview", "unit-form-statement", "unit-form-note-preview", "unit-form-note", "unit-form-answer"]);
+  assert.match(q("unit-form-modal").className, /w-\[80vw\]/);
+  assert.match(q("unit-form-modal").className, /h-\[80vh\]/);
+  assert.doesNotMatch(q("unit-form-modal").className, /max-w-3xl/);
+  assert.match(q("unit-form-body").className, /overflow-y-auto/);
+  assert.ok(q("unit-form-body").contains(q("unit-form-statement")));
+  assert.ok(!q("unit-form-body").contains(q("unit-form-submit")));
+  assert.ok(!q("unit-form-body").contains(q("unit-form-close")));
   assert.equal(q("unit-form-statement").value, "<div>문제1</div>");
   assert.equal(q("unit-form-note").value, "<div>풀이</div>");
   assert.equal(q("unit-form-answer").value, "3");
@@ -1083,4 +1090,46 @@ test("import 골라낸 문제: 편집은 로컬 모달(서버 호출 없음), �
   await unmount();
   globalThis.fetch = savedFetch;
   concepts = prevConcepts;
+});
+
+test("UnitFormModal 원격 모드(local 없음): GET 한 번, unit-form-choice, PUT 저장 성공/실패", async () => {
+  const savedFetch = globalThis.fetch;
+  const { default: UnitFormModal } = await import("@/components/concept-examples/UnitFormModal");
+  const gets = [];
+  const puts = [];
+  let putStatus = 500;
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/question-unit") && !init?.method) {
+      gets.push(url);
+      return new Response(JSON.stringify({ problemId: 101, legacyQuestionUnitId: 7, rawStatement: "원문", rawNoteStatement: "풀이", rawChoiceStatement: "①", answer: "3" }));
+    }
+    if (url === "/api/math-ontology/question-unit" && init.method === "PUT") {
+      puts.push(JSON.parse(init.body));
+      return putStatus === 200
+        ? new Response(JSON.stringify({ ok: true, problemId: 101, legacyQuestionUnitId: 7, kgSync: { updated: true }, cacheRefreshed: true, problem: { problemHtml: "<p>n</p>", solutionHtml: "s", answerHtml: "a" } }))
+        : new Response(JSON.stringify({ error: "X" }), { status: 500 });
+    }
+    return savedFetch(url, init);
+  };
+  const saved = [];
+  document.body.innerHTML = "<div id='r'></div>";
+  const r = createRoot(document.getElementById("r"));
+  await act(async () => r.render(React.createElement(UnitFormModal, {
+    problem: prob(101), conceptId: 1, onClose: () => {}, onSaved: (v) => saved.push(v),
+  })));
+  await settle();
+  assert.deepEqual(gets, ["/api/math-ontology/question-unit?problemId=101"]);
+  assert.ok(q("unit-form-choice"));
+  assert.equal(q("unit-form-choice").value, "①");
+  await click("unit-form-submit");
+  assert.equal(puts.length, 1);
+  assert.deepEqual(puts[0], { problemId: 101, conceptId: 1, rawStatement: "원문", rawNoteStatement: "풀이", rawChoiceStatement: "①", answer: "3" });
+  assert.equal(q("unit-form-error").textContent, "X");
+  assert.equal(saved.length, 0);
+  putStatus = 200;
+  await click("unit-form-submit");
+  assert.equal(puts.length, 2);
+  assert.equal(saved.length, 1);
+  await act(async () => r.unmount());
+  globalThis.fetch = savedFetch;
 });
