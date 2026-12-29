@@ -408,9 +408,21 @@ export default function ConceptExamplesClient() {
     fetchUnitConcepts(chapter.unitId, track.id);
   };
 
-  const copyConceptPrompt = async (concept: OntologyConceptDTO) => {
+  const copyConceptPrompt = async (
+    concept: OntologyConceptDTO,
+    subject: { name: string },
+    chapter: { name: string }
+  ) => {
     try {
-      await navigator.clipboard.writeText(buildConceptExamplesPrompt(concept.id, concept.title));
+      await navigator.clipboard.writeText(
+        buildConceptExamplesPrompt({
+          conceptId: concept.id,
+          subjectName: subject.name,
+          chapterName: chapter.name,
+          title: concept.title,
+          statementHtml: concept.statementHtml,
+        })
+      );
       showToast(`개념 #${concept.id} 프롬프트를 복사했습니다.`);
     } catch {
       showToast("클립보드 복사에 실패했습니다.", true);
@@ -933,7 +945,7 @@ export default function ConceptExamplesClient() {
               aria-label={`개념 #${concept.id} 예제 찾기 프롬프트 복사`}
               onClick={(e) => {
                 e.stopPropagation();
-                void copyConceptPrompt(concept);
+                void copyConceptPrompt(concept, subject, chapter);
               }}
               className="px-1.5 py-0.5 rounded-md border text-[10px] font-mono font-semibold border-sky-500/40 text-sky-300 hover:bg-sky-500/10"
             >

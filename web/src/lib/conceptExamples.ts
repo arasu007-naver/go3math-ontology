@@ -25,9 +25,50 @@ export function togglePicked<T extends { id: number }>(
   return { ...map, [conceptId]: cur.filter((p) => p.id !== problem.id) };
 }
 
-export function buildConceptExamplesPrompt(conceptId: number, title: string): string {
-  const id = String(conceptId);
-  return `개념 #${id} ${title.trim()}에 알맞은 문제를 찾아서 {conceptId: ${id}, examples:[{문제: ..., 풀이: ...}, {},..]}의 파일명은 ${id}.json file로 작성하시오.`;
+export function toPlainConceptText(html: string | null | undefined): string {
+  if (!html) return "";
+  return String(html)
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, "")
+    .replace(/<img\b[^>]*>/gi, "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/<br\s*\/?>|<\/(?:div|p|li|tr)\s*>/gi, " ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function buildConceptExamplesPrompt(input: {
+  conceptId: number;
+  subjectName: string;
+  chapterName: string;
+  title: string;
+  statementHtml: string | null | undefined;
+}): string {
+  const id = String(input.conceptId);
+  const unit = `${input.subjectName.trim()}>${input.chapterName.trim()}`;
+  const rawTitle = toPlainConceptText(input.title);
+  const rawStatement = Array.from(toPlainConceptText(input.statementHtml)).slice(0, 600).join("").trimEnd();
+  return [
+    "아래 개념에 알맞은 예제 문제를 첨부된 소스(md 파일)에서 찾아 JSON으로 작성하시오.",
+    "",
+    `- 개념 ID: ${id}`,
+    `- 단원: ${unit}`,
+    `- 개념 제목: ${rawTitle}`,
+    `- 개념 내용: ${rawStatement}`,
+    "",
+    "[추출 조건]",
+    "1. 반드시 첨부된 소스에 있는 문제만 원문 그대로 추출하고, 없는 문제를 새로 만들지 마시오.",
+    "2. 위 개념의 핵심 원리/공식을 직접 연습할 수 있는 문제만 선별하시오.",
+    `3. 결과는 파일명 ${id}.json 형식의 유효한 JSON으로만 출력하시오:`,
+    `{"conceptId": ${id}, "examples": [{"문제": "...", "풀이": "...", "정답": "..."}]}`,
+  ].join("\n");
 }
 
 export type ImportedExampleRawItem = {

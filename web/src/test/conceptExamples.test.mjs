@@ -366,7 +366,9 @@ test("ID 복사 버튼: 프롬프트 복사, 토스트, 실패, 선택/패널 �
   assert.equal(q("concept-id-copy-1").textContent, "#1");
   await click("concept-id-copy-1");
   assert.equal(written.length, 1);
-  assert.match(written[0], /^개념 #1 .*1\.json file로 작성하시오\.$/);
+  assert.ok(written[0].startsWith("아래 개념에 알맞은 예제 문제를 첨부된 소스(md 파일)에서 찾아 JSON으로 작성하시오."));
+  assert.match(written[0], /\n- 개념 ID: 1\n- 단원: [^\n>]+>[^\n]+\n/);
+  assert.ok(written[0].endsWith('{"conceptId": 1, "examples": [{"문제": "...", "풀이": "...", "정답": "..."}]}'));
   assert.equal(q("concept-examples-toast").textContent, "개념 #1 프롬프트를 복사했습니다.");
   assert.equal(q("concept-select-1").getAttribute("aria-pressed"), "false");
   assert.equal(q("concept-transfer-1").getAttribute("aria-expanded"), "false");
