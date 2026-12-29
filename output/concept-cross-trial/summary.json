@@ -1,0 +1,227 @@
+{
+  "dryRun": false,
+  "undecided": 0,
+  "units": [
+    {
+      "unitId": "L4-HCAL1-01",
+      "reused": false,
+      "candidates": 25,
+      "agreed": 5,
+      "jevNone": 3,
+      "undecided": 0,
+      "cycles": 0,
+      "redundant": 2
+    },
+    {
+      "unitId": "L4-HCAL1-03",
+      "reused": false,
+      "candidates": 42,
+      "agreed": 9,
+      "jevNone": 2,
+      "undecided": 0,
+      "cycles": 0,
+      "redundant": 8
+    },
+    {
+      "unitId": "L4-HCAL1-04",
+      "reused": false,
+      "candidates": 75,
+      "agreed": 15,
+      "jevNone": 4,
+      "undecided": 0,
+      "cycles": 0,
+      "redundant": 22
+    }
+  ],
+  "proposals": {
+    "agree": 18,
+    "jev": 21
+  },
+  "baseline": {
+    "gold": 22,
+    "found": 0
+  },
+  "recall": {
+    "gold": 22,
+    "found": 14,
+    "recall": 0.6363636363636364,
+    "missed": [
+      {
+        "unitId": "L4-HCAL1-01",
+        "src": 63,
+        "dst": 156,
+        "srcTitle": "인수정리를 이용한 인수분해",
+        "dstTitle": "여러 가지 꼴의 극한값 계산"
+      },
+      {
+        "unitId": "L4-HCAL1-01",
+        "src": 383,
+        "dst": 162,
+        "srcTitle": "부등식의 성질",
+        "dstTitle": "함수의 극한의 대소 관계"
+      },
+      {
+        "unitId": "L4-HCAL1-03",
+        "src": 156,
+        "dst": 166,
+        "srcTitle": "여러 가지 꼴의 극한값 계산",
+        "dstTitle": "평균변화율과 미분계수"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 970,
+        "dst": 171,
+        "srcTitle": "이차부등식과 이차함수의 그래프",
+        "dstTitle": "함수의 증가와 감소"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 959,
+        "dst": 178,
+        "srcTitle": "이차방정식과 이차함수의 관계",
+        "dstTitle": "방정식과 부등식에의 활용"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 373,
+        "dst": 476,
+        "srcTitle": "이차방정식의 근과 계수의 관계",
+        "dstTitle": "삼차함수의 극대와 극소의 차"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 951,
+        "dst": 476,
+        "srcTitle": "곱셈 공식의 변형",
+        "dstTitle": "삼차함수의 극대와 극소의 차"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 963,
+        "dst": 1042,
+        "srcTitle": "고차방정식의 풀이",
+        "dstTitle": "삼차함수와 사차함수의 그래프"
+      }
+    ]
+  },
+  "recallAgreedOnly": {
+    "gold": 22,
+    "found": 11,
+    "recall": 0.5,
+    "missed": [
+      {
+        "unitId": "L4-HCAL1-01",
+        "src": 63,
+        "dst": 156,
+        "srcTitle": "인수정리를 이용한 인수분해",
+        "dstTitle": "여러 가지 꼴의 극한값 계산"
+      },
+      {
+        "unitId": "L4-HCAL1-01",
+        "src": 999,
+        "dst": 158,
+        "srcTitle": "함수의 그래프",
+        "dstTitle": "함수의 극한과 수렴, 발산"
+      },
+      {
+        "unitId": "L4-HCAL1-01",
+        "src": 383,
+        "dst": 162,
+        "srcTitle": "부등식의 성질",
+        "dstTitle": "함수의 극한의 대소 관계"
+      },
+      {
+        "unitId": "L4-HCAL1-03",
+        "src": 156,
+        "dst": 166,
+        "srcTitle": "여러 가지 꼴의 극한값 계산",
+        "dstTitle": "평균변화율과 미분계수"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 970,
+        "dst": 171,
+        "srcTitle": "이차부등식과 이차함수의 그래프",
+        "dstTitle": "함수의 증가와 감소"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 323,
+        "dst": 1041,
+        "srcTitle": "우극한과 좌극한",
+        "dstTitle": "극대와 극소의 판정"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 959,
+        "dst": 178,
+        "srcTitle": "이차방정식과 이차함수의 관계",
+        "dstTitle": "방정식과 부등식에의 활용"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 423,
+        "dst": 414,
+        "srcTitle": "이계도함수",
+        "dstTitle": "속도와 가속도"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 373,
+        "dst": 476,
+        "srcTitle": "이차방정식의 근과 계수의 관계",
+        "dstTitle": "삼차함수의 극대와 극소의 차"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 951,
+        "dst": 476,
+        "srcTitle": "곱셈 공식의 변형",
+        "dstTitle": "삼차함수의 극대와 극소의 차"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 963,
+        "dst": 1042,
+        "srcTitle": "고차방정식의 풀이",
+        "dstTitle": "삼차함수와 사차함수의 그래프"
+      }
+    ]
+  },
+  "usage": {
+    "models": [
+      {
+        "model": "claude-sonnet-5-5",
+        "calls": 8,
+        "input": 127075,
+        "output": 1686
+      },
+      {
+        "model": "gemini-4-hydrogen",
+        "calls": 8,
+        "input": 78060,
+        "output": 63277
+      }
+    ],
+    "jevCalls": 51
+  },
+  "estimate": {
+    "units": 51,
+    "measuredUnits": 3,
+    "models": [
+      {
+        "model": "claude-sonnet-5-5",
+        "calls": 136,
+        "input": 2160275,
+        "output": 28662
+      },
+      {
+        "model": "gemini-4-hydrogen",
+        "calls": 136,
+        "input": 1327020,
+        "output": 1075709
+      }
+    ],
+    "jevCalls": 867
+  }
+}

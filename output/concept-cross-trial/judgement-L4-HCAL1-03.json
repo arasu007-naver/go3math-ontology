@@ -1,0 +1,210 @@
+{
+  "unitId": "L4-HCAL1-03",
+  "judgement": {
+    "unitId": "L4-HCAL1-03",
+    "candidates": 42,
+    "agreed": [
+      [
+        79,
+        166
+      ],
+      [
+        158,
+        166
+      ],
+      [
+        159,
+        168
+      ],
+      [
+        163,
+        168
+      ],
+      [
+        58,
+        170
+      ],
+      [
+        365,
+        410
+      ],
+      [
+        159,
+        410
+      ],
+      [
+        79,
+        411
+      ],
+      [
+        81,
+        411
+      ]
+    ],
+    "review": [
+      {
+        "edge": [
+          115,
+          166
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          999,
+          166
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          159,
+          166
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          323,
+          166
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          158,
+          168
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          323,
+          168
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          1038,
+          168
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          57,
+          170
+        ],
+        "gemini": true,
+        "claude": false
+      },
+      {
+        "edge": [
+          158,
+          170
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          359,
+          410
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          156,
+          410
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          999,
+          411
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          158,
+          423
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          115,
+          1039
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          156,
+          1039
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          158,
+          1039
+        ],
+        "gemini": false,
+        "claude": true
+      }
+    ],
+    "jevNone": 2,
+    "undecided": 0
+  },
+  "usage": [
+    {
+      "model": "claude-sonnet-5-5",
+      "input": 5192,
+      "output": 252
+    },
+    {
+      "model": "gemini-4-hydrogen",
+      "input": 3752,
+      "output": 4483
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "input": 34398,
+      "output": 285
+    },
+    {
+      "model": "gemini-4-hydrogen",
+      "input": 20744,
+      "output": 12878
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "input": 4966,
+      "output": 21
+    },
+    {
+      "model": "gemini-4-hydrogen",
+      "input": 2962,
+      "output": 1136
+    }
+  ],
+  "jevCalls": 18
+}
