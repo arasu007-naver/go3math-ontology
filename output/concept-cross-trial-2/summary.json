@@ -1,0 +1,185 @@
+{
+  "dryRun": false,
+  "undecided": 0,
+  "units": [
+    {
+      "unitId": "L4-HCAL1-01",
+      "reused": false,
+      "candidates": 50,
+      "agreed": 5,
+      "jevNone": 7,
+      "undecided": 0,
+      "cycles": 0,
+      "redundant": 4
+    },
+    {
+      "unitId": "L4-HCAL1-03",
+      "reused": false,
+      "candidates": 51,
+      "agreed": 7,
+      "jevNone": 5,
+      "undecided": 0,
+      "cycles": 0,
+      "redundant": 14
+    },
+    {
+      "unitId": "L4-HCAL1-04",
+      "reused": false,
+      "candidates": 179,
+      "agreed": 32,
+      "jevNone": 13,
+      "undecided": 0,
+      "cycles": 0,
+      "redundant": 38
+    }
+  ],
+  "proposals": {
+    "agree": 25,
+    "jev": 16
+  },
+  "baseline": {
+    "gold": 22,
+    "found": 0
+  },
+  "recall": {
+    "gold": 22,
+    "found": 18,
+    "recall": 0.8181818181818182,
+    "missed": [
+      {
+        "unitId": "L4-HCAL1-01",
+        "src": 383,
+        "dst": 162,
+        "srcTitle": "부등식의 성질",
+        "dstTitle": "함수의 극한의 대소 관계",
+        "stage": "JEV 제외"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 970,
+        "dst": 171,
+        "srcTitle": "이차부등식과 이차함수의 그래프",
+        "dstTitle": "함수의 증가와 감소",
+        "stage": "두 모델 모두 제외"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 959,
+        "dst": 178,
+        "srcTitle": "이차방정식과 이차함수의 관계",
+        "dstTitle": "방정식과 부등식에의 활용",
+        "stage": "JEV 제외"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 951,
+        "dst": 476,
+        "srcTitle": "곱셈 공식의 변형",
+        "dstTitle": "삼차함수의 극대와 극소의 차",
+        "stage": "두 모델 모두 제외"
+      }
+    ]
+  },
+  "recallByCourse": [
+    {
+      "course": "CM1",
+      "gold": 7,
+      "found": 3
+    },
+    {
+      "course": "CM2",
+      "gold": 5,
+      "found": 5
+    },
+    {
+      "course": "CAL1",
+      "gold": 10,
+      "found": 10
+    }
+  ],
+  "recallAgreedOnly": {
+    "gold": 22,
+    "found": 16,
+    "recall": 0.7272727272727273,
+    "missed": [
+      {
+        "unitId": "L4-HCAL1-01",
+        "src": 63,
+        "dst": 156,
+        "srcTitle": "인수정리를 이용한 인수분해",
+        "dstTitle": "여러 가지 꼴의 극한값 계산"
+      },
+      {
+        "unitId": "L4-HCAL1-01",
+        "src": 383,
+        "dst": 162,
+        "srcTitle": "부등식의 성질",
+        "dstTitle": "함수의 극한의 대소 관계"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 970,
+        "dst": 171,
+        "srcTitle": "이차부등식과 이차함수의 그래프",
+        "dstTitle": "함수의 증가와 감소"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 959,
+        "dst": 178,
+        "srcTitle": "이차방정식과 이차함수의 관계",
+        "dstTitle": "방정식과 부등식에의 활용"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 423,
+        "dst": 414,
+        "srcTitle": "이계도함수",
+        "dstTitle": "속도와 가속도"
+      },
+      {
+        "unitId": "L4-HCAL1-04",
+        "src": 951,
+        "dst": 476,
+        "srcTitle": "곱셈 공식의 변형",
+        "dstTitle": "삼차함수의 극대와 극소의 차"
+      }
+    ]
+  },
+  "usage": {
+    "models": [
+      {
+        "model": "claude-sonnet-5-5",
+        "calls": 12,
+        "input": 248170,
+        "output": 2353
+      },
+      {
+        "model": "gemini-4-hydrogen",
+        "calls": 12,
+        "input": 151547,
+        "output": 152690
+      }
+    ],
+    "jevCalls": 78
+  },
+  "estimate": {
+    "units": 51,
+    "measuredUnits": 3,
+    "models": [
+      {
+        "model": "claude-sonnet-5-5",
+        "calls": 204,
+        "input": 4218890,
+        "output": 40001
+      },
+      {
+        "model": "gemini-4-hydrogen",
+        "calls": 204,
+        "input": 2576299,
+        "output": 2595730
+      }
+    ],
+    "jevCalls": 1326
+  }
+}

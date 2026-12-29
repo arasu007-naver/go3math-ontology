@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { PoolClient } from "pg";
 import { compareEdges, dropCycles, parseEdges, toEdge, type Dispute, type Edge, type Verdict } from "@/lib/conceptOrder";
 import { stripHtml } from "./legacyDb";
 import { pool } from "./l2oPool";
@@ -10,20 +11,33 @@ import { postJson, withRetry } from "./selectors/common";
 
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-4-argon";
-const JEV_URL = process.env.JEV_API_URL || "https://api.typesafe.ai/v1/systemone";
+export const JEV_URL = process.env.JEV_API_URL || "https://api.typesafe.ai/v1/systemone";
 const TIMEOUT_MS = 120000;
-const STATEMENT_MAX = 1500;
-const JEV_CONCURRENCY = 4;
+export const STATEMENT_MAX = 1500;
+export const JEV_CONCURRENCY = 4;
+
+export type Usage = { model: string; input: number; output: number };
+
+// 응답 형식 안내. conceptCross 의 프롬프트도 함께 쓴다.
+export const JSON_FORMAT = `반드시 아래 JSON만 출력하세요(설명 문장, 코드블록 금지):
+{"edges":[{"before":<번호>,"after":<번호>}]}
+선후관계가 없으면 {"edges":[]}`;
 
 const SYSTEM_PROMPT = `당신은 한국 2022 개정 수학 교육과정 전문가입니다. 한 단원에 속한 개념 목록을 보고 개념 사이의 직접적인 선후관계(선수 학습 관계)를 추출하세요.
 - "before 를 먼저 배워야 after 를 배울 수 있다"가 분명한 관계만 넣으세요.
 - 다른 개념을 거쳐 이어지는 간접 관계는 넣지 마세요(A→B, B→C 가 있으면 A→C 는 제외).
 - 순환이 생기면 안 됩니다. 번호는 목록에 있는 번호만 쓰세요.
-반드시 아래 JSON만 출력하세요(설명 문장, 코드블록 금지):
-{"edges":[{"before":<번호>,"after":<번호>}]}
-선후관계가 없으면 {"edges":[]}`;
+${JSON_FORMAT}`;
 
 type Concept = { id: number; title: string; statement: string };
+
+// 사용량이 없는 응답은 0 으로 세면 비용이 작아 보이므로 알리지 않고 경고만 남긴다.
+function report<T>(onUsage: ((u: Usage) => void) | undefined, model: string, used: T | undefined, count: (u: T) => [number, number]): void {
+  if (!onUsage) return;
+  if (!used) return console.warn(`${model} 응답에 토큰 사용량이 없어 집계에서 뺍니다.`);
+  const [input, output] = count(used);
+  onUsage({ model, input, output });
+}
 
 export async function listOrderUnits(): Promise<{ unitId: string; path: string; concepts: number }[]> {
   const [r, paths] = await Promise.all([
@@ -35,7 +49,7 @@ export async function listOrderUnits(): Promise<{ unitId: string; path: string; 
   return r.rows.map((x) => ({ unitId: x.unit_id, path: paths.get(x.unit_id) ?? x.unit_id, concepts: x.n }));
 }
 
-async function askClaude(user: string): Promise<string> {
+export async function askClaude(user: string, system = SYSTEM_PROMPT, onUsage?: (u: Usage) => void): Promise<string> {
   const client = new Anthropic({ maxRetries: 3, timeout: TIMEOUT_MS });
   const res = await client.messages.create({
     model: CLAUDE_MODEL,
@@ -62,13 +76,14 @@ async function askClaude(user: string): Promise<string> {
         },
       },
     },
-    system: SYSTEM_PROMPT,
+    system,
     messages: [{ role: "user", content: user }],
   });
+  report(onUsage, CLAUDE_MODEL, res.usage, (u) => [u.input_tokens, u.output_tokens]);
   return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
 }
 
-async function askGemini(user: string): Promise<string> {
+export async function askGemini(user: string, system = SYSTEM_PROMPT, onUsage?: (u: Usage) => void): Promise<string> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY 가 설정되지 않았습니다.");
   const res = (await withRetry(() =>
@@ -76,7 +91,7 @@ async function askGemini(user: string): Promise<string> {
       `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
       { "x-goog-api-key": key },
       {
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        systemInstruction: { parts: [{ text: system }] },
         contents: [{ role: "user", parts: [{ text: user }] }],
         generationConfig: {
           temperature: 0,
@@ -95,7 +110,11 @@ async function askGemini(user: string): Promise<string> {
       },
       TIMEOUT_MS
     )
-  )) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  )) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
+  };
+  report(onUsage, GEMINI_MODEL, res.usageMetadata, (u) => [u.promptTokenCount ?? 0, (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0)]);
   return res.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
 }
 
@@ -128,6 +147,10 @@ async function askJev(unitPath: string, a: Concept, b: Concept, d: Dispute): Pro
     return null;
   }
 }
+
+// 관계 표를 읽고 고치는 동안 다른 저장·승인(conceptCross 포함)이 끼어들지 못하게 한다. 트랜잭션이 끝나면 풀린다.
+export const lockPrerequisites = (db: Pick<PoolClient, "query">) =>
+  db.query("SELECT pg_advisory_xact_lock(hashtext('kg.concept_prerequisites'))");
 
 export type OrderResult = {
   unitId: string;
@@ -193,6 +216,7 @@ export async function orderUnit(unitId: string): Promise<OrderResult> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    await lockPrerequisites(client);
     await client.query(
       `DELETE FROM kg.concept_prerequisites WHERE judged_by LIKE 'concept-order:%' AND src_concept_id = ANY($1::bigint[]) AND dst_concept_id = ANY($1::bigint[])`,
       [ids]

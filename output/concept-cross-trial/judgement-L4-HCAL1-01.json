@@ -1,0 +1,80 @@
+{
+  "unitId": "L4-HCAL1-01",
+  "judgement": {
+    "unitId": "L4-HCAL1-01",
+    "candidates": 25,
+    "agreed": [
+      [
+        58,
+        156
+      ],
+      [
+        365,
+        156
+      ],
+      [
+        392,
+        156
+      ],
+      [
+        1003,
+        156
+      ],
+      [
+        115,
+        158
+      ]
+    ],
+    "review": [
+      {
+        "edge": [
+          999,
+          158
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          115,
+          323
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          999,
+          323
+        ],
+        "gemini": false,
+        "claude": true
+      }
+    ],
+    "jevNone": 3,
+    "undecided": 0
+  },
+  "usage": [
+    {
+      "model": "claude-sonnet-5-5",
+      "input": 4929,
+      "output": 175
+    },
+    {
+      "model": "gemini-4-hydrogen",
+      "input": 3567,
+      "output": 3050
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "input": 18994,
+      "output": 131
+    },
+    {
+      "model": "gemini-4-hydrogen",
+      "input": 11648,
+      "output": 5049
+    }
+  ],
+  "jevCalls": 6
+}

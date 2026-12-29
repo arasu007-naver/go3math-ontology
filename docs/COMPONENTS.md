@@ -54,6 +54,7 @@
 - **BookBars**: `web/src/components/BookBars.tsx`
 - **GraphForm**: `web/src/components/GraphForm.tsx`
 - **MathView**: `web/src/components/MathView.tsx`
+- **ConceptCrossPanel**: `web/src/components/ConceptCrossPanel.tsx` (별칭: 단원 간 개념 연결 패널, 단원 간 선수관계 실행·승인 목록)
 - **QuestionCard**: `web/src/components/math-ontology/QuestionCard.tsx` (별칭: 문제 카드, 해답 펼치기, 단계별 풀이, 문제 수정 요청, 단원 전이)
 - **DefaultPlayScriptDock**: `web/src/components/math-ontology/DefaultPlayScriptDock.tsx` (별칭: 단계별 스스로 풀이 Dock, 1/3 우측 Dock, 3슬롯 중앙 포커스)
 - **ChapterQuestionsClient**: `web/src/components/math-ontology/ChapterQuestionsClient.tsx` (별칭: 단원 문제 클라이언트, 단원 전이)
@@ -163,6 +164,13 @@
 - **db-setup-problems**: `web/scripts/db-setup-problems.mjs` (별칭: 문제·계층구조 1·2 스키마 DDL 적용)
 - **planner-schema.sql**: `web/db/planner-schema.sql` (별칭: 플래너 테이블, planner.plan, planner.plan_item, planner.unit_rule, planner.calendar_feed)
 - **db-setup-planner**: `web/scripts/db-setup-planner.mjs` (별칭: 플래너 스키마 DDL 적용)
+- **concept-cross-schema.sql**: `web/db/concept-cross-schema.sql` (별칭: 단원 간 선수관계 검토 테이블, kg.concept_prerequisite_reviews)
+- **db-setup-concept-cross**: `web/scripts/db-setup-concept-cross.mjs` (별칭: 단원 간 선수관계 스키마 DDL 적용)
+- **concept-cross-gold.json**: `web/db/concept-cross-gold.json` (별칭: 단원 간 선수관계 정답)
+- **concept-cross-trial**: `web/scripts/concept-cross-trial.ts` (별칭: 단원 간 선수관계 시험 적용 CLI)
+- **concept-cross-import-scores**: `web/scripts/concept-cross-import-scores.ts` (별칭: 단원 간 선수관계 채점 가져오기 CLI)
+- **concept-cross-trial 1차 결과**: `output/concept-cross-trial/` (별칭: 단원 간 선수관계 1차 시험 결과)
+- **concept-cross-trial 2차 결과**: `output/concept-cross-trial-2/` (별칭: 단원 간 선수관계 재시험 결과, 채점 score.html)
 - **db-setup-default-play-script**: `web/scripts/db-setup-default-play-script.mjs` (별칭: MariaDB default_play_script DDL 적용, `web/db/default-play-script-mariadb.sql`)
 - **db-import-middle-kg**: `web/scripts/db-import-middle-kg.ts` (별칭: 중등 3종 통합 온톨로지 MariaDB·KG 적재)
 - **db-import-high-kg**: `web/scripts/db-import-high-kg.ts` (별칭: 고등 교재 문제집 KG 적재)
@@ -400,6 +408,7 @@
 - **postprocess-default-play-script CLI**: `web/scripts/postprocess-default-play-script.mjs` (별칭: 도입부 무손실 후처리 보정)
 - **solutionChunker**: `web/scripts/lib/solutionChunker.mjs` (별칭: tokenizeSolution, validateSolutionChunks, buildJevQualityBody)
 - **refreshKgCache**: `web/scripts/lib/refreshKgCache.mjs` (별칭: 스크립트 커밋 뒤 KG 캐시 무효화)
+- **dbTarget**: `web/scripts/lib/dbTarget.mjs` (별칭: 스크립트가 쓰기 전에 알리는 대상 DB)
 - **refreshKgCacheTest**: `web/scripts/lib/refreshKgCache.test.mjs`
 - **solutionChunkerTest**: `web/scripts/lib/solutionChunker.test.mjs`
 - **defaultPlayScript**: `web/src/lib/server/defaultPlayScript.ts` (별칭: getDefaultPlayScript, MariaDB default_play_script 조회)
@@ -409,6 +418,10 @@
 - **agentTemplates**: `web/src/lib/server/agentTemplates.ts`
 - **dictionaryPipeline**: `web/src/lib/server/dictionaryPipeline.ts`
 - **serverConceptOrder**: `web/src/lib/server/conceptOrder.ts`
+- **serverConceptCross**: `web/src/lib/server/conceptCross.ts`
+- **conceptCrossHandlers**: `web/src/lib/server/conceptCrossHandlers.ts` (별칭: 단원 간 선수관계 요청 검증·승인 트랜잭션)
+- **conceptCrossRoute**: `web/src/app/api/concept-cross/route.ts` (별칭: 단원 간 개념 연결 실행 API)
+- **conceptCrossReviewsRoute**: `web/src/app/api/concept-cross/reviews/route.ts` (별칭: 단원 간 선수관계 승인·거절·되돌리기 API)
 - **auth**: `web/src/lib/server/auth.ts`
 - **session**: `web/src/lib/server/session.ts`
 - **instagramOAuth**: `web/src/lib/server/instagramOAuth.ts` (별칭: Instagram OAuth 서버 헬퍼, fetchInstagramAccounts)
@@ -432,6 +445,9 @@
 - **bookIndicesFile**: `web/src/lib/bookIndicesFile.ts`
 - **comicPrompts**: `web/src/lib/comicPrompts.ts`
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`
+- **conceptCross**: `web/src/lib/conceptCross.ts`
+- **conceptCrossReview**: `web/src/lib/conceptCrossReview.ts` (별칭: 승인 목록 묶기·합치기·이름표)
+- **conceptCrossTrial**: `web/src/lib/conceptCrossTrial.ts` (별칭: 시험 적용 인자·CSV·요약)
 - **textbookQa**: `web/src/lib/textbookQa.ts`
 - **highKgProblems**: `web/src/lib/highKgProblems.ts` (별칭: 고등 교재 문제 정제·적재 계획)
 - **mathjaxHtml**: `web/src/lib/mathjaxHtml.ts` (별칭: Markdown→MathJax HTML 변환 및 MathJaxWrapper 검증기)
@@ -515,6 +531,8 @@
 - **중·고등 수학 통합 온톨로지(계층구조 1·2) Knowledge Graph DB 설계**: `docs/superpowers/specs/2026-12-25-middle-kg-problems-design.md`
 - **개념·문제 하이브리드 렌더링(서버사이드 MathJax SVG + Azure Blob 이미지 링크) 설계**: `docs/superpowers/specs/2026-12-27-math-render-svg-azure-image-design.md`
 - **단원별 학습 플래너 설계**: `docs/superpowers/specs/2026-12-27-unit-planner-design.md`
+- **단원을 넘는 개념 선수관계 설계**: `docs/superpowers/specs/2026-12-27-cross-unit-concept-prereqs-design.md`
+- **단원을 넘는 개념 선수관계 Implementation Plan**: `docs/superpowers/plans/2026-12-27-cross-unit-concept-prereqs.md`
 - **교과서 문답 → KG 개념 반영 Implementation Plan**: `docs/superpowers/plans/2026-12-20-textbook-qa-concepts.md`
 - **교과서 문답 분류 검토표**: `docs/textbook-qa-review.csv`
 - **실행 가이드: NotebookLM 단원 콘텐츠 자동화**: `specs/execution-spec.md`

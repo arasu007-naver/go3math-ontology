@@ -1,0 +1,958 @@
+{
+  "unitId": "L4-HCAL1-03",
+  "criteria": "2c9e21fa1eff",
+  "judgement": {
+    "unitId": "L4-HCAL1-03",
+    "candidates": 51,
+    "agreed": [
+      [
+        156,
+        166
+      ],
+      [
+        158,
+        166
+      ],
+      [
+        323,
+        168
+      ],
+      [
+        163,
+        168
+      ],
+      [
+        365,
+        410
+      ],
+      [
+        159,
+        410
+      ],
+      [
+        79,
+        411
+      ]
+    ],
+    "review": [
+      {
+        "edge": [
+          115,
+          166
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          999,
+          166
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          79,
+          166
+        ],
+        "gemini": true,
+        "claude": false
+      },
+      {
+        "edge": [
+          159,
+          166
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          158,
+          168
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          1038,
+          168
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          58,
+          170
+        ],
+        "gemini": true,
+        "claude": false
+      },
+      {
+        "edge": [
+          158,
+          170
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          362,
+          410
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          359,
+          410
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          156,
+          410
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          158,
+          410
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          999,
+          411
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          158,
+          423
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          115,
+          1039
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          156,
+          1039
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          158,
+          1039
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          159,
+          1039
+        ],
+        "gemini": false,
+        "claude": true
+      }
+    ],
+    "jevNone": 5,
+    "undecided": 0,
+    "trace": [
+      {
+        "edge": [
+          362,
+          166
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          365,
+          166
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          115,
+          166
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          999,
+          166
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          76,
+          166
+        ],
+        "found": {
+          "gemini": false,
+          "claude": true
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          79,
+          166
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": true,
+          "claude": false
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          156,
+          166
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": true,
+          "claude": true
+        }
+      },
+      {
+        "edge": [
+          158,
+          166
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": true,
+          "claude": true
+        }
+      },
+      {
+        "edge": [
+          159,
+          166
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          323,
+          166
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          301,
+          168
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          156,
+          168
+        ],
+        "found": {
+          "gemini": false,
+          "claude": true
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          158,
+          168
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          160,
+          168
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": false
+      },
+      {
+        "edge": [
+          323,
+          168
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": true,
+          "claude": true
+        }
+      },
+      {
+        "edge": [
+          163,
+          168
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": true,
+          "claude": true
+        }
+      },
+      {
+        "edge": [
+          1038,
+          168
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          57,
+          170
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          362,
+          170
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": false
+      },
+      {
+        "edge": [
+          58,
+          170
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": true,
+          "claude": false
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          363,
+          170
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          365,
+          170
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": false
+      },
+      {
+        "edge": [
+          952,
+          170
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": false
+      },
+      {
+        "edge": [
+          156,
+          170
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          158,
+          170
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          56,
+          410
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          362,
+          410
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          365,
+          410
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": true,
+          "claude": true
+        }
+      },
+      {
+        "edge": [
+          952,
+          410
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          359,
+          410
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          1006,
+          410
+        ],
+        "found": {
+          "gemini": false,
+          "claude": true
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          156,
+          410
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          158,
+          410
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          159,
+          410
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": true,
+          "claude": true
+        }
+      },
+      {
+        "edge": [
+          371,
+          411
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          963,
+          411
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          999,
+          411
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          79,
+          411
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": true,
+          "claude": true
+        }
+      },
+      {
+        "edge": [
+          80,
+          411
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          81,
+          411
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": true,
+          "claude": false
+        },
+        "jev": false
+      },
+      {
+        "edge": [
+          89,
+          411
+        ],
+        "found": {
+          "gemini": false,
+          "claude": true
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          362,
+          423
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          359,
+          423
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          156,
+          423
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          158,
+          423
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          362,
+          1039
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          365,
+          1039
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": false
+        }
+      },
+      {
+        "edge": [
+          115,
+          1039
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          156,
+          1039
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          158,
+          1039
+        ],
+        "found": {
+          "gemini": true,
+          "claude": false
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      },
+      {
+        "edge": [
+          159,
+          1039
+        ],
+        "found": {
+          "gemini": true,
+          "claude": true
+        },
+        "verified": {
+          "gemini": false,
+          "claude": true
+        },
+        "jev": true
+      }
+    ]
+  },
+  "usage": [
+    {
+      "model": "claude-sonnet-5-5",
+      "input": 5312,
+      "output": 318
+    },
+    {
+      "model": "gemini-4-hydrogen",
+      "input": 3806,
+      "output": 6154
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "input": 35005,
+      "output": 252
+    },
+    {
+      "model": "gemini-4-hydrogen",
+      "input": 21108,
+      "output": 14141
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "input": 14639,
+      "output": 65
+    },
+    {
+      "model": "gemini-4-hydrogen",
+      "input": 8695,
+      "output": 11075
+    }
+  ],
+  "jevCalls": 23
+}

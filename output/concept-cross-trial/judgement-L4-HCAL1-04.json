@@ -1,0 +1,290 @@
+{
+  "unitId": "L4-HCAL1-04",
+  "judgement": {
+    "unitId": "L4-HCAL1-04",
+    "candidates": 75,
+    "agreed": [
+      [
+        1039,
+        171
+      ],
+      [
+        411,
+        172
+      ],
+      [
+        346,
+        173
+      ],
+      [
+        1038,
+        173
+      ],
+      [
+        168,
+        173
+      ],
+      [
+        346,
+        177
+      ],
+      [
+        411,
+        325
+      ],
+      [
+        1039,
+        414
+      ],
+      [
+        1039,
+        415
+      ],
+      [
+        423,
+        427
+      ],
+      [
+        423,
+        429
+      ],
+      [
+        410,
+        476
+      ],
+      [
+        81,
+        1040
+      ],
+      [
+        411,
+        1040
+      ],
+      [
+        1039,
+        1041
+      ]
+    ],
+    "review": [
+      {
+        "edge": [
+          410,
+          171
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          1039,
+          172
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          161,
+          173
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          166,
+          173
+        ],
+        "gemini": true,
+        "claude": false
+      },
+      {
+        "edge": [
+          1039,
+          173
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          161,
+          175
+        ],
+        "gemini": true,
+        "claude": false
+      },
+      {
+        "edge": [
+          166,
+          175
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          161,
+          177
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          1039,
+          177
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          410,
+          178
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          1039,
+          178
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          79,
+          325
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          1039,
+          325
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          423,
+          413
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          1039,
+          413
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          166,
+          414
+        ],
+        "gemini": true,
+        "claude": false
+      },
+      {
+        "edge": [
+          423,
+          414
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          1039,
+          427
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          1039,
+          476
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          410,
+          1042
+        ],
+        "gemini": true,
+        "claude": false
+      },
+      {
+        "edge": [
+          1039,
+          1042
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          410,
+          1043
+        ],
+        "gemini": false,
+        "claude": true
+      },
+      {
+        "edge": [
+          1039,
+          1043
+        ],
+        "gemini": false,
+        "claude": true
+      }
+    ],
+    "jevNone": 4,
+    "undecided": 0
+  },
+  "usage": [
+    {
+      "model": "claude-sonnet-5-5",
+      "input": 5510,
+      "output": 362
+    },
+    {
+      "model": "gemini-4-hydrogen",
+      "input": 3984,
+      "output": 4175
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "input": 29039,
+      "output": 285
+    },
+    {
+      "model": "gemini-4-hydrogen",
+      "input": 17071,
+      "output": 20569
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "input": 24047,
+      "output": 175
+    },
+    {
+      "model": "gemini-4-hydrogen",
+      "input": 14332,
+      "output": 11937
+    }
+  ],
+  "jevCalls": 27
+}
