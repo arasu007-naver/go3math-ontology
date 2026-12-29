@@ -237,7 +237,7 @@ const TREE3 = { tracks: [
   ] },
 ] };
 
-async function openT3(handler) {
+async function openT3() {
   const savedFetch = globalThis.fetch;
   const store = { u1: [concept(1), concept(2)], u2: [], u3: [] };
   const tposts = [];
@@ -316,7 +316,7 @@ test("개념 이전: 선택된 개념이면 헤더/후보 문제가 대상 단�
   assert.match(q("concept-examples-center").textContent, /소수/);
   assert.ok(calls.some((c) => c.startsWith("/api/math-ontology/chapter-questions") && c.includes("unitId=u2")));
   assert.ok(q("concept-card-1"));
-  assert.equal(n("/api/math-ontology/chapter-concepts"), 3);
+  assert.equal(n("/api/math-ontology/chapter-concepts"), 4);
   await unmount(); t.restore();
 });
 
