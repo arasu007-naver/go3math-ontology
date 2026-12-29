@@ -22,6 +22,10 @@ import type {
   OntologyTreeResponse,
 } from "@/lib/mathOntology";
 import type { ConceptProblemDTO } from "@/lib/server/kgGraphQueries";
+import {
+  ConceptUnitTransferPanel,
+  type ConceptUnitTransferResult,
+} from "./ConceptUnitTransferPanel";
 
 type SelectedConcept = {
   concept: OntologyConceptDTO;
@@ -97,6 +101,7 @@ export default function ConceptExamplesClient() {
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [selected, setSelected] = useState<SelectedConcept | null>(null);
+  const [transferOpenId, setTransferOpenId] = useState<number | null>(null);
 
   const [examples, setExamples] = useState<{
     conceptId: number;
@@ -150,14 +155,11 @@ export default function ConceptExamplesClient() {
       return next;
     });
 
-  const toggleChapter = (chapter: OntologyChapterDTO, track: OntologyTrackDTO) => {
-    toggleNode(`chapter:${chapter.unitId}`);
-    const unitId = chapter.unitId;
-    if (requestedUnits.current.has(unitId)) return;
+  const fetchUnitConcepts = (unitId: string, trackId: string) => {
     requestedUnits.current.add(unitId);
     setLoadingUnits((p) => new Set(p).add(unitId));
     api(
-      `/api/math-ontology/chapter-concepts?unitId=${encodeURIComponent(unitId)}&track=${encodeURIComponent(track.id)}`
+      `/api/math-ontology/chapter-concepts?unitId=${encodeURIComponent(unitId)}&track=${encodeURIComponent(trackId)}`
     )
       .then(async (res) => {
         const data = (await res.json().catch(() => ({}))) as Partial<ChapterConceptsResponse> & { error?: string };
@@ -184,6 +186,54 @@ export default function ConceptExamplesClient() {
           return n;
         })
       );
+  };
+
+  const toggleChapter = (chapter: OntologyChapterDTO, track: OntologyTrackDTO) => {
+    toggleNode(`chapter:${chapter.unitId}`);
+    if (requestedUnits.current.has(chapter.unitId)) return;
+    fetchUnitConcepts(chapter.unitId, track.id);
+  };
+
+  const handleTransferred = (concept: OntologyConceptDTO, result: ConceptUnitTransferResult) => {
+    setTransferOpenId(null);
+    if (result.edge === "kept") {
+      showToast("이미 해당 단원이 주단원입니다.");
+      return;
+    }
+    showToast(`"${concept.title}"을(를) ${result.toUnitName}(으)로 이전했습니다.`);
+    const findTrackId = (unitId: string): string =>
+      tree?.tracks.find((t) => t.subjects.some((s) => s.chapters.some((c) => c.unitId === unitId)))?.id ??
+      "basic";
+    const refresh: [string, string][] = [
+      [result.fromUnitId, findTrackId(result.fromUnitId)],
+      [result.toUnitId, result.toTrackId],
+    ];
+    for (const [unitId, trackId] of refresh) {
+      requestedUnits.current.delete(unitId);
+      setConceptsMap((p) => {
+        const { [unitId]: _removed, ...rest } = p;
+        void _removed;
+        return rest;
+      });
+      if (expanded.has(`chapter:${unitId}`)) fetchUnitConcepts(unitId, trackId);
+    }
+    api("/api/math-ontology/tree")
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as OntologyTreeResponse & { error?: string };
+        if (res.ok && data.tracks) setTree(data);
+      })
+      .catch(() => {});
+    setSelected((cur) =>
+      cur && cur.concept.id === result.conceptId
+        ? {
+            ...cur,
+            chapterUnitId: result.toUnitId,
+            chapterName: result.toUnitName,
+            subjectName: result.toSubjectName,
+            trackId: result.toTrackId,
+          }
+        : cur
+    );
   };
 
   const requestFix = async (concept: OntologyConceptDTO) => {
@@ -307,6 +357,19 @@ export default function ConceptExamplesClient() {
           <div className="ml-auto flex items-center gap-1.5">
             <button
               type="button"
+              data-testid={`concept-transfer-${concept.id}`}
+              aria-expanded={transferOpenId === concept.id}
+              onClick={() => setTransferOpenId((cur) => (cur === concept.id ? null : concept.id))}
+              className={`px-2 py-1 rounded-lg border text-[11px] font-semibold ${
+                transferOpenId === concept.id
+                  ? "border-violet-400/60 bg-violet-500/20 text-violet-200"
+                  : "border-violet-500/40 text-violet-300 hover:bg-violet-500/10"
+              }`}
+            >
+              개념 이전
+            </button>
+            <button
+              type="button"
               data-testid={`concept-fix-${concept.id}`}
               disabled={fix?.busy}
               onClick={() => void requestFix(concept)}
@@ -337,6 +400,16 @@ export default function ConceptExamplesClient() {
             </button>
           </div>
         </div>
+        {transferOpenId === concept.id && (
+          <ConceptUnitTransferPanel
+            conceptId={concept.id}
+            conceptTitle={concept.title}
+            fromUnitId={chapter.unitId}
+            tree={tree}
+            onCancel={() => setTransferOpenId(null)}
+            onTransferred={(r) => handleTransferred(concept, r)}
+          />
+        )}
       </div>
     );
   };

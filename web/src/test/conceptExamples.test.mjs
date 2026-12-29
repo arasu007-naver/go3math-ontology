@@ -156,3 +156,65 @@ test("A→B 빠르게 선택하면 B의 예제만 남는다", async () => {
   assert.equal(q("center-problem-card-900"), null);
   await unmount();
 });
+
+test("개념 이전: 버튼 순서, 패널 토글, 기타 단원 제외, 제출/성공/실패", async () => {
+  const savedFetch = globalThis.fetch;
+  const tree2 = { tracks: [{ id: "basic", name: "기본 과정", subtitle: "", subjects: [
+    { id: "s1", name: "수와 연산", order: 1, chapters: [
+      { id: "c1", unitId: "u1", name: "단원1", order: 1, conceptCount: 3 },
+      { id: "c2", unitId: "u2", name: "단원2", order: 2, conceptCount: 1 },
+      { id: "c3", unitId: "u1:extra", name: "기타", order: 3, conceptCount: 0, isExtra: true },
+    ] },
+  ] }] };
+  const tposts = [];
+  let tStatus = 200;
+  let tBody = { edge: "replaced" };
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/tree")) { calls.push(url); return new Response(JSON.stringify(tree2)); }
+    if (url === "/api/graph/concept-unit") {
+      tposts.push(JSON.parse(init.body));
+      return new Response(JSON.stringify(tStatus === 200 ? tBody : { error: "없는 단원입니다: u2" }), { status: tStatus });
+    }
+    return savedFetch(url, init);
+  };
+  await open();
+  const btns = [...q("concept-card-1").querySelectorAll("button")].map((b) => b.getAttribute("data-testid"));
+  assert.deepEqual(btns, ["concept-transfer-1", "concept-fix-1", "concept-select-1"]);
+  await click("concept-transfer-1");
+  assert.ok(q("concept-transfer-panel-1"));
+  assert.equal(q("concept-transfer-1").getAttribute("aria-expanded"), "true");
+  await click("concept-transfer-2");
+  assert.equal(q("concept-transfer-panel-1"), null);
+  assert.ok(q("concept-transfer-panel-2"));
+  await click("concept-transfer-2");
+  assert.equal(q("concept-transfer-panel-2"), null);
+  await click("concept-transfer-1");
+  assert.equal(q("concept-transfer-target-u1:extra"), null);
+  assert.equal(q("concept-transfer-target-u1").disabled, true);
+  assert.match(q("concept-transfer-target-u1").textContent, /\(현재 단원\)/);
+  assert.equal(q("concept-transfer-submit-1").disabled, true);
+  await click("concept-transfer-target-u2");
+  assert.match(q("concept-transfer-selected-1").textContent, /이전 대상:\s*\[기본 과정 › 수와 연산\]\s*단원2/);
+  tStatus = 400;
+  await click("concept-transfer-submit-1");
+  assert.deepEqual(tposts[0], { conceptId: 1, unitId: "u2" });
+  assert.match(q("concept-transfer-error-1").textContent, /없는 단원입니다/);
+  assert.ok(q("concept-transfer-panel-1"));
+  tStatus = 200;
+  const before = n("/api/math-ontology/tree");
+  concepts = [concept(2), concept(3, { sourceId: 0 })];
+  await act(async () => {
+    const el = q("concept-transfer-reason-1");
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(el, " x ");
+    el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+  await click("concept-transfer-submit-1");
+  assert.deepEqual(tposts[1], { conceptId: 1, unitId: "u2", reason: "x" });
+  assert.equal(q("concept-transfer-panel-1"), null);
+  assert.equal(q("concept-card-1"), null);
+  assert.equal(n("/api/math-ontology/tree"), before + 1);
+  assert.equal(q("concept-examples-toast").textContent, '"개념1"을(를) 단원2(으)로 이전했습니다.');
+  await unmount();
+  globalThis.fetch = savedFetch;
+  concepts = [concept(1), concept(2), concept(3, { sourceId: 0 })];
+});
