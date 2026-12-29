@@ -1,10 +1,11 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import ReactMarkdown, { type Components } from "react-markdown";
+import { unified } from "unified";
+import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import remarkRehype from "remark-rehype";
 
-// 클라이언트/서버 공용 Markdown + LaTeX → MathJaxWrapper 호환 HTML 변환기 (@mathjax/src 비의존).
+// 클라이언트/서버 공용 Markdown + LaTeX → MathJaxWrapper 호환 HTML 변환기
+// (@mathjax/src 및 react-dom/server 비의존 — unified/remark/hast 직접 직렬화).
 // 비인라인(블록) 이미지 크기 규칙:
 //   - 본문(개념 내용 / 문제 내용): width:960px
 //   - 해답(문제 풀이 / 해답 / 답안): width:420px
@@ -239,21 +240,97 @@ function markListItems() {
   };
 }
 
-const components: Components = {
-  p: ({ children }) => createElement("div", null, children),
-  h1: ({ children }) => createElement("div", null, createElement("strong", null, children)),
-  h2: ({ children }) => createElement("div", null, createElement("strong", null, children)),
-  h3: ({ children }) => createElement("div", null, createElement("strong", null, children)),
-  h4: ({ children }) => createElement("div", null, createElement("strong", null, children)),
-  h5: ({ children }) => createElement("div", null, createElement("strong", null, children)),
-  h6: ({ children }) => createElement("div", null, createElement("strong", null, children)),
-  ul: ({ children }) => createElement("div", null, children),
-  ol: ({ children }) => createElement("div", null, children),
-  li: ({ children }) => createElement("div", { style: { marginLeft: "1em" } }, children),
-  td: ({ children }) => createElement("td", null, children, " "),
-  th: ({ children }) => createElement("th", null, children, " "),
-  img: ({ src, alt }) => createElement("img", { src, alt: alt ?? "" }),
+type HastNode = {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
 };
+
+const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+const HEADING_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
+const TABLE_STRUCTURAL_TAGS = new Set(["table", "thead", "tbody", "tfoot", "tr"]);
+
+function escapeHtmlText(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function escapeHtmlAttr(text: string): string {
+  return escapeHtmlText(text).replace(/"/g, "&quot;");
+}
+
+function serializeHastAttrs(properties?: Record<string, unknown>): string {
+  if (!properties) return "";
+  let out = "";
+  for (const [rawKey, val] of Object.entries(properties)) {
+    if (val === undefined || val === null || val === false) continue;
+    const key = rawKey === "className" ? "class" : rawKey.toLowerCase();
+    if (val === true) {
+      out += ` ${key}`;
+    } else if (Array.isArray(val)) {
+      out += ` ${key}="${escapeHtmlAttr(val.join(" "))}"`;
+    } else {
+      out += ` ${key}="${escapeHtmlAttr(String(val))}"`;
+    }
+  }
+  return out;
+}
+
+function serializeHastNode(node: HastNode, headingsAsBold: boolean): string {
+  if (node.type === "root") {
+    return (node.children ?? []).map((c) => serializeHastNode(c, headingsAsBold)).join("");
+  }
+  if (node.type === "text") {
+    return escapeHtmlText(node.value ?? "");
+  }
+  if (node.type !== "element" || !node.tagName) {
+    return "";
+  }
+
+  const tag = node.tagName.toLowerCase();
+  const children = TABLE_STRUCTURAL_TAGS.has(tag)
+    ? (node.children ?? []).filter((c) => !(c.type === "text" && /^\s*$/.test(c.value ?? "")))
+    : (node.children ?? []);
+  const inner = children.map((c) => serializeHastNode(c, headingsAsBold)).join("");
+
+  if (tag === "p" || tag === "ul" || tag === "ol") {
+    return `<div>${inner}</div>`;
+  }
+  if (headingsAsBold && HEADING_TAGS.has(tag)) {
+    return `<div><strong>${inner}</strong></div>`;
+  }
+  if (tag === "li") {
+    return `<div style="margin-left:1em">${inner}</div>`;
+  }
+  if (tag === "td" || tag === "th") {
+    return `<${tag}>${inner} </${tag}>`;
+  }
+  if (tag === "img") {
+    const src = String(node.properties?.src ?? "");
+    const alt = String(node.properties?.alt ?? "");
+    return `<img src="${escapeHtmlAttr(src)}" alt="${escapeHtmlAttr(alt)}"/>`;
+  }
+  const attrs = serializeHastAttrs(node.properties);
+  if (VOID_TAGS.has(tag)) {
+    return `<${tag}${attrs}/>`;
+  }
+  return `<${tag}${attrs}>${inner}</${tag}>`;
+}
+
+const mathJaxMdProcessor = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkMath)
+  .use(mathToText)
+  .use(markListItems)
+  .use(remarkRehype);
+
+function renderMarkdownViaHast(md: string, headingsAsBold = true): string {
+  const mdast = mathJaxMdProcessor.parse(md);
+  const hast = mathJaxMdProcessor.runSync(mdast, { value: md } as never) as HastNode;
+  return serializeHastNode(hast, headingsAsBold);
+}
 
 function fixResidualBoldOutsideMath(html: string): string {
   const parts = html.split(/(\$\$[\s\S]*?\$\$|\$(?:\\.|[^$\\])+\$)/g);
@@ -381,16 +458,7 @@ export function replaceRawMarkdownImagesInHtml(html: string, role: ImageWidthRol
 export function markdownToMathJaxHtml(md: string, opts: MathJaxHtmlOptions = {}): string {
   const pre = preprocessMarkdownForMathJax(md);
   if (!pre) return "";
-  let html = renderToStaticMarkup(
-    createElement(
-      ReactMarkdown,
-      {
-        remarkPlugins: [remarkGfm, remarkMath, mathToText, markListItems],
-        components,
-      },
-      pre
-    )
-  );
+  let html = renderMarkdownViaHast(pre, true);
   html = html.replace(/<link\s+rel="preload"\s+as="image"[^>]*\/?>/gi, "");
   html = html.replaceAll("&#x27;", "'");
   html = fixResidualBoldOutsideMath(html);

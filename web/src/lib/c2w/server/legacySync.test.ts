@@ -43,3 +43,18 @@ test("교과서 문답으로 덮어쓴 개념은 원본이 달라도 그대로 �
   assert.deepEqual(await syncConceptFromLegacy(pool, 1, async () => [{ ...raw, rawStatement: "NEW" }]), { updated: false });
   assert.equal(calls.length, 1);
 });
+
+test("수동 동기화(allowTextbookOverwrite)는 교과서 문답 개념도 MariaDB 원본으로 갱신하고 written_by 를 갱신한다", async () => {
+  const { calls, pool } = fake({ ...kgRow, written_by: "seed:textbook-qa" });
+  const r = await syncConceptFromLegacy(
+    pool,
+    57,
+    async () => [{ ...raw, rawStatement: "NEW", writtenBy: "google_101324360846467565319" }],
+    { skipCacheInvalidate: true, allowTextbookOverwrite: true },
+  );
+  assert.deepEqual(r, { updated: true });
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].sql, /written_by = \$11/);
+  assert.equal(calls[1].args[2], "NEW");
+  assert.equal(calls[1].args[10], "google_101324360846467565319");
+});

@@ -1,8 +1,8 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import ReactMarkdown, { type Components } from "react-markdown";
+import { unified } from "unified";
+import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import remarkRehype from "remark-rehype";
 import { FIRST_SOURCE_ID } from "./textbookSource.ts";
 
 // 교과서 문답 Markdown(Go3Math 폴더의 <과목>-text.md) → 문답 목록 → kg.math_concepts 본문 HTML.
@@ -94,19 +94,49 @@ function markListItems() {
   };
 }
 
-const components: Components = {
-  p: ({ children }) => createElement("div", null, children),
-  ul: ({ children }) => createElement("div", null, children),
-  ol: ({ children }) => createElement("div", null, children),
-  li: ({ children }) => createElement("div", { style: { marginLeft: "1em" } }, children),
-  td: ({ children }) => createElement("td", null, children, " "),
-  th: ({ children }) => createElement("th", null, children, " "),
-  img: ({ src, alt }) => createElement("img", { src, alt }),
+type HastNode = {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
 };
 
+const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+const TABLE_STRUCTURAL_TAGS = new Set(["table", "thead", "tbody", "tfoot", "tr"]);
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escapeAttr = (s: string) => escapeHtml(s).replace(/"/g, "&quot;");
+
+function serializeHast(node: HastNode): string {
+  if (node.type === "root") return (node.children ?? []).map(serializeHast).join("");
+  if (node.type === "text") return escapeHtml(node.value ?? "");
+  if (node.type !== "element" || !node.tagName) return "";
+  const tag = node.tagName.toLowerCase();
+  const children = TABLE_STRUCTURAL_TAGS.has(tag)
+    ? (node.children ?? []).filter((c) => !(c.type === "text" && /^\s*$/.test(c.value ?? "")))
+    : (node.children ?? []);
+  const inner = children.map(serializeHast).join("");
+  if (tag === "p" || tag === "ul" || tag === "ol") return `<div>${inner}</div>`;
+  if (tag === "li") return `<div style="margin-left:1em">${inner}</div>`;
+  if (tag === "td" || tag === "th") return `<${tag}>${inner} </${tag}>`;
+  if (tag === "img") {
+    const src = String(node.properties?.src ?? "");
+    const alt = node.properties?.alt != null ? ` alt="${escapeAttr(String(node.properties.alt))}"` : "";
+    return `<img src="${escapeAttr(src)}"${alt}/>`;
+  }
+  let attrs = "";
+  for (const [k, v] of Object.entries(node.properties ?? {})) {
+    if (v === undefined || v === null || v === false) continue;
+    const name = k === "className" ? "class" : k.toLowerCase();
+    attrs += v === true ? ` ${name}` : ` ${name}="${escapeAttr(Array.isArray(v) ? v.join(" ") : String(v))}"`;
+  }
+  return VOID_TAGS.has(tag) ? `<${tag}${attrs}/>` : `<${tag}${attrs}>${inner}</${tag}>`;
+}
+
+const qaProcessor = unified().use(remarkParse).use(remarkGfm).use(remarkMath).use(mathToText).use(markListItems).use(remarkRehype);
+
 const render = (md: string) =>
-  renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm, remarkMath, mathToText, markListItems], components }, md))
-    .replaceAll("&#x27;", "'")
+  serializeHast(qaProcessor.runSync(qaProcessor.parse(md), { value: md } as never) as HastNode)
     // CommonMark 는 "…)**을" 처럼 문장부호와 한글 사이의 ** 를 닫는 표시로 보지 않는다
     .replace(/\*\*([^*]+?)\*\*/g, "<strong>$1</strong>");
 

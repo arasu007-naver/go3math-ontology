@@ -21,9 +21,24 @@ test("세션이 없으면 401", async () => {
 
 const bad: [string, unknown][] = [
   ["problemIds 빈 배열", { conceptId: 1, problemIds: [] }],
+  ["problemIds와 importedExamples 모두 없음", { conceptId: 1 }],
   ["problemIds 비정수", { conceptId: 1, problemIds: [1.5] }],
+  ["problemIds 음수", { conceptId: 1, problemIds: [-1] }],
   ["problemIds 문자열", { conceptId: 1, problemIds: ["a"] }],
   ["problemIds 201개", { conceptId: 1, problemIds: Array.from({ length: 201 }, (_, i) => i + 1) }],
+  [
+    "problemIds + importedExamples 합계 201개",
+    {
+      conceptId: 1,
+      problemIds: Array.from({ length: 150 }, (_, i) => i + 1),
+      importedExamples: Array.from({ length: 51 }, (_, i) => ({
+        clientId: -(i + 1),
+        problemHtml: `<p>p${i}</p>`,
+      })),
+    },
+  ],
+  ["importedExamples 빈 problemHtml", { conceptId: 1, importedExamples: [{ problemHtml: "   " }] }],
+  ["importedExamples problemHtml 누락", { conceptId: 1, importedExamples: [{ solutionHtml: "s" }] }],
   ["conceptId 0", { conceptId: 0, problemIds: [1] }],
   ["conceptId 음수", { conceptId: -3, problemIds: [1] }],
   ["본문이 JSON이 아님", "not json"],

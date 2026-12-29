@@ -82,7 +82,15 @@ export function conceptStatementView(
   imgPath: string | null,
 ): { statementHtml: string; images: string[] } {
   const hasImg = (h: string | null) => !!h && /<img\b/i.test(h);
-  const source = hasImg(statement) ? statement : hasImg(htmlStatement) ? htmlStatement : statement || htmlStatement;
+  // html_statement 가 수학독본 부록 블록만으로 시작하는 경우(suhak-dokbon-v1),
+  // coo.qoolla.com 에서 수정한 raw_statement(statement) 가 이미지가 없더라도 가려지지 않도록 우선한다.
+  const isStandaloneDokbon = (h: string | null) =>
+    !!h && /^\s*<!--\s*suhak-dokbon-v1:start\s*-->/.test(h);
+  const source = hasImg(statement)
+    ? statement
+    : hasImg(htmlStatement) && !(statement?.trim() && isStandaloneDokbon(htmlStatement))
+      ? htmlStatement
+      : statement || htmlStatement;
   const absolute = (h: string | null): string[] => {
     if (!h) return [];
     const out: string[] = [];

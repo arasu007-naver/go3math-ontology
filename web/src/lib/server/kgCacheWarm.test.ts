@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryCacheStore, createKgCache, kgCacheKeys } from "./kgCache.ts";
-import { propagateProblemTransferToCache } from "./kgCacheWarm.ts";
+import {
+  propagateConceptSyncToCache,
+  propagateProblemTransferToCache,
+} from "./kgCacheWarm.ts";
 import type { OntologyConceptDTO, OntologyProblemDTO } from "../mathOntology.ts";
 
 function makeProblem(id: number): OntologyProblemDTO {
@@ -117,6 +120,7 @@ test("propagateProblemTransferToCache updates only affected keys in-place withou
   );
 
   assert.equal(prop.mode, "targeted");
+  assert.equal(prop.backend, "memory");
   assert.equal(prop.version, 1);
   assert.equal(await cache.getVersion(), 1);
   assert.equal(prop.updatedKeys, 4);
@@ -224,6 +228,35 @@ test("propagateProblemTransferToCache deduplicates shared chapters for from/to c
   assert.equal(prop.updatedKeys, 3); // 2 concept-problems + 1 chapter-concepts
 });
 
+test("propagateProblemTransferToCache avoids duplicate fetch and entry when fromConceptId === toConceptId", async () => {
+  const store = new MemoryCacheStore();
+  const cache = createKgCache(store, { keyPrefix: "test:same-concept", defaultTtlSec: 0 });
+  await cache.invalidate();
+
+  let conceptFetchCalls = 0;
+  const prop = await propagateProblemTransferToCache(
+    { fromConceptId: 63, toConceptId: 63 },
+    {
+      cache,
+      fetchConceptProblems: async (cid) => {
+        conceptFetchCalls += 1;
+        assert.equal(cid, 63);
+        return [makeProblem(101)];
+      },
+      fetchAffectedChapters: async (cids) => {
+        assert.deepEqual(cids, [63]);
+        return [{ track: "high", unitId: "L4-HCM1-01" }];
+      },
+      fetchChapterConcepts: async () => [makeConcept(63, "L4-HCM1-01", 1)],
+    }
+  );
+
+  assert.equal(conceptFetchCalls, 1);
+  assert.equal(prop.mode, "targeted");
+  assert.equal(prop.backend, "memory");
+  assert.equal(prop.updatedKeys, 2); // 1 concept-problems + 1 chapter-concepts
+});
+
 test("propagateProblemTransferToCache falls back to full invalidate when DB refresh fails", async () => {
   const store = new MemoryCacheStore();
   const cache = createKgCache(store, { keyPrefix: "test:fallback-inv", defaultTtlSec: 0 });
@@ -243,6 +276,110 @@ test("propagateProblemTransferToCache falls back to full invalidate when DB refr
   );
 
   assert.equal(prop.mode, "invalidated");
+  assert.equal(prop.backend, "memory");
   assert.equal(prop.version, 2);
   assert.equal(await cache.getVersion(), 2);
+});
+
+test("propagateConceptSyncToCache updates affected chapter-concepts in-place and returns fresh concept", async () => {
+  const store = new MemoryCacheStore();
+  const cache = createKgCache(store, { keyPrefix: "test:concept-sync", defaultTtlSec: 0 });
+  const v1 = await cache.invalidate();
+  assert.equal(v1, 1);
+
+  await cache.setBatchAtVersion(v1, [
+    { logicalKey: kgCacheKeys.tree(), value: { root: "Go3 Math" }, ttlSec: 0 },
+    {
+      logicalKey: kgCacheKeys.chapterConcepts("basic", "L3-MID1-01"),
+      value: {
+        unitId: "L3-MID1-01",
+        track: "basic",
+        total: 1,
+        concepts: [{ ...makeConcept(100, "L3-MID1-01", 2), title: "옛 제목", statementHtml: "<p>옛 본문</p>" }],
+      },
+      ttlSec: 0,
+    },
+    {
+      logicalKey: kgCacheKeys.chapterConcepts("basic", "L3-MID2-01"),
+      value: { unitId: "L3-MID2-01", track: "basic", total: 1, concepts: [makeConcept(200, "L3-MID2-01", 1)] },
+      ttlSec: 0,
+    },
+    {
+      logicalKey: kgCacheKeys.search("basic", 20, "옛 제목"),
+      value: { items: [{ conceptId: 100 }] },
+      ttlSec: 0,
+    },
+  ]);
+
+  const freshConcept: OntologyConceptDTO = {
+    ...makeConcept(100, "L3-MID1-01", 2),
+    title: "수정된 제목",
+    statementHtml: "<p>수정된 본문</p>",
+  };
+
+  const prop = await propagateConceptSyncToCache(
+    { conceptId: 100, includeProblems: false },
+    {
+      cache,
+      fetchAffectedChapters: async () => [
+        { track: "basic", unitId: "L3-MID1-01" },
+        { track: "basic", unitId: "L3-MID1-01" },
+      ],
+      fetchChapterConcepts: async () => [freshConcept],
+    }
+  );
+
+  assert.equal(prop.mode, "targeted");
+  assert.equal(prop.version, 1);
+  assert.equal(await cache.getVersion(), 1);
+  assert.equal(prop.updatedKeys, 1);
+  assert.equal(prop.clearedSearchKeys, 1);
+  assert.equal(prop.concept?.title, "수정된 제목");
+  assert.equal(prop.concept?.statementHtml, "<p>수정된 본문</p>");
+
+  const chHit = await cache.getOrSet<{ concepts: OntologyConceptDTO[] }>(
+    kgCacheKeys.chapterConcepts("basic", "L3-MID1-01"),
+    async () => {
+      throw new Error("expected updated chapter cache hit");
+    }
+  );
+  assert.equal(chHit.status, "hit");
+  assert.equal(chHit.data.concepts[0].title, "수정된 제목");
+
+  // Unaffected keys stay warm
+  const otherHit = await cache.getOrSet(
+    kgCacheKeys.chapterConcepts("basic", "L3-MID2-01"),
+    async () => {
+      throw new Error("unaffected chapter should stay warm");
+    }
+  );
+  assert.equal(otherHit.status, "hit");
+
+  // Search cache cleared
+  const searchMiss = await cache.getOrSet(
+    kgCacheKeys.search("basic", 20, "옛 제목"),
+    async () => ({ items: [] })
+  );
+  assert.equal(searchMiss.status, "miss");
+});
+
+test("propagateConceptSyncToCache falls back to full invalidate on DB error", async () => {
+  const store = new MemoryCacheStore();
+  const cache = createKgCache(store, { keyPrefix: "test:concept-sync-err", defaultTtlSec: 0 });
+  const v1 = await cache.invalidate();
+  assert.equal(v1, 1);
+
+  const prop = await propagateConceptSyncToCache(
+    { conceptId: 100 },
+    {
+      cache,
+      fetchAffectedChapters: async () => {
+        throw new Error("PG error");
+      },
+    }
+  );
+
+  assert.equal(prop.mode, "invalidated");
+  assert.equal(prop.version, 2);
+  assert.equal(prop.concept, null);
 });

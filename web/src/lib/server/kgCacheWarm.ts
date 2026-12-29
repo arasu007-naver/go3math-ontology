@@ -487,6 +487,7 @@ export interface ProblemTransferCacheInput {
 
 export interface ProblemTransferCacheResult {
   mode: "targeted" | "invalidated";
+  backend: KgCacheBackend;
   version: number;
   updatedKeys: number;
   clearedSearchKeys: number;
@@ -613,9 +614,13 @@ export async function propagateProblemTransferToCache(
     const version = await cache.getVersion();
     const conceptIds = [...new Set([input.fromConceptId, input.toConceptId])];
 
-    const [fromProblems, toProblems, rawChapters] = await Promise.all([
-      loadConceptProblems(input.fromConceptId),
-      loadConceptProblems(input.toConceptId),
+    const [conceptProblemPairs, rawChapters] = await Promise.all([
+      Promise.all(
+        conceptIds.map(async (conceptId) => ({
+          conceptId,
+          problems: await loadConceptProblems(conceptId),
+        }))
+      ),
       loadAffectedChapters(conceptIds),
     ]);
 
@@ -636,26 +641,16 @@ export async function propagateProblemTransferToCache(
     );
 
     const entries: { logicalKey: string; value: unknown; ttlSec: number }[] = [
-      {
-        logicalKey: kgCacheKeys.conceptProblems(input.fromConceptId),
+      ...conceptProblemPairs.map(({ conceptId, problems }) => ({
+        logicalKey: kgCacheKeys.conceptProblems(conceptId),
         value: {
-          conceptId: input.fromConceptId,
-          total: fromProblems.length,
+          conceptId,
+          total: problems.length,
           syncedCount: 0,
-          problems: fromProblems,
+          problems,
         },
         ttlSec: NO_TTL_SEC,
-      },
-      {
-        logicalKey: kgCacheKeys.conceptProblems(input.toConceptId),
-        value: {
-          conceptId: input.toConceptId,
-          total: toProblems.length,
-          syncedCount: 0,
-          problems: toProblems,
-        },
-        ttlSec: NO_TTL_SEC,
-      },
+      })),
       ...chapterPayloads.map((ch) => ({
         logicalKey: kgCacheKeys.chapterConcepts(ch.track, ch.unitId),
         value: {
@@ -668,7 +663,7 @@ export async function propagateProblemTransferToCache(
       })),
     ];
 
-    const { written } = await cache.setBatchAtVersion(version, entries);
+    const { written, backend } = await cache.setBatchAtVersion(version, entries);
     const clearedSearchKeys = await cache.deleteByLogicalPattern(
       version,
       "ontology:search:*"
@@ -676,6 +671,7 @@ export async function propagateProblemTransferToCache(
 
     return {
       mode: "targeted",
+      backend,
       version,
       updatedKeys: written,
       clearedSearchKeys,
@@ -691,10 +687,146 @@ export async function propagateProblemTransferToCache(
     const nextVer = await cache.invalidate().catch(() => 0);
     return {
       mode: "invalidated",
+      backend: cache.backend,
       version: nextVer,
       updatedKeys: 0,
       clearedSearchKeys: 0,
       affectedChapters: [],
+    };
+  }
+}
+
+export interface ConceptSyncCacheInput {
+  conceptId: number;
+  includeProblems?: boolean;
+}
+
+export interface ConceptSyncCacheResult {
+  mode: "targeted" | "invalidated";
+  backend: KgCacheBackend;
+  version: number;
+  updatedKeys: number;
+  clearedSearchKeys: number;
+  affectedChapters: AffectedChapterRef[];
+  concept: OntologyConceptDTO | null;
+}
+
+export interface ConceptSyncCacheDeps {
+  cache?: KgCacheInstance;
+  fetchAffectedChapters?: (conceptIds: number[]) => Promise<AffectedChapterRef[]>;
+  fetchChapterConcepts?: (
+    unitId: string,
+    track: "basic" | "high"
+  ) => Promise<OntologyConceptDTO[]>;
+  fetchConceptProblems?: (conceptId: number) => Promise<OntologyProblemDTO[]>;
+}
+
+// 개별 개념 원본 동기화 후 전체 Redis 캐시를 날리지 않고, 해당 개념이 속한 단원의
+// chapter-concepts 키(및 선택적으로 concept-problems)를 현재 버전에 즉시 전파한다.
+// 검색 캐시(ontology:search:*)만 선택 삭제하고, 오류 시 전체 무효화(invalidate)로 폴백한다.
+export async function propagateConceptSyncToCache(
+  input: ConceptSyncCacheInput,
+  deps?: ConceptSyncCacheDeps
+): Promise<ConceptSyncCacheResult> {
+  const cache = deps?.cache ?? getKgCache();
+  const loadAffectedChapters = deps?.fetchAffectedChapters ?? fetchAffectedChaptersForConcepts;
+  const loadChapterConcepts = deps?.fetchChapterConcepts ?? getChapterConcepts;
+  const loadConceptProblems = deps?.fetchConceptProblems ?? fetchConceptProblemsForCache;
+
+  try {
+    const version = await cache.getVersion();
+    const rawChapters = await loadAffectedChapters([input.conceptId]);
+
+    const seenChapters = new Set<string>();
+    const affectedChapters: AffectedChapterRef[] = [];
+    for (const ch of rawChapters) {
+      const key = `${ch.track}:${ch.unitId}`;
+      if (seenChapters.has(key)) continue;
+      seenChapters.add(key);
+      affectedChapters.push(ch);
+    }
+
+    const [chapterPayloads, problems] = await Promise.all([
+      Promise.all(
+        affectedChapters.map(async (ch) => ({
+          ...ch,
+          concepts: await loadChapterConcepts(ch.unitId, ch.track),
+        }))
+      ),
+      input.includeProblems
+        ? loadConceptProblems(input.conceptId)
+        : Promise.resolve<OntologyProblemDTO[] | null>(null),
+    ]);
+
+    let updatedConcept: OntologyConceptDTO | null = null;
+    for (const ch of chapterPayloads) {
+      const found = ch.concepts.find((c) => c.id === input.conceptId);
+      if (found) {
+        updatedConcept = found;
+        break;
+      }
+    }
+
+    const entries: { logicalKey: string; value: unknown; ttlSec: number }[] =
+      chapterPayloads.map((ch) => ({
+        logicalKey: kgCacheKeys.chapterConcepts(ch.track, ch.unitId),
+        value: {
+          unitId: ch.unitId,
+          track: ch.track,
+          total: ch.concepts.length,
+          concepts: ch.concepts,
+        },
+        ttlSec: NO_TTL_SEC,
+      }));
+
+    if (problems !== null) {
+      entries.push({
+        logicalKey: kgCacheKeys.conceptProblems(input.conceptId),
+        value: {
+          conceptId: input.conceptId,
+          total: problems.length,
+          syncedCount: 0,
+          problems,
+        },
+        ttlSec: NO_TTL_SEC,
+      });
+    }
+
+    const { written, backend } =
+      entries.length > 0
+        ? await cache.setBatchAtVersion(version, entries)
+        : { written: 0, backend: cache.backend };
+
+    const clearedSearchKeys = await cache.deleteByLogicalPattern(
+      version,
+      "ontology:search:*"
+    );
+
+    return {
+      mode: "targeted",
+      backend,
+      version,
+      updatedKeys: written,
+      clearedSearchKeys,
+      affectedChapters,
+      concept: updatedConcept,
+    };
+  } catch (err) {
+    if (process.env.NODE_ENV !== "test") {
+      console.warn(
+        "[kgCache] Targeted concept sync propagation failed, falling back to full invalidation:",
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+    const nextVer = await cache.invalidate().catch(() => 0);
+    return {
+      mode: "invalidated",
+      backend: cache.backend,
+      version: nextVer,
+      updatedKeys: 0,
+      clearedSearchKeys: 0,
+      affectedChapters: [],
+      concept: null,
     };
   }
 }

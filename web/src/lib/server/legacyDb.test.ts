@@ -39,6 +39,14 @@ test("conceptStatementView: html_statement 선택", () => {
   assert.ok(r.statementHtml.includes(`${B}/d/X.jpg`));
   assert.ok(r.images.includes(`${B}/d/X.jpg`));
 });
+test("conceptStatementView: standalone suhak-dokbon html_statement 는 수정된 raw statement 를 가리지 않는다", () => {
+  const r = conceptStatementView(
+    "<div>수정된 설명</div>",
+    '<!-- suhak-dokbon-v1:start --><div><img src="https://e.com/dokbon.png"/></div><!-- suhak-dokbon-v1:end -->',
+    null
+  );
+  assert.equal(r.statementHtml, "<div>수정된 설명</div>");
+});
 test("conceptStatementView: 절대 src", () => {
   const r = conceptStatementView('<img src="https://e.com/a.png"> `a+b`', null, null);
   assert.deepEqual(r.images, ["https://e.com/a.png"]);

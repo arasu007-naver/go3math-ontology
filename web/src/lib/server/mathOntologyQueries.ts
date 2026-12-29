@@ -1027,3 +1027,148 @@ export async function searchOntologyConcepts(
     return rankSearchItems(results, q, safeLimit);
   });
 }
+
+export type OntologyConceptLocation = {
+  concept: OntologyConceptDTO;
+  trackId: OntologyTrackId;
+  subjectId: string;
+  subjectName: string;
+  chapterUnitId: string;
+  chapterName: string;
+};
+
+type RawLocationRow = RawConceptRow & {
+  track_id: OntologyTrackId;
+  subject_id: string;
+  chapter_id: string;
+  chapter_name: string;
+};
+
+// KG 개념 ID(kg.math_concepts.id)로 트리상의 위치(과정·과목·단원)와 개념 DTO 를 조회한다.
+export async function getOntologyConceptLocation(
+  conceptId: number
+): Promise<OntologyConceptLocation | null> {
+  if (!Number.isInteger(conceptId) || conceptId <= 0) return null;
+  const basicIds = BASIC_SUBJECTS.map((s) => s.id);
+  const highIds = HIGH_SUBJECTS.map((s) => s.id);
+
+  return withReadOnly(async (c) => {
+    const reg = await getKgTableFlags(c);
+    if (!reg.mc || !reg.cue) return null;
+
+    const exampleCountExpr =
+      reg.prob && reg.pce
+        ? `(SELECT COUNT(DISTINCT pce.problem_id)::int
+              FROM kg.problem_concept_edges pce
+              JOIN kg.problems p ON p.id = pce.problem_id AND p.is_active = true
+             WHERE pce.concept_id = mc.id AND pce.is_active = true)`
+        : `0`;
+
+    // 1. 고등학교 과정(L4-H*) 우선 확인
+    const highRow = (
+      await c.query<RawLocationRow>(
+        `SELECT 'high'::text AS track_id,
+                mc.id::int AS id,
+                mc.source_id,
+                mc.title,
+                mc.statement,
+                mc.html_statement,
+                mc.img_path,
+                mc.concept_type,
+                mc.school_type,
+                ${exampleCountExpr} AS example_count,
+                high_ch.subject_id,
+                high_ch.chapter_id,
+                high_ch.chapter_name
+           FROM kg.math_concepts mc
+           JOIN LATERAL (
+             SELECT ce.unit_id AS chapter_id,
+                    COALESCE(n.props->>'name', ce.unit_id) AS chapter_name,
+                    e1.src AS subject_id
+               FROM kg.concept_unit_edges ce
+               JOIN kg.nodes n ON n.id = ce.unit_id
+               JOIN kg.edges e1 ON e1.dst = n.id AND e1.type = 'HAS_CHILD' AND e1.src = ANY($2::text[])
+              WHERE ce.concept_id = mc.id
+                AND ce.is_active = true
+                AND ce.unit_id LIKE 'L4-H%'
+              ORDER BY ce.is_primary DESC, ce.unit_id ASC
+              LIMIT 1
+           ) high_ch ON true
+          WHERE mc.id = $1
+            AND ${shownConceptSql("mc.")}
+          LIMIT 1`,
+        [conceptId, highIds]
+      )
+    ).rows[0];
+
+    if (highRow) {
+      return {
+        concept: normalizeConceptRow(highRow, highRow.chapter_id),
+        trackId: "high",
+        subjectId: highRow.subject_id,
+        subjectName: HIGH_SUBJECT_BY_ID.get(highRow.subject_id)?.name ?? highRow.subject_id,
+        chapterUnitId: highRow.chapter_id,
+        chapterName: highRow.chapter_name,
+      };
+    }
+
+    // 2. 기본 과정(L3-MID* 또는 L1-*:extra) 확인
+    const basicRow = (
+      await c.query<RawLocationRow>(
+        `SELECT 'basic'::text AS track_id,
+                mc.id::int AS id,
+                mc.source_id,
+                mc.title,
+                mc.statement,
+                mc.html_statement,
+                mc.img_path,
+                mc.concept_type,
+                mc.school_type,
+                ${exampleCountExpr} AS example_count,
+                COALESCE(mid_ch.subject_id, l1_ch.subject_id) AS subject_id,
+                COALESCE(mid_ch.chapter_id, l1_ch.subject_id || ':extra') AS chapter_id,
+                COALESCE(mid_ch.chapter_name, $3::text) AS chapter_name
+           FROM kg.math_concepts mc
+           LEFT JOIN LATERAL (
+             SELECT ce.unit_id AS chapter_id,
+                    COALESCE(n.props->>'name', ce.unit_id) AS chapter_name,
+                    e1.src AS subject_id
+               FROM kg.concept_unit_edges ce
+               JOIN kg.nodes n ON n.id = ce.unit_id
+               JOIN kg.edges e2 ON e2.dst = n.id AND e2.type = 'HAS_CHILD' AND e2.src LIKE 'L2-%-PRE'
+               JOIN kg.edges e1 ON e1.dst = e2.src AND e1.type = 'HAS_CHILD' AND e1.src = ANY($2::text[])
+              WHERE ce.concept_id = mc.id
+                AND ce.is_active = true
+                AND ce.unit_id LIKE 'L3-MID%'
+              ORDER BY ce.is_primary DESC, ce.unit_id ASC
+              LIMIT 1
+           ) mid_ch ON true
+           LEFT JOIN LATERAL (
+             SELECT ce.unit_id AS subject_id
+               FROM kg.concept_unit_edges ce
+              WHERE ce.concept_id = mc.id
+                AND ce.is_active = true
+                AND ce.unit_id = ANY($2::text[])
+              ORDER BY ce.is_primary DESC, ce.unit_id ASC
+              LIMIT 1
+           ) l1_ch ON mid_ch.chapter_id IS NULL
+          WHERE mc.id = $1
+            AND ${shownConceptSql("mc.")}
+            AND ${basicConceptExclusionSql("mc.")}
+            AND (mid_ch.chapter_id IS NOT NULL OR l1_ch.subject_id IS NOT NULL)
+          LIMIT 1`,
+        [conceptId, basicIds, EXTRA_CHAPTER_NAME]
+      )
+    ).rows[0];
+
+    if (!basicRow) return null;
+    return {
+      concept: normalizeConceptRow(basicRow, basicRow.chapter_id),
+      trackId: "basic",
+      subjectId: basicRow.subject_id,
+      subjectName: BASIC_SUBJECT_BY_ID.get(basicRow.subject_id)?.name ?? basicRow.subject_id,
+      chapterUnitId: basicRow.chapter_id,
+      chapterName: basicRow.chapter_name,
+    };
+  });
+}

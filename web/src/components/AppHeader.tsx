@@ -39,7 +39,10 @@ export default function AppHeader({ subtitle }: { subtitle: string }) {
   };
 
   return (
-    <header className="border-b border-white/5 py-3 px-6 flex items-center justify-between shrink-0 glass sticky top-0 z-50">
+    <header
+      data-app-navbar="true"
+      className="border-b border-white/5 py-3 px-6 flex items-center justify-between shrink-0 glass sticky top-0 z-50"
+    >
       <div className="flex items-center gap-3">
         <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-orange-500 to-amber-400 flex items-center justify-center shadow-lg shadow-orange-500/20">
           <span className="text-white font-extrabold text-lg">Q</span>

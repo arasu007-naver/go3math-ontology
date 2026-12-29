@@ -186,7 +186,7 @@ test("개념 이전: 버튼 순서, 패널 토글, 기타 단원 제외, 제출/
   };
   await open();
   const btns = [...q("concept-card-1").querySelectorAll("button")].map((b) => b.getAttribute("data-testid"));
-  assert.deepEqual(btns, ["concept-id-copy-1", "concept-transfer-1", "concept-fix-1", "concept-select-1"]);
+  assert.deepEqual(btns, ["concept-sync-1", "concept-id-copy-1", "concept-transfer-1", "concept-fix-1", "concept-select-1"]);
   await click("concept-transfer-1");
   assert.ok(q("concept-transfer-panel-1"));
   assert.equal(q("concept-transfer-1").getAttribute("aria-expanded"), "true");
@@ -441,4 +441,510 @@ test("예제 등록: added 0, 오류, 네트워크 예외", async () => {
   assert.equal(q("concept-examples-toast").textContent, "예제 등록 실패 (네트워크 오류)");
   assert.equal(q("picked-count").textContent, "골라낸 문제 1개");
   await unmount();
+});
+
+test("새로고침(동기화) 버튼: 원본 반영·Redis 전파·DOM/선택 헤더 갱신, 변경 없음/실패, 선택·패널 불변", async () => {
+  const savedFetch = globalThis.fetch;
+  const syncPosts = [];
+  let syncMode = "updated";
+  let releasePending;
+  globalThis.fetch = async (url, init) => {
+    if (url === "/api/graph/sync-legacy") {
+      syncPosts.push(JSON.parse(init.body));
+      if (syncMode === "pending") {
+        return new Promise((r) => {
+          releasePending = () =>
+            r(
+              new Response(
+                JSON.stringify({
+                  ok: true,
+                  conceptUpdated: true,
+                  concept: concept(1, { title: "갱신된 개념1", statementHtml: "<b>새 설명1</b>" }),
+                  cache: { backend: "redis", mode: "targeted", updatedKeys: 1 },
+                })
+              )
+            );
+        });
+      }
+      if (syncMode === "nochange") {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            conceptUpdated: false,
+            concept: concept(2),
+            cache: { backend: "redis", mode: "targeted", updatedKeys: 1 },
+          })
+        );
+      }
+      if (syncMode === "error") {
+        return new Response(JSON.stringify({ ok: false, error: "MariaDB 연결 실패" }), { status: 502 });
+      }
+      throw new Error("network down");
+    }
+    return savedFetch(url, init);
+  };
+
+  await open();
+  // 선택 후 동기화 시 가운데 헤더 제목도 함께 갱신되고 선택·패널 상태는 유지된다
+  await click("concept-select-1");
+  syncMode = "pending";
+  await act(async () => {
+    q("concept-sync-1").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  assert.equal(q("concept-sync-1").disabled, true);
+  assert.equal(q("concept-sync-2").disabled, false);
+  releasePending();
+  await settle();
+  assert.deepEqual(syncPosts[0], { conceptId: 1, conceptOnly: true });
+  assert.equal(q("concept-sync-1").disabled, false);
+  assert.match(q("concept-card-1").textContent, /갱신된 개념1/);
+  assert.match(q("concept-card-1").textContent, /새 설명1/);
+  assert.match(q("concept-examples-center").textContent, /갱신된 개념1/);
+  assert.equal(q("concept-examples-toast").textContent, "개념 #1 변경분을 반영하고 Redis 캐시에 전파했습니다.");
+  assert.equal(q("concept-select-1").getAttribute("aria-pressed"), "true");
+  assert.equal(q("concept-transfer-1").getAttribute("aria-expanded"), "false");
+
+  // 변경 없음 + Redis 최신화
+  syncMode = "nochange";
+  await click("concept-sync-2");
+  assert.deepEqual(syncPosts[1], { conceptId: 2, conceptOnly: true });
+  assert.equal(q("concept-examples-toast").textContent, "개념 #2 변경 없음 · Redis 캐시를 최신화했습니다.");
+  assert.equal(q("concept-select-2").getAttribute("aria-pressed"), "false");
+
+  // 서버 오류
+  syncMode = "error";
+  await click("concept-sync-2");
+  assert.equal(q("concept-examples-toast").textContent, "MariaDB 연결 실패");
+
+  // 네트워크 오류
+  syncMode = "network";
+  await click("concept-sync-2");
+  assert.equal(q("concept-examples-toast").textContent, "개념 동기화 실패 (네트워크 오류)");
+
+  await unmount();
+  globalThis.fetch = savedFetch;
+});
+
+test("import 버튼: JSON 파일을 읽어 MathJax HTML로 변환·해당 개념 자동 선택·후보 문제 표시", async () => {
+  const savedFetch = globalThis.fetch;
+  const c63 = concept(63, { title: "나머지정리", exampleCount: 0, unitId: "u1" });
+  const prevConcepts = concepts;
+  concepts = [concept(1), c63];
+  let importNotFound = false;
+  const importPosts = [];
+
+  globalThis.fetch = async (url, init) => {
+    if (url === "/api/math-ontology/import-examples-preview") {
+      calls.push(url);
+      const body = JSON.parse(init.body);
+      importPosts.push(body);
+      if (importNotFound) {
+        return new Response(JSON.stringify({ error: "개념 #999을(를) 온톨로지 트리에서 찾을 수 없습니다." }), { status: 404 });
+      }
+      return new Response(
+        JSON.stringify({
+          location: {
+            concept: c63,
+            trackId: "basic",
+            subjectId: "s1",
+            subjectName: "수와 연산",
+            chapterUnitId: "u1",
+            chapterName: "단원1",
+          },
+          fileName: body.fileName,
+          problems: [
+            {
+              id: -1,
+              externalId: "IMPORT-#1",
+              sectionType: "imported_example",
+              sectionLabel: "가져온 예제",
+              problemHtml: "<div>다항식 $P(x)$에서 $a \\lt  b$일 때 나머지를 구하시오.</div>",
+              answerHtml: "",
+              solutionHtml: "<div>나머지정리에 의해 $P(1) \\lt  0$이다.</div>",
+            },
+            {
+              id: -2,
+              externalId: "IMPORT-#2",
+              sectionType: "imported_example",
+              sectionLabel: "가져온 예제",
+              problemHtml: "<div>두 번째 가져온 문제</div>",
+              answerHtml: "5",
+              solutionHtml: "<div>두 번째 풀이</div>",
+            },
+          ],
+          warnings: [{ index: 2, field: "problem", message: "예시 경고" }],
+        })
+      );
+    }
+    return savedFetch(url, init);
+  };
+
+  const triggerImport = async (jsonText, fileName = "63.json") => {
+    const input = q("concept-examples-import-input");
+    const fakeFile = { name: fileName, text: async () => jsonText };
+    Object.defineProperty(input, "files", { value: [fakeFile], configurable: true });
+    await act(async () => {
+      input.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    await settle();
+  };
+
+  await mount();
+  // 트리뷰 상단 오른쪽 import 버튼 존재 확인
+  assert.equal(q("concept-examples-import-btn").textContent.trim(), "import");
+  // 필터가 'with' 상태였더라도 exampleCount=0 인 개념 #63 을 볼 수 있도록 'all' 로 전환되어야 한다
+  await click("example-owner-filter-with");
+
+  await triggerImport(
+    JSON.stringify({
+      conceptId: 63,
+      examples: [
+        { 문제: "다항식 $P(x)$에서 $a<b$일 때 나머지를 구하시오.", 풀이: "나머지정리에 의해 $P(1)<0$이다." },
+        {},
+        { 문제: "두 번째 가져온 문제", 풀이: "두 번째 풀이", 정답: "5" },
+      ],
+    }),
+    "63.json"
+  );
+
+  assert.equal(importPosts.length, 1);
+  assert.equal(importPosts[0].fileName, "63.json");
+
+  // 1. 트리가 자동 펼쳐지고 개념 #63 이 선택됨
+  assert.equal(q("example-owner-filter-all").getAttribute("aria-checked"), "true");
+  assert.ok(q("concept-card-63"));
+  assert.equal(q("concept-select-63").getAttribute("aria-pressed"), "true");
+  assert.equal(q("concept-select-63").textContent, "선택됨");
+  assert.match(q("concept-examples-center").textContent, /나머지정리/);
+
+  // 2. 오른쪽 위 후보 문제 목록에 MathJax HTML로 변환된 examples 2개가 표시됨
+  assert.match(q("imported-candidates-badge").textContent, /import: 63\.json \(2개\)/);
+  assert.ok(q("candidate-problem--1") && q("candidate-problem--2"));
+  assert.equal(q("candidate-problem-100"), null);
+  assert.match(q("candidate-problem--1").textContent, /\\lt/);
+  assert.match(q("candidate-math-warning--2").textContent, /수식 점검 1/);
+
+  // 3. 풀이 보기 토글 및 골라내기 동작
+  await click("candidate-solution-toggle--1");
+  assert.match(q("candidate-solution--1").textContent, /나머지정리에 의해/);
+  await click("pick-problem--1");
+  assert.equal(q("picked-count").textContent, "골라낸 문제 1개");
+  assert.ok(q("picked-problem-card--1"));
+
+  // 4. '단원 문제 보기' 클릭 시 기존 단원 후보 문제로 복귀
+  await click("clear-imported-candidates");
+  assert.equal(q("imported-candidates-badge"), null);
+  assert.ok(q("candidate-problem-100"));
+
+  // 5. 잘못된 JSON 및 없는 개념 오류 처리
+  await triggerImport("{bad json", "bad.json");
+  assert.equal(q("concept-examples-toast").textContent, "JSON 형식이 올바르지 않습니다.");
+
+  importNotFound = true;
+  await triggerImport(JSON.stringify({ conceptId: 999, examples: [{ 문제: "Q", 풀이: "S" }] }), "999.json");
+  assert.match(q("concept-examples-toast").textContent, /찾을 수 없습니다/);
+
+  await unmount();
+  globalThis.fetch = savedFetch;
+  concepts = prevConcepts;
+});
+
+test("import 예제 등록: 음수 ID를 importedExamples로 전송, MariaDB·KG·Redis 토스트, 후보 ID 갱신 및 이미 예제 반영", async () => {
+  const savedFetch = globalThis.fetch;
+  const prevConcepts = concepts;
+  const prevExHandler = exHandler;
+  const c63 = concept(63, { title: "나머지정리", exampleCount: 0, unitId: "u1" });
+  concepts = [concept(1), c63];
+  let concept63Examples = [];
+  exHandler = async (id) => ({ problems: id === 63 ? concept63Examples : [] });
+
+  globalThis.fetch = async (url, init) => {
+    if (url === "/api/math-ontology/import-examples-preview") {
+      calls.push(url);
+      const body = JSON.parse(init.body);
+      return new Response(
+        JSON.stringify({
+          location: {
+            concept: c63,
+            trackId: "basic",
+            subjectId: "s1",
+            subjectName: "수와 연산",
+            chapterUnitId: "u1",
+            chapterName: "단원1",
+          },
+          fileName: body.fileName,
+          problems: [
+            {
+              id: -1,
+              externalId: "IMPORT-#1",
+              legacyQuestionUnitId: null,
+              sourceBook: "63.json",
+              sectionType: "imported_example",
+              sectionLabel: "가져온 예제",
+              relationKind: "imported",
+              problemHtml: "<div>다항식 $P(x)$ 문제</div>",
+              answerHtml: "3",
+              solutionHtml: "<div>나머지정리 풀이</div>",
+              hintHtml: null,
+            },
+            {
+              id: -2,
+              externalId: "IMPORT-#2",
+              legacyQuestionUnitId: null,
+              sourceBook: "63.json",
+              sectionType: "imported_example",
+              sectionLabel: "가져온 예제",
+              relationKind: "imported",
+              problemHtml: "<div>두 번째 문제</div>",
+              answerHtml: "5",
+              solutionHtml: "<div>두 번째 풀이</div>",
+              hintHtml: null,
+            },
+          ],
+          rawByProblemId: {
+            [-1]: {
+              problemMd: "다항식 $P(x)$ 문제",
+              solutionMd: "나머지정리 풀이",
+              answerMd: "3",
+              hintMd: null,
+            },
+            [-2]: {
+              problemMd: "두 번째 문제",
+              solutionMd: "두 번째 풀이",
+              answerMd: "5",
+              hintMd: null,
+            },
+          },
+          warnings: [],
+        })
+      );
+    }
+    return savedFetch(url, init);
+  };
+
+  await mount();
+  registerHandler = async () => {
+    concept63Examples = [
+      {
+        id: 9001,
+        externalId: "CE-IMP-C63-77001",
+        sectionType: "concept_example",
+        sectionLabel: "가져온 예제",
+        problemHtml: "<div>다항식 $P(x)$ 문제</div>",
+        answerHtml: "3",
+        solutionHtml: "<div>나머지정리 풀이</div>",
+      },
+    ];
+    concepts = [concept(1), concept(63, { title: "나머지정리", exampleCount: 1, unitId: "u1" })];
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        added: 1,
+        skipped: 0,
+        createdProblemIds: [9001],
+        createdLegacyQuestionUnitIds: [77001],
+        importedMapping: [
+          { clientId: -1, problemId: 9001, legacyQuestionUnitId: 77001 },
+        ],
+        exampleCount: 1,
+        cache: { mode: "targeted", backend: "redis", updatedKeys: 2 },
+      }),
+      { status: 200 }
+    );
+  };
+
+  const input = q("concept-examples-import-input");
+  const fakeFile = {
+    name: "63.json",
+    text: async () =>
+      JSON.stringify({
+        conceptId: 63,
+        examples: [
+          { 문제: "다항식 $P(x)$ 문제", 풀이: "나머지정리 풀이", 정답: "3" },
+          { 문제: "두 번째 문제", 풀이: "두 번째 풀이", 정답: "5" },
+        ],
+      }),
+  };
+  Object.defineProperty(input, "files", { value: [fakeFile], configurable: true });
+  await act(async () => {
+    input.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+  await settle();
+
+  await click("pick-problem--1");
+  assert.equal(q("picked-count").textContent, "골라낸 문제 1개");
+
+  const exCallsBefore = n("/api/graph/concept-problems");
+  const chCallsBefore = n("/api/math-ontology/chapter-concepts");
+  await click("register-picked-examples");
+
+  assert.equal(registerPosts.length, 1);
+  assert.equal(registerPosts[0].conceptId, 63);
+  assert.equal("problemIds" in registerPosts[0], false);
+  assert.deepEqual(registerPosts[0].importedExamples, [
+    {
+      clientId: -1,
+      sectionLabel: "가져온 예제",
+      sourceBook: "63.json",
+      problemHtml: "<div>다항식 $P(x)$ 문제</div>",
+      solutionHtml: "<div>나머지정리 풀이</div>",
+      answerHtml: "3",
+      hintHtml: null,
+      problemMd: "다항식 $P(x)$ 문제",
+      solutionMd: "나머지정리 풀이",
+      answerMd: "3",
+      hintMd: null,
+    },
+  ]);
+
+  assert.equal(
+    q("concept-examples-toast").textContent,
+    "예제 1개를 등록했습니다. (MariaDB 1건 · KG 반영 · Redis 캐시 전파)"
+  );
+  assert.equal(q("picked-count").textContent, "골라낸 문제 0개");
+  assert.equal(n("/api/graph/concept-problems"), exCallsBefore + 1);
+  assert.equal(n("/api/math-ontology/chapter-concepts"), chCallsBefore + 1);
+  assert.ok(q("center-problem-card-9001"));
+  assert.match(q("concept-card-63").textContent, /예제 1/);
+
+  // 등록된 import 후보(-1)는 PG problemId(9001)로 치환되어 '이미 예제' 비활성화, 미등록(-2)는 선택 가능 유지
+  assert.equal(q("candidate-problem--1"), null);
+  assert.ok(q("candidate-problem-9001"));
+  assert.match(q("candidate-problem-9001").textContent, /CE-IMP-C63-77001/);
+  assert.equal(q("pick-problem-9001").disabled, true);
+  assert.equal(q("pick-problem-9001").textContent, "이미 예제");
+  assert.ok(q("candidate-problem--2"));
+  assert.equal(q("pick-problem--2").disabled, false);
+  assert.equal(q("pick-problem--2").textContent, "골라내기");
+
+  await unmount();
+  globalThis.fetch = savedFetch;
+  concepts = prevConcepts;
+  exHandler = prevExHandler;
+});
+
+test("예제 등록: 기존 DB 문제 + import 문제 혼합 선택 시 problemIds와 importedExamples를 분리 전송한다", async () => {
+  const savedFetch = globalThis.fetch;
+  const prevConcepts = concepts;
+  const prevExHandler = exHandler;
+  const c63 = concept(63, { title: "나머지정리", exampleCount: 0, unitId: "u1" });
+  concepts = [concept(1), c63];
+  exHandler = async () => ({ problems: [] });
+
+  globalThis.fetch = async (url, init) => {
+    if (url === "/api/math-ontology/import-examples-preview") {
+      calls.push(url);
+      const body = JSON.parse(init.body);
+      return new Response(
+        JSON.stringify({
+          location: {
+            concept: c63,
+            trackId: "basic",
+            subjectId: "s1",
+            subjectName: "수와 연산",
+            chapterUnitId: "u1",
+            chapterName: "단원1",
+          },
+          fileName: body.fileName,
+          problems: [
+            {
+              id: -1,
+              externalId: "IMPORT-#1",
+              legacyQuestionUnitId: null,
+              sourceBook: "",
+              sectionType: "imported_example",
+              sectionLabel: "가져온 예제",
+              relationKind: "imported",
+              problemHtml: "<div>가져온 혼합 문제</div>",
+              answerHtml: "7",
+              solutionHtml: "<div>가져온 혼합 풀이</div>",
+              hintHtml: null,
+            },
+          ],
+          rawByProblemId: {
+            [-1]: {
+              problemMd: "가져온 혼합 문제 MD",
+              solutionMd: "가져온 혼합 풀이 MD",
+              answerMd: "7",
+              hintMd: null,
+            },
+          },
+          warnings: [],
+        })
+      );
+    }
+    return savedFetch(url, init);
+  };
+
+  await mount();
+  registerHandler = async () =>
+    new Response(
+      JSON.stringify({
+        ok: true,
+        added: 2,
+        skipped: 0,
+        createdProblemIds: [9002],
+        createdLegacyQuestionUnitIds: [77002],
+        importedMapping: [
+          { clientId: -1, problemId: 9002, legacyQuestionUnitId: 77002 },
+        ],
+        exampleCount: 2,
+        cache: { mode: "invalidated", backend: "memory", updatedKeys: 0 },
+      }),
+      { status: 200 }
+    );
+
+  const input = q("concept-examples-import-input");
+  const fakeFile = {
+    name: "63-mixed.json",
+    text: async () =>
+      JSON.stringify({
+        conceptId: 63,
+        examples: [{ 문제: "가져온 혼합 문제 MD", 풀이: "가져온 혼합 풀이 MD", 정답: "7" }],
+      }),
+  };
+  Object.defineProperty(input, "files", { value: [fakeFile], configurable: true });
+  await act(async () => {
+    input.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+  await settle();
+
+  // import 문제(-1)를 골라낸 뒤 '단원 문제 보기'로 전환해 기존 DB 문제(101)도 함께 선택
+  await click("pick-problem--1");
+  await click("clear-imported-candidates");
+  await click("pick-problem-101");
+  assert.equal(q("picked-count").textContent, "골라낸 문제 2개");
+
+  await click("register-picked-examples");
+
+  assert.equal(registerPosts.length, 1);
+  assert.deepEqual(registerPosts[0], {
+    conceptId: 63,
+    problemIds: [101],
+    importedExamples: [
+      {
+        clientId: -1,
+        sectionLabel: "가져온 예제",
+        sourceBook: "63-mixed.json",
+        problemHtml: "<div>가져온 혼합 문제</div>",
+        solutionHtml: "<div>가져온 혼합 풀이</div>",
+        answerHtml: "7",
+        hintHtml: null,
+        problemMd: "가져온 혼합 문제 MD",
+        solutionMd: "가져온 혼합 풀이 MD",
+        answerMd: "7",
+        hintMd: null,
+      },
+    ],
+  });
+  assert.equal(
+    q("concept-examples-toast").textContent,
+    "예제 2개를 등록했습니다. (MariaDB 1건 · KG 반영 · 캐시 전파)"
+  );
+  assert.equal(q("picked-count").textContent, "골라낸 문제 0개");
+
+  await unmount();
+  globalThis.fetch = savedFetch;
+  concepts = prevConcepts;
+  exHandler = prevExHandler;
 });

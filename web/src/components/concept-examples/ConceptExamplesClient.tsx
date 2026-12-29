@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw, Upload } from "lucide-react";
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import { getSectionLabel } from "@/lib/mathOntology";
@@ -10,6 +10,7 @@ import {
   togglePicked,
   type ExampleOwnerFilter,
   buildConceptExamplesPrompt,
+  parseImportedExamplesRaw,
 } from "@/lib/conceptExamples";
 import type {
   ChapterConceptsResponse,
@@ -37,6 +38,13 @@ type SelectedConcept = {
 };
 
 type FixState = { busy?: boolean; ok?: boolean; err?: boolean; msg?: string };
+
+type ImportedRawMd = {
+  problemMd: string;
+  solutionMd: string;
+  answerMd: string;
+  hintMd: string | null;
+};
 
 const HTML_CLASS =
   "break-words space-y-1 [&_img]:max-w-full [&_img]:bg-white [&_img]:rounded [&_img]:p-1 [&_table]:border-collapse [&_td]:border [&_td]:border-white/20 [&_td]:px-1.5 [&_th]:border [&_th]:border-white/20 [&_th]:px-1.5";
@@ -99,10 +107,27 @@ export default function ConceptExamplesClient() {
   const [unitErrors, setUnitErrors] = useState<Record<string, string>>({});
   const requestedUnits = useRef<Set<string>>(new Set());
   const [fixStates, setFixStates] = useState<Record<number, FixState>>({});
+  const [syncStates, setSyncStates] = useState<Record<number, boolean>>({});
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [selected, setSelected] = useState<SelectedConcept | null>(null);
   const [transferOpenId, setTransferOpenId] = useState<number | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importedCandidates, setImportedCandidates] = useState<{
+    conceptId: number;
+    fileName: string;
+    problems: OntologyProblemDTO[];
+    warningsByProblemId: Record<number, string[]>;
+    rawByProblemId: Record<number, ImportedRawMd>;
+  } | null>(null);
+  const importedRawByConceptRef = useRef<
+    Record<number, { fileName: string; rawByProblemId: Record<number, ImportedRawMd> }>
+  >({});
+  const [openCandidateSolutions, setOpenCandidateSolutions] = useState<Set<number>>(
+    () => new Set()
+  );
+  const [pendingScrollConceptId, setPendingScrollConceptId] = useState<number | null>(null);
 
   const [examples, setExamples] = useState<{
     conceptId: number;
@@ -158,10 +183,13 @@ export default function ConceptExamplesClient() {
       return next;
     });
 
-  const fetchUnitConcepts = (unitId: string, trackId: string) => {
+  const fetchUnitConcepts = (
+    unitId: string,
+    trackId: string
+  ): Promise<OntologyConceptDTO[] | null> => {
     requestedUnits.current.add(unitId);
     setLoadingUnits((p) => new Set(p).add(unitId));
-    api(
+    return api(
       `/api/math-ontology/chapter-concepts?unitId=${encodeURIComponent(unitId)}&track=${encodeURIComponent(trackId)}`
     )
       .then(async (res) => {
@@ -169,18 +197,21 @@ export default function ConceptExamplesClient() {
         if (!res.ok || !Array.isArray(data.concepts)) {
           requestedUnits.current.delete(unitId);
           setUnitErrors((p) => ({ ...p, [unitId]: data.error || "개념을 불러오지 못했습니다." }));
-        } else {
-          setUnitErrors((p) => {
-            const { [unitId]: _removed, ...rest } = p;
-            void _removed;
-            return rest;
-          });
-          setConceptsMap((p) => ({ ...p, [unitId]: data.concepts as OntologyConceptDTO[] }));
+          return null;
         }
+        const list = data.concepts as OntologyConceptDTO[];
+        setUnitErrors((p) => {
+          const { [unitId]: _removed, ...rest } = p;
+          void _removed;
+          return rest;
+        });
+        setConceptsMap((p) => ({ ...p, [unitId]: list }));
+        return list;
       })
       .catch(() => {
         requestedUnits.current.delete(unitId);
         setUnitErrors((p) => ({ ...p, [unitId]: "개념을 불러오지 못했습니다." }));
+        return null;
       })
       .finally(() =>
         setLoadingUnits((p) => {
@@ -189,6 +220,177 @@ export default function ConceptExamplesClient() {
           return n;
         })
       );
+  };
+
+  useEffect(() => {
+    if (pendingScrollConceptId == null) return;
+    const el = document.querySelector(`[data-testid="concept-card-${pendingScrollConceptId}"]`);
+    if (el) {
+      if (typeof el.scrollIntoView === "function") {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      setPendingScrollConceptId(null);
+    }
+  }, [pendingScrollConceptId, conceptsMap, expanded, filter]);
+
+  const readFileText = async (file: File): Promise<string> => {
+    if (typeof file.text === "function") return file.text();
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ""));
+      reader.onerror = () => reject(new Error("파일을 읽지 못했습니다."));
+      reader.readAsText(file, "utf-8");
+    });
+  };
+
+  const findLoadedConceptLocation = (conceptId: number): {
+    concept: OntologyConceptDTO;
+    trackId: OntologyTrackId;
+    subjectId: string;
+    subjectName: string;
+    chapterUnitId: string;
+    chapterName: string;
+  } | null => {
+    for (const [unitId, list] of Object.entries(conceptsMap)) {
+      const found = list.find((c) => c.id === conceptId);
+      if (!found) continue;
+      if (tree) {
+        for (const track of tree.tracks) {
+          for (const subject of track.subjects) {
+            const chapter = subject.chapters.find((ch) => ch.unitId === unitId);
+            if (chapter) {
+              return {
+                concept: found,
+                trackId: track.id,
+                subjectId: subject.id,
+                subjectName: subject.name,
+                chapterUnitId: chapter.unitId,
+                chapterName: chapter.name,
+              };
+            }
+          }
+        }
+      }
+    }
+    return null;
+  };
+
+  const handleImportFile = async (file: File) => {
+    if (importing) return;
+    setImporting(true);
+    try {
+      const rawText = await readFileText(file);
+      const quickCheck = parseImportedExamplesRaw(rawText, file.name);
+      if (!quickCheck.ok) {
+        showToast(quickCheck.error, true);
+        return;
+      }
+
+      const res = await api("/api/math-ontology/import-examples-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rawText, fileName: file.name }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        location?: {
+          concept: OntologyConceptDTO;
+          trackId: OntologyTrackId;
+          subjectId: string;
+          subjectName: string;
+          chapterUnitId: string;
+          chapterName: string;
+        };
+        fileName?: string;
+        problems?: OntologyProblemDTO[];
+        warnings?: { index: number; field: string; message: string }[];
+        rawByProblemId?: Record<number, ImportedRawMd>;
+        error?: string;
+      };
+      if (!res.ok || !data.location || !Array.isArray(data.problems)) {
+        showToast(
+          data.error || `개념 #${quickCheck.data.conceptId} 가져오기에 실패했습니다.`,
+          true
+        );
+        return;
+      }
+
+      const { trackId, subjectId, subjectName, chapterUnitId, chapterName } = data.location;
+      const problems = data.problems;
+      const fileName = data.fileName || quickCheck.data.fileName;
+      const conceptId = data.location.concept.id;
+      const loadedExisting = findLoadedConceptLocation(conceptId);
+      let resolvedConcept = loadedExisting?.concept ?? data.location.concept;
+
+      setExpanded((prev) => {
+        const next = new Set(prev);
+        next.add(`track:${trackId}`);
+        next.add(`subject:${trackId}:${subjectId}`);
+        next.add(`chapter:${chapterUnitId}`);
+        return next;
+      });
+
+      if (
+        (filter === "with" && resolvedConcept.exampleCount === 0) ||
+        (filter === "without" && resolvedConcept.exampleCount > 0)
+      ) {
+        setFilter("all");
+      }
+
+      if (!conceptsMap[chapterUnitId]) {
+        const loaded = await fetchUnitConcepts(chapterUnitId, trackId);
+        const matched = loaded?.find((c) => c.id === conceptId);
+        if (matched) {
+          resolvedConcept = matched;
+        } else if (!loaded) {
+          setConceptsMap((prev) => ({
+            ...prev,
+            [chapterUnitId]: [resolvedConcept],
+          }));
+        }
+      }
+
+      const warningsByProblemId: Record<number, string[]> = {};
+      for (const w of data.warnings ?? []) {
+        const pid = -w.index;
+        (warningsByProblemId[pid] ??= []).push(`${w.field}: ${w.message}`);
+      }
+
+      const rawByProblemId: Record<number, ImportedRawMd> =
+        data.rawByProblemId && typeof data.rawByProblemId === "object"
+          ? data.rawByProblemId
+          : {};
+
+      setSelected({
+        concept: resolvedConcept,
+        trackId,
+        subjectName,
+        chapterName,
+        chapterUnitId,
+      });
+      setImportedCandidates({
+        conceptId: resolvedConcept.id,
+        fileName,
+        problems,
+        warningsByProblemId,
+        rawByProblemId,
+      });
+      importedRawByConceptRef.current[resolvedConcept.id] = {
+        fileName,
+        rawByProblemId,
+      };
+      setOpenCandidateSolutions(new Set());
+      setPendingScrollConceptId(resolvedConcept.id);
+      const warnCount = data.warnings?.length ?? 0;
+      showToast(
+        warnCount > 0
+          ? `개념 #${resolvedConcept.id} "${resolvedConcept.title}" 선택 · 후보 문제 ${problems.length}개 불러옴 (수식 경고 ${warnCount}건)`
+          : `개념 #${resolvedConcept.id} "${resolvedConcept.title}" 선택 · 후보 문제 ${problems.length}개를 MathJax HTML로 변환해 불러왔습니다.`
+      );
+    } catch {
+      showToast("JSON 파일을 가져오는 중 오류가 발생했습니다.", true);
+    } finally {
+      setImporting(false);
+    }
   };
 
   const toggleChapter = (chapter: OntologyChapterDTO, track: OntologyTrackDTO) => {
@@ -203,6 +405,88 @@ export default function ConceptExamplesClient() {
       showToast(`개념 #${concept.id} 프롬프트를 복사했습니다.`);
     } catch {
       showToast("클립보드 복사에 실패했습니다.", true);
+    }
+  };
+
+  const syncConcept = async (
+    concept: OntologyConceptDTO,
+    trackId: OntologyTrackId,
+    unitId: string
+  ) => {
+    if (syncStates[concept.id]) return;
+    setSyncStates((p) => ({ ...p, [concept.id]: true }));
+    try {
+      const res = await api("/api/graph/sync-legacy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conceptId: concept.id, conceptOnly: true }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        conceptUpdated?: boolean;
+        concept?: OntologyConceptDTO | null;
+        cache?: { backend?: string; mode?: string; updatedKeys?: number } | null;
+        error?: string;
+        errors?: string[];
+      };
+      if (!res.ok || data.ok === false) {
+        const msg =
+          data.error ||
+          data.errors?.[0] ||
+          `개념 동기화 실패 (HTTP ${res.status})`;
+        showToast(msg, true);
+        return;
+      }
+
+      const fresh = data.concept ?? null;
+      if (fresh) {
+        setConceptsMap((prev) => {
+          let changed = false;
+          const next: Record<string, OntologyConceptDTO[]> = {};
+          for (const [uid, list] of Object.entries(prev)) {
+            let listChanged = false;
+            const updatedList = list.map((item) => {
+              if (item.id !== fresh.id) return item;
+              listChanged = true;
+              return { ...fresh, unitId: item.unitId };
+            });
+            if (listChanged) {
+              changed = true;
+              next[uid] = updatedList;
+            } else {
+              next[uid] = list;
+            }
+          }
+          return changed ? next : prev;
+        });
+        setSelected((cur) =>
+          cur && cur.concept.id === fresh.id
+            ? { ...cur, concept: { ...fresh, unitId: cur.concept.unitId } }
+            : cur
+        );
+      } else {
+        fetchUnitConcepts(unitId, trackId);
+      }
+
+      const cacheLabel =
+        data.cache?.backend === "redis"
+          ? "Redis 캐시"
+          : data.cache?.backend === "memory"
+            ? "로컬 메모리 캐시"
+            : "캐시";
+      showToast(
+        data.conceptUpdated
+          ? `개념 #${concept.id} 변경분을 반영하고 ${cacheLabel}에 전파했습니다.`
+          : `개념 #${concept.id} 변경 없음 · ${cacheLabel}를 최신화했습니다.`
+      );
+    } catch {
+      showToast("개념 동기화 실패 (네트워크 오류)", true);
+    } finally {
+      setSyncStates((p) => {
+        const { [concept.id]: _done, ...rest } = p;
+        void _done;
+        return rest;
+      });
     }
   };
 
@@ -282,22 +566,167 @@ export default function ConceptExamplesClient() {
     const conceptId = selected.concept.id;
     const unitId = selected.chapterUnitId;
     const trackId = selected.trackId;
+    const importedForConcept =
+      importedCandidates?.conceptId === conceptId
+        ? importedCandidates
+        : importedRawByConceptRef.current[conceptId] ?? null;
+    const existingIds: number[] = [];
+    const importedExamples: Array<{
+      clientId: number;
+      sectionLabel: string;
+      sourceBook?: string;
+      problemHtml: string;
+      solutionHtml: string;
+      answerHtml: string;
+      hintHtml: string | null;
+      problemMd?: string;
+      solutionMd?: string;
+      answerMd?: string;
+      hintMd: string | null;
+    }> = [];
+
+    for (const p of picked) {
+      if (p.id < 0 || p.relationKind === "imported") {
+        const raw = importedForConcept?.rawByProblemId?.[p.id];
+        importedExamples.push({
+          clientId: p.id,
+          sectionLabel: p.sectionLabel,
+          sourceBook: p.sourceBook || importedForConcept?.fileName || undefined,
+          problemHtml: p.problemHtml,
+          solutionHtml: p.solutionHtml,
+          answerHtml: p.answerHtml,
+          hintHtml: p.hintHtml,
+          problemMd: raw?.problemMd,
+          solutionMd: raw?.solutionMd,
+          answerMd: raw?.answerMd,
+          hintMd: raw?.hintMd ?? null,
+        });
+      } else {
+        existingIds.push(p.id);
+      }
+    }
+
+    const payload =
+      importedExamples.length === 0
+        ? { conceptId, problemIds: existingIds }
+        : {
+            conceptId,
+            ...(existingIds.length > 0 ? { problemIds: existingIds } : {}),
+            importedExamples,
+          };
+
     setRegistering(true);
     try {
       const res = await api("/api/math-ontology/concept-examples", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conceptId, problemIds: picked.map((p) => p.id) }),
+        body: JSON.stringify(payload),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; added?: number; skipped?: number };
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        added?: number;
+        skipped?: number;
+        createdProblemIds?: number[];
+        createdLegacyQuestionUnitIds?: number[];
+        importedMapping?: Array<{
+          clientId: number | null;
+          problemId: number;
+          legacyQuestionUnitId: number;
+        }>;
+        exampleCount?: number;
+        cache?: {
+          mode?: "targeted" | "invalidated" | "skipped";
+          backend?: "redis" | "memory";
+          updatedKeys?: number;
+        };
+      };
       if (!res.ok) {
         showToast(data.error || `예제 등록 실패 (HTTP ${res.status})`, true);
         return;
       }
       const added = Number(data.added ?? 0);
       const skipped = Number(data.skipped ?? 0);
-      if (added === 0) showToast(`새로 등록할 예제가 없습니다. (이미 예제 ${skipped}개)`);
-      else showToast(`예제 ${added}개를 등록했습니다.${skipped > 0 ? ` (이미 예제 ${skipped}개 제외)` : ""}`);
+      const createdLegacyCount = Array.isArray(data.createdLegacyQuestionUnitIds)
+        ? data.createdLegacyQuestionUnitIds.length
+        : Array.isArray(data.importedMapping)
+          ? data.importedMapping.length
+          : 0;
+      if (added === 0) {
+        showToast(`새로 등록할 예제가 없습니다. (이미 예제 ${skipped}개)`);
+      } else if (createdLegacyCount > 0) {
+        const cacheLabel =
+          data.cache?.backend === "redis" ? "Redis 캐시 전파" : "캐시 전파";
+        showToast(
+          `예제 ${added}개를 등록했습니다. (MariaDB ${createdLegacyCount}건 · KG 반영 · ${cacheLabel})${
+            skipped > 0 ? ` (이미 예제 ${skipped}개 제외)` : ""
+          }`
+        );
+      } else {
+        showToast(
+          `예제 ${added}개를 등록했습니다.${skipped > 0 ? ` (이미 예제 ${skipped}개 제외)` : ""}`
+        );
+      }
+
+      if (Array.isArray(data.importedMapping) && data.importedMapping.length > 0) {
+        const mapByClientId = new Map<
+          number,
+          { problemId: number; legacyQuestionUnitId: number }
+        >();
+        for (const m of data.importedMapping) {
+          if (typeof m.clientId === "number" && Number.isFinite(m.clientId)) {
+            mapByClientId.set(m.clientId, {
+              problemId: m.problemId,
+              legacyQuestionUnitId: m.legacyQuestionUnitId,
+            });
+          }
+        }
+        if (mapByClientId.size > 0) {
+          setImportedCandidates((prev) => {
+            if (!prev || prev.conceptId !== conceptId) return prev;
+            const nextWarnings = { ...prev.warningsByProblemId };
+            const nextRaw = { ...prev.rawByProblemId };
+            const nextProblems = prev.problems.map((p) => {
+              const mapped = mapByClientId.get(p.id);
+              if (!mapped) return p;
+              if (nextWarnings[p.id]) {
+                nextWarnings[mapped.problemId] = nextWarnings[p.id];
+                delete nextWarnings[p.id];
+              }
+              if (nextRaw[p.id]) {
+                nextRaw[mapped.problemId] = nextRaw[p.id];
+                delete nextRaw[p.id];
+              }
+              return {
+                ...p,
+                id: mapped.problemId,
+                legacyQuestionUnitId: mapped.legacyQuestionUnitId,
+                externalId: `CE-IMP-C${conceptId}-${mapped.legacyQuestionUnitId}`,
+                relationKind: "primary_concept",
+              };
+            });
+            return {
+              ...prev,
+              problems: nextProblems,
+              warningsByProblemId: nextWarnings,
+              rawByProblemId: nextRaw,
+            };
+          });
+          setOpenCandidateSolutions((prev) => {
+            let changed = false;
+            const next = new Set(prev);
+            for (const [oldId, mapped] of mapByClientId) {
+              if (next.has(oldId)) {
+                next.delete(oldId);
+                next.add(mapped.problemId);
+                changed = true;
+              }
+            }
+            return changed ? next : prev;
+          });
+        }
+      }
+
       setPickedMap((m) => ({ ...m, [conceptId]: [] }));
       setExamplesReload((n) => n + 1);
       requestedUnits.current.delete(unitId);
@@ -366,7 +795,14 @@ export default function ConceptExamplesClient() {
   const exState = selected && examples?.conceptId === selected.concept.id ? examples : null;
   const exLoading = selected != null && exState == null;
   const candState = selected && candidates?.unitId === selected.chapterUnitId ? candidates : null;
-  const candLoading = selected != null && candState == null;
+  const activeImported =
+    selected && importedCandidates?.conceptId === selected.concept.id
+      ? importedCandidates
+      : null;
+  const candLoading = selected != null && !activeImported && candState == null;
+  const displayedCandidates = activeImported
+    ? activeImported.problems
+    : candState?.problems ?? [];
   const picked = selected ? pickedMap[selected.concept.id] ?? [] : [];
   const exampleIds = new Set((exState?.problems ?? []).map((p) => p.id));
   const pickedIds = new Set(picked.map((p) => p.id));
@@ -392,19 +828,35 @@ export default function ConceptExamplesClient() {
           <div className="min-w-0 flex-1 text-sm font-bold text-white">
             <MathView text={concept.title} inline />
           </div>
-          <button
-            type="button"
-            data-testid={`concept-id-copy-${concept.id}`}
-            title={`개념 #${concept.id} 예제 찾기 프롬프트 복사`}
-            aria-label={`개념 #${concept.id} 예제 찾기 프롬프트 복사`}
-            onClick={(e) => {
-              e.stopPropagation();
-              void copyConceptPrompt(concept);
-            }}
-            className="shrink-0 ml-auto px-1.5 py-0.5 rounded-md border text-[10px] font-mono font-semibold border-sky-500/40 text-sky-300 hover:bg-sky-500/10"
-          >
-            #{concept.id}
-          </button>
+          <div className="shrink-0 ml-auto flex items-center gap-1">
+            <button
+              type="button"
+              data-testid={`concept-sync-${concept.id}`}
+              title={`개념 #${concept.id} 원본(coo.qoolla.com) 변경분 반영 및 Redis 캐시 전파`}
+              aria-label={`개념 #${concept.id} 원본 동기화 및 캐시 전파`}
+              disabled={Boolean(syncStates[concept.id])}
+              onClick={(e) => {
+                e.stopPropagation();
+                void syncConcept(concept, track.id, chapter.unitId);
+              }}
+              className="p-1 rounded-md border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${syncStates[concept.id] ? "animate-spin" : ""}`} />
+            </button>
+            <button
+              type="button"
+              data-testid={`concept-id-copy-${concept.id}`}
+              title={`개념 #${concept.id} 예제 찾기 프롬프트 복사`}
+              aria-label={`개념 #${concept.id} 예제 찾기 프롬프트 복사`}
+              onClick={(e) => {
+                e.stopPropagation();
+                void copyConceptPrompt(concept);
+              }}
+              className="px-1.5 py-0.5 rounded-md border text-[10px] font-mono font-semibold border-sky-500/40 text-sky-300 hover:bg-sky-500/10"
+            >
+              #{concept.id}
+            </button>
+          </div>
         </div>
         {concept.statementHtml?.trim() && (
           <div className="max-h-[160px] overflow-y-auto text-xs text-gray-300">
@@ -483,24 +935,49 @@ export default function ConceptExamplesClient() {
       <div className="grid grid-cols-3 h-full min-h-0 divide-x divide-white/5">
         {/* 왼쪽 */}
         <section data-testid="concept-examples-left" className="min-h-0 overflow-y-auto p-3 space-y-3">
-          <div role="radiogroup" aria-label="예제 소유 여부" className="flex items-center gap-1.5">
-            {FILTERS.map((f) => (
-              <button
-                key={f.value}
-                type="button"
-                role="radio"
-                aria-checked={filter === f.value}
-                data-testid={`example-owner-filter-${f.value}`}
-                onClick={() => setFilter(f.value)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold border ${
-                  filter === f.value
-                    ? "border-orange-500 bg-orange-500/20 text-orange-400"
-                    : "border-white/10 text-gray-400 hover:text-white"
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
+          <div className="flex items-center gap-1.5">
+            <div role="radiogroup" aria-label="예제 소유 여부" className="flex items-center gap-1.5">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={filter === f.value}
+                  data-testid={`example-owner-filter-${f.value}`}
+                  onClick={() => setFilter(f.value)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold border ${
+                    filter === f.value
+                      ? "border-orange-500 bg-orange-500/20 text-orange-400"
+                      : "border-white/10 text-gray-400 hover:text-white"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".json,application/json"
+              data-testid="concept-examples-import-input"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void handleImportFile(file);
+              }}
+              className="hidden"
+            />
+            <button
+              type="button"
+              data-testid="concept-examples-import-btn"
+              title="예제 후보 JSON 파일 불러오기"
+              disabled={importing}
+              onClick={() => importInputRef.current?.click()}
+              className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50"
+            >
+              {importing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
+              <span>import</span>
+            </button>
           </div>
           {treeError && <p className="text-xs text-red-300">{treeError}</p>}
           {!tree && !treeError && <p className="text-xs text-gray-400">트리를 불러오는 중입니다…</p>}
@@ -615,36 +1092,118 @@ export default function ConceptExamplesClient() {
         {/* 오른쪽 */}
         <section data-testid="concept-examples-right" className="min-h-0 flex flex-col divide-y divide-white/5">
           <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
-            <h3 className="text-xs font-bold text-white">후보 문제</h3>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="text-xs font-bold text-white shrink-0">후보 문제</h3>
+                {activeImported && (
+                  <span
+                    data-testid="imported-candidates-badge"
+                    className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-semibold text-emerald-200 truncate"
+                  >
+                    import: {activeImported.fileName} ({activeImported.problems.length}개)
+                  </span>
+                )}
+              </div>
+              {activeImported && (
+                <button
+                  type="button"
+                  data-testid="clear-imported-candidates"
+                  onClick={() => setImportedCandidates(null)}
+                  className="shrink-0 px-2 py-0.5 rounded-lg border border-white/10 text-[10px] text-gray-300 hover:text-white"
+                >
+                  단원 문제 보기
+                </button>
+              )}
+            </div>
             {!selected && <p className="text-xs text-gray-400">개념을 선택하면 후보 문제가 표시됩니다</p>}
             {candLoading && <p className="text-xs text-gray-400">후보 문제를 불러오는 중입니다…</p>}
-            {candState?.error && <p className="text-xs text-red-300">{candState.error}</p>}
+            {!activeImported && candState?.error && <p className="text-xs text-red-300">{candState.error}</p>}
             {selected &&
-              candState?.problems.map((p) => {
+              displayedCandidates.map((p) => {
                 const isExample = exampleIds.has(p.id);
                 const isPicked = pickedIds.has(p.id);
+                const hasSol = Boolean(p.solutionHtml?.trim() || p.answerHtml?.trim());
+                const solOpen = openCandidateSolutions.has(p.id);
+                const mathWarnings = activeImported?.warningsByProblemId[p.id];
                 return (
                   <div
                     key={p.id}
                     data-testid={`candidate-problem-${p.id}`}
-                    className="rounded-lg border border-white/10 bg-white/[0.03] p-2 space-y-1"
+                    className={`rounded-lg border p-2 space-y-1.5 ${
+                      activeImported
+                        ? "border-emerald-500/25 bg-emerald-500/[0.04]"
+                        : "border-white/10 bg-white/[0.03]"
+                    }`}
                   >
                     <div className="flex items-center gap-1.5 text-[11px]">
                       <span className="font-mono text-gray-400">{p.externalId}</span>
                       <span className="text-gray-300">{getSectionLabel(p.sectionType, p.sectionLabel)}</span>
-                      <button
-                        type="button"
-                        data-testid={`pick-problem-${p.id}`}
-                        disabled={isExample || isPicked}
-                        onClick={() => setPickedMap((m) => togglePicked(m, selected.concept.id, p, "add"))}
-                        className="ml-auto px-2 py-0.5 rounded-lg border border-orange-500/40 text-orange-300 font-semibold disabled:opacity-50 disabled:border-white/10 disabled:text-gray-400"
-                      >
-                        {isExample ? "이미 예제" : isPicked ? "골라냄" : "골라내기"}
-                      </button>
+                      {mathWarnings && mathWarnings.length > 0 && (
+                        <span
+                          data-testid={`candidate-math-warning-${p.id}`}
+                          title={mathWarnings.join(" / ")}
+                          className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[10px] font-semibold text-amber-200"
+                        >
+                          수식 점검 {mathWarnings.length}
+                        </span>
+                      )}
+                      <div className="ml-auto flex items-center gap-1.5">
+                        {hasSol && (
+                          <button
+                            type="button"
+                            data-testid={`candidate-solution-toggle-${p.id}`}
+                            onClick={() =>
+                              setOpenCandidateSolutions((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(p.id)) next.delete(p.id);
+                                else next.add(p.id);
+                                return next;
+                              })
+                            }
+                            className="px-2 py-0.5 rounded-lg border border-sky-500/35 text-sky-300 text-[10px] font-semibold hover:bg-sky-500/10"
+                          >
+                            {solOpen ? "풀이 접기" : "풀이 보기"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          data-testid={`pick-problem-${p.id}`}
+                          disabled={isExample || isPicked}
+                          onClick={() => setPickedMap((m) => togglePicked(m, selected.concept.id, p, "add"))}
+                          className="px-2 py-0.5 rounded-lg border border-orange-500/40 text-orange-300 font-semibold disabled:opacity-50 disabled:border-white/10 disabled:text-gray-400"
+                        >
+                          {isExample ? "이미 예제" : isPicked ? "골라냄" : "골라내기"}
+                        </button>
+                      </div>
                     </div>
-                    <div className="max-h-24 overflow-hidden text-xs text-gray-200">
+                    <div
+                      className={`text-xs text-gray-200 ${
+                        activeImported
+                          ? "max-h-40 overflow-y-auto"
+                          : "max-h-24 overflow-hidden"
+                      }`}
+                    >
                       <MathView text={p.problemHtml} html className={HTML_CLASS} />
                     </div>
+                    {hasSol && solOpen && (
+                      <div
+                        data-testid={`candidate-solution-${p.id}`}
+                        className="space-y-1.5 border-t border-white/10 pt-1.5 text-xs text-gray-200"
+                      >
+                        {p.answerHtml?.trim() && (
+                          <div>
+                            <div className="text-[10px] font-bold text-emerald-300">정답</div>
+                            <MathView text={p.answerHtml} html className={HTML_CLASS} />
+                          </div>
+                        )}
+                        {p.solutionHtml?.trim() && (
+                          <div>
+                            <div className="text-[10px] font-bold text-amber-300">풀이</div>
+                            <MathView text={p.solutionHtml} html className={HTML_CLASS} />
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}

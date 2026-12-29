@@ -56,9 +56,9 @@
 - **MathView**: `web/src/components/MathView.tsx`
 - **ConceptCrossPanel**: `web/src/components/ConceptCrossPanel.tsx` (별칭: 단원 간 개념 연결 패널, 단원 간 선수관계 실행·승인 목록)
 - **QuestionCard**: `web/src/components/math-ontology/QuestionCard.tsx` (별칭: 문제 카드, 해답 펼치기, 단계별 풀이, 문제 수정 요청, 단원 전이)
-- **DefaultPlayScriptDock**: `web/src/components/math-ontology/DefaultPlayScriptDock.tsx` (별칭: 단계별 스스로 풀이 Dock, 1/3 우측 Dock, 3슬롯 중앙 포커스)
+- **DefaultPlayScriptDock**: `web/src/components/math-ontology/DefaultPlayScriptDock.tsx` (별칭: 단계별 스스로 풀이 Dock, 고정폭 가변높이 3청크 Dock, navbar 아래 배치)
 - **ChapterQuestionsClient**: `web/src/components/math-ontology/ChapterQuestionsClient.tsx` (별칭: 단원 문제 클라이언트, 단원 전이)
-- **ConceptExamplesClient**: `web/src/components/concept-examples/ConceptExamplesClient.tsx` (별칭: 개념 예제 클라이언트, 3열 개념 트리·예제 목록·골라낸 문제, 개념 이전, 예제 등록)
+- **ConceptExamplesClient**: `web/src/components/concept-examples/ConceptExamplesClient.tsx` (별칭: 개념 예제 클라이언트, 3열 개념 트리·예제 목록·골라낸 문제, 개념 이전, 예제 등록, 개념 원본 동기화·Redis 전파, JSON 예제 후보 import·등록)
 - **ConceptUnitTransferPanel**: `web/src/components/concept-examples/ConceptUnitTransferPanel.tsx` (별칭: 개념 이전 패널, 개념 단원 이식)
 - **PlannerClient**: `web/src/components/planner/PlannerClient.tsx` (별칭: 단원별 학습 플래너, 오늘 할 일)
 - **PlannerCreateForm**: `web/src/components/planner/PlannerCreateForm.tsx` (별칭: 단원 플래너 만들기, 플래너 미리보기)
@@ -222,17 +222,20 @@
 - **graphConceptUnitRoute**: `web/src/app/api/graph/concept-unit/route.ts` (별칭: 개념 단원 변경 API)
 - **graphConceptProblemsRoute**: `web/src/app/api/graph/concept-problems/route.ts` (별칭: 개념 연관 문제 목록 API)
 - **graphProblemFixRequestRoute**: `web/src/app/api/graph/problem-fix-request/route.ts` (별칭: 문제 수정 요청 API, coo.qoolla.com apiv3 전달 + kg.problem_fix_requests)
-- **graphSyncLegacyRoute**: `web/src/app/api/graph/sync-legacy/route.ts` (별칭: MariaDB 원본 수정 KG 전파 API)
+- **graphSyncLegacyRoute**: `web/src/app/api/graph/sync-legacy/route.ts` (별칭: MariaDB 원본 수정 KG 전파·Redis 캐시 반영 API)
 - **mathOntologyQueries**: `web/src/lib/server/mathOntologyQueries.ts` (별칭: 수학 온톨로지 PG 읽기 쿼리)
 - **mathOntologyTreeRoute**: `web/src/app/api/math-ontology/tree/route.ts` (별칭: 수학 온톨로지 트리 API)
 - **mathOntologyChapterConceptsRoute**: `web/src/app/api/math-ontology/chapter-concepts/route.ts` (별칭: 단원별 개념 목록 API)
 - **mathOntologyConceptProblemsRoute**: `web/src/app/api/math-ontology/concept-problems/route.ts` (별칭: 개념별 예제 문제 API)
 - **mathOntologyChapterQuestionsRoute**: `web/src/app/api/math-ontology/chapter-questions/route.ts` (별칭: 단원 문제 목록 API)
 - **mathOntologySearchRoute**: `web/src/app/api/math-ontology/search/route.ts` (별칭: 수학 온톨로지 개념 검색 API)
+- **mathOntologyConceptLocationRoute**: `web/src/app/api/math-ontology/concept-location/route.ts` (별칭: 개념 ID 온톨로지 트리 위치 조회 API)
+- **mathOntologyImportExamplesPreviewRoute**: `web/src/app/api/math-ontology/import-examples-preview/route.ts` (별칭: JSON 예제 후보 Markdown→MathJax HTML 변환·검증 및 개념 위치 조회 API)
+- **importExamplesConvert**: `web/src/lib/server/importExamplesConvert.ts` (별칭: JSON 예제 Markdown+LaTeX → MathJaxWrapper HTML 변환·검증기)
 - **problemConceptTransfer**: `web/src/lib/server/problemConceptTransfer.ts` (별칭: 예제 개념 전이 서비스, kg.problem_concept_edges soft-supersede)
 - **mathOntologyProblemTransferRoute**: `web/src/app/api/math-ontology/problem-transfer/route.ts` (별칭: 예제 개념 전이 API)
-- **conceptExampleRegister**: `web/src/lib/server/conceptExampleRegister.ts` (별칭: 개념 예제 등록 서비스)
-- **mathOntologyConceptExamplesRoute**: `web/src/app/api/math-ontology/concept-examples/route.ts` (별칭: 개념 예제 등록 API)
+- **conceptExampleRegister**: `web/src/lib/server/conceptExampleRegister.ts` (별칭: 개념 예제 등록 서비스, import 예제 MariaDB question_units 선반영 → KG 반영 → Redis 캐시 전파)
+- **mathOntologyConceptExamplesRoute**: `web/src/app/api/math-ontology/concept-examples/route.ts` (별칭: 개념 예제 등록 API, import 예제 MariaDB question_units 선반영 → KG 반영 → Redis 캐시 전파)
 - **problemUnitTransfer**: `web/src/lib/server/problemUnitTransfer.ts` (별칭: 단원 문제 전이 서비스, kg.problem_unit_edges soft-supersede)
 - **mathOntologyProblemUnitTransferRoute**: `web/src/app/api/math-ontology/problem-unit-transfer/route.ts` (별칭: 단원 문제 전이 API)
 - **plannerService**: `web/src/lib/server/plannerService.ts` (별칭: createPlan, reflowPlan, 플래너 저장·재배정 서비스)
@@ -267,10 +270,11 @@
 - **selectorCommon**: `web/src/lib/server/selectors/common.ts`
 - **graphDb**: `web/src/lib/graphDb.ts`
 - **kgCache**: `web/src/lib/server/kgCache.ts` (별칭: KG Redis 캐시 어댑터, 버전 키 무효화, 인메모리 폴백)
-- **kgCacheWarm**: `web/src/lib/server/kgCacheWarm.ts` (별칭: KG DB 전체 Redis 일괄 캐싱, warmKgCache, getKgCacheStatus)
+- **kgCacheWarm**: `web/src/lib/server/kgCacheWarm.ts` (별칭: KG DB 전체 Redis 일괄 캐싱, warmKgCache, getKgCacheStatus, propagateProblemTransferToCache, propagateConceptSyncToCache)
 - **mathOntologyCacheWarmRoute**: `web/src/app/api/math-ontology/cache-warm/route.ts` (별칭: KG Redis 캐시 상태 조회·일괄 적재 API)
 - **dictionaryDb**: `web/src/lib/dictionaryDb.ts`
 - **legacyDb**: `web/src/lib/server/legacyDb.ts`
+- **legacyWriteDb**: `web/src/lib/server/legacyWriteDb.ts` (별칭: MariaDB question_units 쓰기·연결 테이블 업서트 헬퍼)
 - **kgGraphQueries**: `web/src/lib/server/kgGraphQueries.ts`
 - **l2oDb**: `web/src/lib/server/l2oDb.ts`
 - **l2oPool**: `web/src/lib/server/l2oPool.ts`
@@ -456,6 +460,7 @@
 - **mathjaxHtml**: `web/src/lib/mathjaxHtml.ts` (별칭: Markdown→MathJax HTML 변환 및 MathJaxWrapper 검증기)
 - **mathjaxHtmlConvert**: `web/src/lib/mathjaxHtmlConvert.ts` (별칭: 클라이언트/서버 공용 Markdown→MathJax HTML 변환 및 비인라인 이미지 너비 규칙)
 - **mathOntology**: `web/src/lib/mathOntology.ts` (별칭: 수학 온톨로지 공통 상수·DTO·기본 과정 필터)
+- **playScriptDock**: `web/src/lib/playScriptDock.ts` (별칭: 단계별 풀이 3청크 창·청크 종류 분류·정규화 이식 코어)
 - **plannerPlan**: `web/src/lib/planner/plan.ts` (별칭: 유닛 판정, scheduleItems, selectPlanItems, 플래너 배정 함수)
 - **plannerIcal**: `web/src/lib/planner/ical.ts` (별칭: buildCalendar, iCalendar 문서 만들기)
 - **plannerFormat**: `web/src/components/planner/plannerFormat.ts` (별칭: 플래너 날짜·유닛 표시)
