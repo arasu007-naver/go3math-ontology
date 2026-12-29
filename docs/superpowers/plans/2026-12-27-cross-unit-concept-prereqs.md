@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 고등 7과목 개념 사이의 단원 간 직접 선수관계를 두 모델로 판정해 저장하고, 의견이 갈린 관계는 사람이 승인하게 한다.
+**Goal:** 고등 7과목 개념 사이의 단원 간 직접 선수관계를 두 모델로 판정해 제안하고, 모든 관계를 사람이 승인한 뒤에만 저장한다.
 
 **Architecture:** 범위 계산·판정 비교·저장 계획·채점은 순수 함수(`src/lib/conceptCross.ts`)에 두고, 모델 호출과 SQL 은 서버 모듈(`src/lib/server/conceptCross.ts`)에 둔다. 기존 `conceptOrder` 의 모델 호출 함수를 다시 쓴다. 시험 적용은 저장하지 않는 CLI, 전체 실행과 승인은 `/utilities` 화면으로 한다.
 
@@ -16,7 +16,7 @@
 - 선수 후보 과목: CM1 없음, CM2 ← CM1, ALG·PS·GEO ← CM1·CM2, CAL1 ← CM1·CM2·ALG, CAL2 ← CM1·CM2·ALG·CAL1. 같은 과목은 앞 단원만.
 - 모든 관계는 사람이 승인한 뒤에만 저장한다. `judged_by` 는 두 모델 합의면 `concept-cross:agree`, 아니면 `concept-cross:jev`.
 - `concept-cross:*` 가 아닌 기존 관계는 고치거나 지우지 않는다.
-- 시험 적용 기준은 정밀도 90% 이상, 재현율 80% 이상. 통과와 사용자 승인 전에는 실제 DB 에 관계를 저장하지 않는다.
+- 시험 적용 기준은 재현율 80% 이상. 모두 사람이 승인하므로 정밀도는 통과 기준이 아니다. 유료 실행과 실제 DB 저장은 단계마다 사용자 승인을 받는다.
 - 파일을 추가하는 작업은 같은 변경에서 `docs/COMPONENTS.md` 도 고친다.
 - 라우트·화면 코드를 쓰기 전에 `web/node_modules/next/dist/docs/` 의 해당 안내를 읽는다(`web/AGENTS.md`).
 - 명령은 모두 `web/` 에서 실행한다. 작업 브랜치는 `feat/cross-unit-concept-prereqs`.
@@ -300,7 +300,7 @@ CREATE TABLE IF NOT EXISTS kg.concept_prerequisite_reviews (
 - Modify: `web/src/app/utilities/page.tsx` ('개념 정렬' 줄 아래에 패널 추가), `docs/COMPONENTS.md`
 
 **Interfaces:**
-- `GET /api/concept-cross` → `{ units }`; `POST { unitId }` → `CrossResult`. `isCrossUnit` 이 아니면 400, 모델 실패는 502.
+- `GET /api/concept-cross` → `{ units }`; `POST { unitId }` → `CrossResult`. `isCrossUnit` 이 아니면 400, 모델을 부른 뒤의 오류는 200 의 본문 `{ error }`.
 - `GET /api/concept-cross/reviews` → `{ reviews, hidden }`; `POST { src, dst, approve }` → `{ status }`; `DELETE { src, dst }` → 결정 되돌리기. 정수·불리언이 아니면 400, `not_found` 는 404, `cycle`·`redundant` 는 409. `actor` 는 `session.user.id`. 결정과 되돌리기는 트랜잭션 안에서 하고, 승인하거나 되돌리면 COMMIT 뒤 `invalidateKgCache()`.
 - 모든 핸들러는 `requireSession()` 으로 시작한다.
 

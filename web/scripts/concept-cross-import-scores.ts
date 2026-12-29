@@ -12,6 +12,7 @@ import {
 } from "../src/lib/server/conceptCross.ts";
 import { lockPrerequisites } from "../src/lib/server/conceptOrder.ts";
 import { pool } from "../src/lib/server/l2oPool.ts";
+import { dbTarget } from "./lib/dbTarget.mjs";
 import { refreshKgCache } from "./lib/refreshKgCache.mjs";
 
 type Db = Pick<PoolClient, "query">;
@@ -144,6 +145,7 @@ export async function runImport(i: { dir: string; actor: string; dryRun: boolean
   const input = readImport(i.dir);
   const client = await pool.connect();
   try {
+    console.log(`대상 DB: ${await dbTarget(client)}`);
     await client.query("BEGIN");
     const result = await importScores(client, input, i.actor);
     await client.query(i.dryRun ? "ROLLBACK" : "COMMIT");

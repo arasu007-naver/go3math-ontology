@@ -404,6 +404,7 @@
 - **postprocess-default-play-script CLI**: `web/scripts/postprocess-default-play-script.mjs` (별칭: 도입부 무손실 후처리 보정)
 - **solutionChunker**: `web/scripts/lib/solutionChunker.mjs` (별칭: tokenizeSolution, validateSolutionChunks, buildJevQualityBody)
 - **refreshKgCache**: `web/scripts/lib/refreshKgCache.mjs` (별칭: 스크립트 커밋 뒤 KG 캐시 무효화)
+- **dbTarget**: `web/scripts/lib/dbTarget.mjs` (별칭: 스크립트가 쓰기 전에 알리는 대상 DB)
 - **refreshKgCacheTest**: `web/scripts/lib/refreshKgCache.test.mjs`
 - **solutionChunkerTest**: `web/scripts/lib/solutionChunker.test.mjs`
 - **defaultPlayScript**: `web/src/lib/server/defaultPlayScript.ts` (별칭: getDefaultPlayScript, MariaDB default_play_script 조회)

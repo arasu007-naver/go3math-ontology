@@ -76,7 +76,7 @@ export function missingKeys(env: Record<string, string | undefined>): string[] {
 }
 
 // JEV 에 보낸 쌍(review + jevNone + undecided)이 있는데 모두 미정이면 JEV 가 멈춘 것으로 본다.
-export function isJevDown(j: { review: unknown[]; jevNone: number; undecided: number }): boolean {
+export function isJevDown(j: { review: { length: number }; jevNone: number; undecided: number }): boolean {
   return j.undecided > 0 && j.review.length === 0 && j.jevNone === 0;
 }
 

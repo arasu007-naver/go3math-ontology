@@ -117,7 +117,8 @@ export function shortcutsLast(existing: Edge[], edges: Edge[]): Edge[] {
   return [...edges.filter((e) => !last.has(e)), ...last];
 }
 
-// 합의 관계는 저장, 검토 관계는 승인 대기. 거절된 쌍·순환·중복은 따로 모은다.
+// 제안을 합의(insert)와 의견이 갈린 쌍(pending)으로 정리하고, 거절된 쌍·순환·중복은 따로 모은다.
+// 이름과 달리 insert 도 바로 저장하지 않는다. 모든 관계는 사람이 승인한 뒤에만 저장한다.
 export function planCross(i: { existing: Edge[]; agreed: Edge[]; review: Edge[]; rejected: Edge[] }): {
   insert: Edge[];
   pending: Edge[];

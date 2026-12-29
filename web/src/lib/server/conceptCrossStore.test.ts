@@ -2,9 +2,11 @@
 // 사용: CROSS_TEST_PG_URL=postgres://postgres@127.0.0.1:5432/cross_test npm run test:concept-cross   (없으면 건너뜀)
 // kg 스키마를 지우고 다시 만들므로 로컬의 *_test DB 만 받는다. 모델은 부르지 않는다.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { after, before, beforeEach, describe, test } from "node:test";
 import type { Pool, PoolClient } from "pg";
 import type { CrossDispute } from "../conceptCross.ts";
@@ -447,6 +449,18 @@ describe("conceptCross 저장 (Postgres)", { skip: url ? false : "CROSS_TEST_PG_
     }
   });
 
+  // 쓰기 전에 어느 DB 인지 알린다. 사용자와 비밀번호는 보이지 않는다.
+  const target = () => `대상 DB: ${new URL(url!).hostname}:${new URL(url!).port}/${new URL(url!).pathname.slice(1)}`;
+
+  test("검토 표 적용 스크립트는 쓰기 전에 대상 DB 를 알린다", async () => {
+    const secret = new URL(url!);
+    secret.password = "not-to-be-printed";
+    const script = new URL("../../../scripts/db-setup-concept-cross.mjs", import.meta.url).pathname;
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, [script], { env: { PATH: process.env.PATH, NODE_ENV: "test", DATABASE_URL: secret.href } });
+    assert.deepEqual(stdout.trim().split("\n"), [target(), "concept-cross 스키마 적용 완료."]);
+    assert.doesNotMatch(stdout + stderr, /not-to-be-printed|postgres/);
+  });
+
   describe("점수 가져오기", () => {
     // 2>5 는 2>3, 3>5 를 승인하면 이미 이어진다. 1>4 는 채점하지 않았다.
     const FILES = [
@@ -512,6 +526,15 @@ describe("conceptCross 저장 (Postgres)", { skip: url ? false : "CROSS_TEST_PG_
       const r = await run(folder("2>4 O\n2>3 O\n", [judgement([[2, 4], [2, 3]])]));
       assert.deepEqual([r.approved, r.redundant], [1, [[2, 4]]]);
       assert.deepEqual(await edges(), ["2>3 concept-cross:agree", "3>4 concept-order:agree"]);
+    });
+
+    test("쓰기 전에 대상 DB 를 알린다. --dry-run 도 같다", async (t) => {
+      const log = t.mock.method(console, "log", () => {});
+      for (const dryRun of [true, false]) {
+        log.mock.resetCalls();
+        await assert.rejects(run(folder("5>3 O\n", [judgement([[5, 3]])]), dryRun), /5>3/);
+        assert.deepEqual(log.mock.calls.map((c) => c.arguments), [[target()]], "저장에 실패해도 먼저 나온다");
+      }
     });
 
     test("--dry-run 은 같은 수를 세고 아무것도 남기지 않는다", async () => {

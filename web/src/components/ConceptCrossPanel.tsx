@@ -5,9 +5,11 @@ import { flushSync } from "react-dom";
 import MathView from "@/components/MathView";
 import { api } from "@/lib/api";
 import {
-  groupRows, groupUnits, mergeReviews, pairKey, pickUnits, setRowState, shortPath, voteLabel, type CrossRow, type CrossUnit,
+  groupRows, groupUnits, mergeReviews, pairKey, pickUnits, readRun, setRowState, shortPath, voteLabel,
+  type CrossRow, type CrossUnit, type RunOutcome,
 } from "@/lib/conceptCrossReview";
-import type { CrossResult, CrossReview } from "@/lib/server/conceptCross";
+import { isJevDown } from "@/lib/conceptCrossTrial";
+import type { CrossReview } from "@/lib/server/conceptCross";
 
 type Progress = {
   running: boolean;
@@ -17,6 +19,7 @@ type Progress = {
   pending: number;
   undecided: { name: string; count: number }[];
   failed: { name: string; error: string }[];
+  halted: string; // 남은 단원을 두고 스스로 멈춘 까닭
 };
 type Body = { status: "loading" } | { status: "error"; error: string } | { status: "ready"; html: string; text: string };
 type Action = "approve" | "reject" | "undo";
@@ -37,6 +40,16 @@ async function send<T>(url: string, method = "GET", body?: unknown): Promise<{ d
     return res.ok && data ? { data, error: null } : { data: null, error: data?.error || `요청 실패 (HTTP ${res.status})`, status: data?.status };
   } catch (e) {
     return { data: null, error: `서버에 연결하지 못했습니다: ${(e as Error).message}` };
+  }
+}
+
+// 단원 하나를 실행한다. 끊기거나 결과가 오지 않으면 실패가 아니라 unknown 이다.
+async function runUnit(unitId: string): Promise<RunOutcome> {
+  try {
+    const res = await api("/api/concept-cross", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ unitId }) });
+    return readRun(res.status, await res.text());
+  } catch (e) {
+    return { kind: "unknown", error: (e as Error).message };
   }
 }
 
@@ -139,20 +152,33 @@ export default function ConceptCrossPanel() {
     stop.current = false;
     setRows((prev) => prev.filter((r) => r.state === "pending"));
     setRowErrors({});
-    const p: Progress = { running: true, total: targets.length, done: 0, current: "", pending: 0, undecided: [], failed: [] };
+    const p: Progress = { running: true, total: targets.length, done: 0, current: "", pending: 0, undecided: [], failed: [], halted: "" };
     for (const u of targets) {
-      if (stop.current) break;
+      if (stop.current || p.halted) break;
       const name = shortPath(u.path);
       p.current = name;
       setProgress({ ...p });
-      const r = await send<CrossResult>("/api/concept-cross", "POST", { unitId: u.unitId });
-      if (r.data) {
-        p.pending += r.data.pending;
-        if (r.data.undecided > 0) p.undecided = [...p.undecided, { name, count: r.data.undecided }];
-      } else {
-        p.failed = [...p.failed, { name, error: r.error }];
-      }
+      const r = await runUnit(u.unitId);
       void loadReviews(); // 응답만 실패하고 저장은 됐을 수도 있다
+      if (r.kind === "unknown") {
+        // 서버가 아직 요금을 쓰고 있을 수 있으므로 다음 단원을 시작하지 않는다
+        p.halted = `${name}: 연결이 끊겨 결과를 받지 못했습니다(${r.error}). 서버에서 아직 실행 중일 수 있으니, 잠시 뒤 새로 고쳐 승인 대기 목록을 확인한 다음 다시 실행하세요.`;
+        continue;
+      }
+      if (r.kind === "failed" && r.missingKey) {
+        p.halted = `모델 키가 없어 멈췄습니다. ${r.error}`;
+        continue;
+      }
+      if (r.kind === "failed") {
+        p.failed = [...p.failed, { name, error: r.error }];
+      } else {
+        const { pending, review, jevNone, undecided } = r.result;
+        p.pending += pending;
+        if (undecided > 0) p.undecided = [...p.undecided, { name, count: undecided }];
+        if (isJevDown({ review: { length: review }, jevNone, undecided })) {
+          p.halted = `${name}: JEV 가 한 쌍도 답하지 않아 멈췄습니다. JEV 를 확인한 뒤 이 단원부터 다시 실행하세요.`;
+        }
+      }
       p.done++;
     }
     setProgress({ ...p, running: false });
@@ -327,6 +353,11 @@ export default function ConceptCrossPanel() {
         )}
       </div>
 
+      {progress?.halted && (
+        <p role="alert" className="mt-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-300">
+          {progress.halted}
+        </p>
+      )}
       {progress && progress.undecided.length > 0 && (
         <div role="alert" className="mt-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
           <p className="font-semibold">미정이 있는 단원입니다. JEV 장애로 대기 목록이 비었을 수 있으니 나중에 다시 실행하세요.</p>

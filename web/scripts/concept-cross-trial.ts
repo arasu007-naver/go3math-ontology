@@ -121,7 +121,7 @@ async function main(): Promise<void> {
   const runs: UnitRun[] = [];
   const proposals: { edge: Edge; verdict: Verdict }[] = [];
   const concepts = new Map<number, CrossConcept>();
-  const accepted: Edge[] = []; // 이번 실행의 앞 단원에서 저장 대상이 된 관계
+  const accepted: Edge[] = []; // 이번 실행의 앞 단원에서 두 모델이 합의한 관계. 뒤 단원의 순환·중복을 볼 때만 쓰고 저장하지 않는다
 
   // 뒤 단원의 파일이 문제여도 앞 단원에 비용을 쓰기 전에 멈추도록 먼저 모두 읽는다
   const files = loaded.map(({ unitId }) => {

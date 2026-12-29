@@ -1,7 +1,7 @@
 // 실행: npm run test:concept-cross
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { groupRows, groupUnits, mergeReviews, pairKey, pickUnits, setRowState, shortPath, voteLabel, type CrossRow } from "./conceptCrossReview.ts";
+import { groupRows, groupUnits, mergeReviews, pairKey, pickUnits, readRun, setRowState, shortPath, voteLabel, type CrossRow } from "./conceptCrossReview.ts";
 import type { CrossReview } from "./server/conceptCross.ts";
 
 const review = (src: number, dst: number, extra: Partial<CrossReview> = {}): CrossReview => ({
@@ -36,6 +36,18 @@ test("pickUnits: 과목 전체나 단원 하나", () => {
   assert.deepEqual(ids("L4-HCAL1-02"), ["L4-HCAL1-02"]);
   assert.deepEqual(ids(""), []);
   assert.deepEqual(ids("L4-HCAL"), []);
+});
+
+test("readRun: 결과·실패·알 수 없음을 가른다", () => {
+  const result = { unitId: "L4-HCAL1-01", pending: 2 };
+  assert.deepEqual(readRun(200, `   ${JSON.stringify(result)}`), { kind: "done", result });
+  // 모델 호출 뒤의 오류는 200 의 본문으로, 그 전의 오류는 HTTP 상태로 온다
+  assert.deepEqual(readRun(200, '  {"error":"모델 오류"}'), { kind: "failed", error: "모델 오류", missingKey: false });
+  assert.deepEqual(readRun(409, '{"error":"이미 실행 중인 단원입니다."}'), { kind: "failed", error: "이미 실행 중인 단원입니다.", missingKey: false });
+  assert.deepEqual(readRun(503, '{"error":"키 없음","reason":"missing_key"}'), { kind: "failed", error: "키 없음", missingKey: true });
+  for (const [status, text] of [[200, "   "], [200, '  {"unitId":"L4-H'], [200, "null"], [200, "{}"], [502, "<html>Bad Gateway</html>"], [504, ""], [504, '{"error":"timeout"}']] as const) {
+    assert.equal(readRun(status, text).kind, "unknown", `${status} ${text}`);
+  }
 });
 
 test("voteLabel", () => {

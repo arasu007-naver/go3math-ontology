@@ -1,5 +1,5 @@
 // 단원 간 개념 연결 화면(ConceptCrossPanel)의 묶기·이름표·목록 합치기. 순수 함수.
-import type { CrossReview } from "./server/conceptCross.ts";
+import type { CrossResult, CrossReview } from "./server/conceptCross.ts";
 
 export type CrossUnit = { unitId: string; path: string; concepts: number };
 
@@ -30,6 +30,27 @@ export function groupUnits(units: CrossUnit[]): { id: string; name: string; unit
 // value 는 과목 id(전체)나 단원 id 하나.
 export const pickUnits = (units: CrossUnit[], value: string): CrossUnit[] =>
   units.filter((u) => u.unitId === value || courseId(u.unitId) === value);
+
+// 단원 실행의 끝. unknown 은 결과를 받지 못한 것이라 서버에서는 아직 실행 중일 수 있다.
+export type RunOutcome =
+  | { kind: "done"; result: CrossResult }
+  | { kind: "failed"; error: string; missingKey: boolean }
+  | { kind: "unknown"; error: string };
+
+// 서버는 끝날 때까지 공백을 보내다가 마지막에 JSON 을 보낸다. 모델을 부른 뒤의 오류는 200 의 본문에 error 로 온다.
+// JSON 이 없거나 잘렸으면 상태가 무엇이든 서버의 답이 아니다(중간 프록시의 오류 화면 등).
+export function readRun(status: number, text: string): RunOutcome {
+  if (status === 504) return { kind: "unknown", error: "HTTP 504" };
+  let data: (CrossResult & { error?: unknown; reason?: unknown }) | null = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // 아래에서 unknown 으로 답한다
+  }
+  if (typeof data?.error === "string") return { kind: "failed", error: data.error, missingKey: data.reason === "missing_key" };
+  if (status === 200 && typeof data?.unitId === "string") return { kind: "done", result: data };
+  return { kind: "unknown", error: `HTTP ${status}, 결과 없음` };
+}
 
 export function voteLabel({ gemini, claude }: { gemini: boolean; claude: boolean }): string {
   if (gemini && claude) return "두 모델 합의";

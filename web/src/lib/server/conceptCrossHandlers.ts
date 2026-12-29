@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { isCrossUnit } from "@/lib/conceptCross";
+import { missingKeys } from "@/lib/conceptCrossTrial";
 import { decideCrossReview, listCrossReviews, listCrossUnits, runCrossUnit, undoCrossReview } from "./conceptCross";
 import { invalidateKgCache } from "./kgCache";
 import { pool } from "./l2oPool";
@@ -57,7 +58,58 @@ export async function handleUnits(): Promise<Response> {
   }
 }
 
-export async function handleRun(body: unknown, deps = { units: listCrossUnits, run: runCrossUnit }): Promise<Response> {
+// 한 단원에 몇 분이 걸려 브라우저나 프록시가 연결을 끊을 수 있다. 끝날 때까지 공백을 보내 잇고 마지막에 JSON 을 보낸다.
+// JSON 앞의 공백은 해석에 영향이 없다. work 는 실패하지 않는 promise 여야 하고, 접속이 끊겨도 끝까지 돈다.
+const HEARTBEAT_MS = 15_000;
+function streamJson(work: Promise<unknown>): Response {
+  const encoder = new TextEncoder();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let open = true;
+  const close = () => {
+    open = false;
+    clearInterval(timer);
+  };
+  const stream = new ReadableStream({
+    start(controller) {
+      const beat = () => controller.enqueue(encoder.encode(" "));
+      beat();
+      timer = setInterval(beat, HEARTBEAT_MS);
+      void work.then((body) => {
+        if (!open) return; // 접속이 끊겼다
+        close();
+        controller.enqueue(encoder.encode(JSON.stringify(body)));
+        controller.close();
+      });
+    },
+    cancel: close,
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store, no-transform", // no-transform 이면 Next 와 프록시가 압축하느라 모아 두지 않는다
+      "X-Accel-Buffering": "no", // nginx 가 응답을 모아 두지 않게
+    },
+  });
+}
+
+// 끝나야 단원을 푼다. 던지지 않는다.
+async function runGuarded(unitId: string, run: typeof runCrossUnit): Promise<unknown> {
+  try {
+    const result = await run(unitId);
+    console.info(`[concept-cross] ${unitId} ${JSON.stringify(result)}`);
+    return result;
+  } catch (e) {
+    console.warn(`[concept-cross] ${unitId} 실패: ${message(e)}`);
+    return { error: message(e).slice(0, 300) };
+  } finally {
+    running.delete(unitId);
+  }
+}
+
+const RUN_DEPS = { units: listCrossUnits, missing: () => missingKeys(process.env), run: runCrossUnit };
+
+// 모델을 부르기 전에 아는 오류는 HTTP 상태로, 그 뒤의 오류는 200 의 본문 { error } 로 답한다.
+export async function handleRun(body: unknown, deps = RUN_DEPS): Promise<Response> {
   const parsed = Run.safeParse(body);
   if (!parsed.success) return fail(400, "대상 단원의 unitId 가 필요합니다.");
   const { unitId } = parsed.data;
@@ -66,18 +118,12 @@ export async function handleRun(body: unknown, deps = { units: listCrossUnits, r
   } catch (e) {
     return fail(500, message(e));
   }
+  // 키 하나만 없어도 다른 모델의 요금은 나가므로 먼저 확인한다
+  const missing = deps.missing();
+  if (missing.length) return Response.json({ error: `환경 변수가 없습니다: ${missing.join(", ")}`, reason: "missing_key" }, { status: 503 });
   if (running.has(unitId)) return fail(409, "이미 실행 중인 단원입니다.");
   running.add(unitId);
-  try {
-    const result = await deps.run(unitId);
-    console.info(`[concept-cross] ${unitId} ${JSON.stringify(result)}`);
-    return Response.json(result);
-  } catch (e) {
-    console.warn(`[concept-cross] ${unitId} 실패: ${message(e)}`);
-    return fail(502, message(e).slice(0, 300));
-  } finally {
-    running.delete(unitId);
-  }
+  return streamJson(runGuarded(unitId, deps.run));
 }
 
 export async function handleReviews(): Promise<Response> {

@@ -173,7 +173,7 @@ test("본문은 펼칠 때 한 번만 받고, 실패하면 다시 시도한다",
 test("실행: 확인받고 단원을 하나씩 돌며, 실패한 단원이 있어도 이어 가고 미정을 알린다", async () => {
   await click(button("거절", row("1>9")));
   server = { reviews: [review(2, 9), review(3, 8)], hidden: 0 };
-  run = (b) => (b.unitId.endsWith("1") ? json({ error: "모델 오류" }, 502) : json({ pending: 2, undecided: b.unitId.endsWith("2") ? 3 : 0 }));
+  run = (b) => (b.unitId.endsWith("1") ? json({ error: "모델 오류" }) : json({ unitId: b.unitId, pending: 2, review: 1, jevNone: 0, undecided: b.unitId.endsWith("2") ? 3 : 0 }));
   await choose("L4-HCAL1");
   await click(button("단원 간 개념 연결"));
   await wait(20);
@@ -186,17 +186,58 @@ test("실행: 확인받고 단원을 하나씩 돌며, 실패한 단원이 있�
 });
 
 test("실행: 실패한 단원 뒤에도 승인 대기 목록을 다시 받는다", async () => {
-  run = () => json({ error: "모델 오류" }, 502);
+  run = () => json({ error: "모델 오류" });
   await choose("L4-HCAL1-01");
   const before = sent("GET", "/api/concept-cross/reviews").length;
   await click(button("단원 간 개념 연결"));
   assert.equal(sent("GET", "/api/concept-cross/reviews").length, before + 1);
 });
 
+const broken = () => new Response(new ReadableStream({
+  start: (c) => c.enqueue(new TextEncoder().encode("  ")),
+  pull: (c) => c.error(new TypeError("network error")),
+}));
+for (const [name, answer] of [
+  ["접속 실패", () => { throw new TypeError("Failed to fetch"); }],
+  ["본문 도중 끊김", broken],
+  ["JSON 없이 끝난 본문", () => new Response("   ")],
+  ["504", () => new Response("<html>", { status: 504 })],
+]) {
+  test(`실행: 결과를 알 수 없으면(${name}) 멈추고, 서버에서 실행 중일 수 있다고 알린다`, async () => {
+    run = answer;
+    await choose("L4-HCAL1");
+    const before = sent("GET", "/api/concept-cross/reviews").length;
+    await click(button("단원 간 개념 연결"));
+    await wait(20);
+    assert.equal(sent("POST", "/api/concept-cross").length, 1);
+    assert.match(document.body.textContent, /미적분Ⅰ > 단원1: .*서버에서 아직 실행 중일 수 있으니.*목록을 확인/);
+    assert.doesNotMatch(document.body.textContent, /실패 1단원|완료/);
+    assert.equal(sent("GET", "/api/concept-cross/reviews").length, before + 1);
+  });
+}
+
+test("실행: JEV 가 한 쌍도 답하지 않으면 멈추고 까닭을 알린다", async () => {
+  run = (b) => json({ unitId: b.unitId, pending: 1, review: 0, jevNone: 0, undecided: 3 });
+  await choose("L4-HCAL1");
+  await click(button("단원 간 개념 연결"));
+  await wait(20);
+  assert.equal(sent("POST", "/api/concept-cross").length, 1);
+  assert.match(document.body.textContent, /미적분Ⅰ > 단원1: JEV 가 한 쌍도 답하지 않아 멈췄습니다/);
+});
+
+test("실행: 모델 키가 없으면 멈추고 까닭을 알린다", async () => {
+  run = () => json({ error: "환경 변수가 없습니다: GEMINI_API_KEY", reason: "missing_key" }, 503);
+  await choose("L4-HCAL1");
+  await click(button("단원 간 개념 연결"));
+  await wait(20);
+  assert.equal(sent("POST", "/api/concept-cross").length, 1);
+  assert.match(document.body.textContent, /모델 키가 없어 멈췄습니다\. 환경 변수가 없습니다: GEMINI_API_KEY/);
+});
+
 test("실행: 화면을 떠나면 하던 단원만 끝내고 더 부르지 않는다", async () => {
   await choose("L4-HCAL1");
   let finish;
-  run = () => new Promise((r) => { finish = () => r(json({ pending: 1, undecided: 0 })); });
+  run = () => new Promise((r) => { finish = () => r(json({ unitId: "L4-HCAL1-01", pending: 1, undecided: 0 })); });
   await click(button("단원 간 개념 연결"));
   await act(async () => root.unmount());
   finish();
@@ -211,7 +252,7 @@ test("실행: 취소하면 부르지 않고, 중지하면 하던 단원까지만
   assert.equal(sent("POST", "/api/concept-cross").length, 0);
   dom.window.confirm = (text) => (confirms.push(text), true);
   let finish;
-  run = () => new Promise((r) => { finish = () => r(json({ pending: 1, undecided: 0 })); });
+  run = () => new Promise((r) => { finish = () => r(json({ unitId: "L4-HCAL1-01", pending: 1, undecided: 0 })); });
   await click(button("단원 간 개념 연결"));
   assert.match(document.body.textContent, /0\/3 단원 · 미적분Ⅰ > 단원1/);
   await click(button("중지"));
