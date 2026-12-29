@@ -147,7 +147,12 @@ export default function ConceptExamplesClient() {
   const [registering, setRegistering] = useState(false);
   const [examplesReload, setExamplesReload] = useState(0);
   const [candidatesReload, setCandidatesReload] = useState(0);
-  const [editing, setEditing] = useState<{ problem: OntologyProblemDTO; conceptId: number } | null>(null);
+  const [editing, setEditing] = useState<{
+    problem: OntologyProblemDTO;
+    conceptId: number;
+    local?: boolean;
+  } | null>(null);
+  const [pickedFixStates, setPickedFixStates] = useState<Record<number, { busy?: boolean; done?: boolean }>>({});
 
   const showToast = useCallback((text: string, isError = false) => {
     setToast({ text, isError });
@@ -563,6 +568,52 @@ export default function ConceptExamplesClient() {
       setFixStates((p) => ({ ...p, [concept.id]: { err: true, msg } }));
       showToast(msg, true);
     }
+  };
+
+  const requestPickedFix = async (p: OntologyProblemDTO, conceptId: number) => {
+    setPickedFixStates((m) => ({ ...m, [p.id]: { busy: true } }));
+    try {
+      const res = await api("/api/graph/problem-fix-request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ problemId: p.id, conceptId }),
+      });
+      if (res.ok) {
+        setPickedFixStates((m) => ({ ...m, [p.id]: { done: true } }));
+        showToast(`문제 #${p.externalId} 수정 요청을 보냈습니다.`);
+      } else {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        setPickedFixStates((m) => ({ ...m, [p.id]: {} }));
+        showToast(body?.error || `수정 요청 실패 (HTTP ${res.status})`, true);
+      }
+    } catch {
+      setPickedFixStates((m) => ({ ...m, [p.id]: {} }));
+      showToast("수정 요청 실패 (네트워크 오류)", true);
+    }
+  };
+
+  const applyLocalEdit = (values: { problemHtml: string; solutionHtml: string; answerHtml: string }) => {
+    const target = editing?.problem;
+    const conceptId = editing?.conceptId;
+    setEditing(null);
+    if (!target || conceptId == null) return;
+    const patch = (p: OntologyProblemDTO) => (p.id === target.id ? { ...p, ...values } : p);
+    setPickedMap((m) => {
+      const next: Record<number, OntologyProblemDTO[]> = {};
+      for (const [k, list] of Object.entries(m)) next[Number(k)] = list.map(patch);
+      return next;
+    });
+    const dropRaw = (raw: Record<number, ImportedRawMd>) => {
+      const { [target.id]: _removed, ...rest } = raw;
+      void _removed;
+      return rest;
+    };
+    setImportedCandidates((cur) =>
+      cur ? { ...cur, problems: cur.problems.map(patch), rawByProblemId: dropRaw(cur.rawByProblemId) } : cur
+    );
+    const stored = importedRawByConceptRef.current[conceptId];
+    if (stored) stored.rawByProblemId = dropRaw(stored.rawByProblemId);
+    showToast(`문제 #${target.externalId}를 수정했습니다. 예제 등록 시 저장됩니다.`);
   };
 
   const registerPicked = async () => {
@@ -1277,21 +1328,36 @@ export default function ConceptExamplesClient() {
                   </span>
                   <span className="font-mono text-gray-400">{p.externalId}</span>
                   <span className="text-gray-300">{getSectionLabel(p.sectionType, p.sectionLabel)}</span>
-                  {(() => {
-                    const noLegacy = p.legacyQuestionUnitId == null || p.legacyQuestionUnitId <= 0;
-                    return (
-                      <button
-                        type="button"
-                        data-testid={`edit-picked-problem-${p.id}`}
-                        disabled={noLegacy || registering}
-                        title={noLegacy ? "원본 문제(question_units) ID가 없어 편집할 수 없습니다." : undefined}
-                        onClick={() => selected && setEditing({ problem: p, conceptId: selected.concept.id })}
-                        className="ml-auto px-2 py-0.5 rounded-lg border border-sky-500/40 text-sky-300 hover:bg-sky-500/10 disabled:opacity-50"
-                      >
-                        편집
-                      </button>
-                    );
-                  })()}
+                  {p.id < 0 || p.relationKind === "imported" ? (
+                    <button
+                      type="button"
+                      data-testid={`edit-picked-problem-${p.id}`}
+                      disabled={registering}
+                      onClick={() =>
+                        selected && setEditing({ problem: p, conceptId: selected.concept.id, local: true })
+                      }
+                      className="ml-auto px-2 py-0.5 rounded-lg border border-sky-500/40 text-sky-300 hover:bg-sky-500/10 disabled:opacity-50"
+                    >
+                      편집
+                    </button>
+                  ) : (
+                    (() => {
+                      const st = pickedFixStates[p.id] ?? {};
+                      const noLegacy = p.legacyQuestionUnitId == null || p.legacyQuestionUnitId <= 0;
+                      return (
+                        <button
+                          type="button"
+                          data-testid={`fix-request-picked-problem-${p.id}`}
+                          disabled={registering || !!st.busy || !!st.done || noLegacy}
+                          title={noLegacy ? "원본 문제(question_units) ID가 없어 수정 요청을 보낼 수 없습니다." : undefined}
+                          onClick={() => selected && requestPickedFix(p, selected.concept.id)}
+                          className="ml-auto px-2 py-0.5 rounded-lg border border-orange-500/40 text-orange-300 hover:bg-orange-500/10 disabled:opacity-50"
+                        >
+                          {st.busy ? "요청 중…" : st.done ? "요청됨" : "수정 요청"}
+                        </button>
+                      );
+                    })()
+                  )}
                   <button
                     type="button"
                     data-testid={`unpick-problem-${p.id}`}
@@ -1317,6 +1383,7 @@ export default function ConceptExamplesClient() {
           conceptId={editing.conceptId}
           onClose={() => setEditing(null)}
           onSaved={handleUnitSaved}
+          local={editing.local ? { onApply: applyLocalEdit } : undefined}
         />
       )}
 

@@ -12,22 +12,25 @@ interface Props {
   conceptId: number | null;
   onClose: () => void;
   onSaved: (result: QuestionUnitSaveResponse) => void;
+  local?: { onApply: (values: { problemHtml: string; solutionHtml: string; answerHtml: string }) => void };
 }
 
 const HTML_CLASS = "text-xs text-gray-100 break-words";
 const AREA = "w-full rounded-lg border border-white/10 bg-black/30 p-2 text-xs text-gray-100 font-mono disabled:opacity-60";
 
-export default function UnitFormModal({ problem, conceptId, onClose, onSaved }: Props) {
-  const [loaded, setLoaded] = useState(false);
-  const [loading, setLoading] = useState(true);
+export default function UnitFormModal({ problem, conceptId, onClose, onSaved, local }: Props) {
+  const isLocal = !!local;
+  const [loaded, setLoaded] = useState(isLocal);
+  const [loading, setLoading] = useState(!isLocal);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [statement, setStatement] = useState("");
-  const [note, setNote] = useState("");
+  const [statement, setStatement] = useState(isLocal ? problem.problemHtml : "");
+  const [note, setNote] = useState(isLocal ? problem.solutionHtml ?? "" : "");
   const [choice, setChoice] = useState("");
-  const [answer, setAnswer] = useState("");
+  const [answer, setAnswer] = useState(isLocal ? problem.answerHtml ?? "" : "");
 
   useEffect(() => {
+    if (isLocal) return;
     const ctrl = new AbortController();
     api(`/api/math-ontology/question-unit?problemId=${problem.id}`, { signal: ctrl.signal })
       .then(async (res) => {
@@ -56,7 +59,7 @@ export default function UnitFormModal({ problem, conceptId, onClose, onSaved }: 
         setLoading(false);
       });
     return () => ctrl.abort();
-  }, [problem.id]);
+  }, [problem.id, isLocal]);
 
   const close = () => {
     if (!saving) onClose();
@@ -74,6 +77,10 @@ export default function UnitFormModal({ problem, conceptId, onClose, onSaved }: 
 
   const submit = async () => {
     if (!canSubmit) return;
+    if (local) {
+      local.onApply({ problemHtml: statement, solutionHtml: note, answerHtml: answer });
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -160,15 +167,19 @@ export default function UnitFormModal({ problem, conceptId, onClose, onSaved }: 
                   onChange={(e) => setNote(e.target.value)}
                   className={AREA}
                 />
-                <label className="block text-[11px] font-semibold text-gray-300">선택문</label>
-                <textarea
-                  data-testid="unit-form-choice"
-                  rows={3}
-                  value={choice}
-                  disabled={saving}
-                  onChange={(e) => setChoice(e.target.value)}
-                  className={AREA}
-                />
+                {!isLocal && (
+                  <>
+                    <label className="block text-[11px] font-semibold text-gray-300">선택문</label>
+                    <textarea
+                      data-testid="unit-form-choice"
+                      rows={3}
+                      value={choice}
+                      disabled={saving}
+                      onChange={(e) => setChoice(e.target.value)}
+                      className={AREA}
+                    />
+                  </>
+                )}
                 <label className="block text-[11px] font-semibold text-gray-300">답</label>
                 <input
                   data-testid="unit-form-answer"
