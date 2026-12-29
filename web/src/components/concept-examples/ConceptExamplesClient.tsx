@@ -117,6 +117,8 @@ export default function ConceptExamplesClient() {
     problems: OntologyProblemDTO[];
   } | null>(null);
   const [pickedMap, setPickedMap] = useState<Record<number, OntologyProblemDTO[]>>({});
+  const [registering, setRegistering] = useState(false);
+  const [examplesReload, setExamplesReload] = useState(0);
 
   const showToast = useCallback((text: string, isError = false) => {
     setToast({ text, isError });
@@ -275,6 +277,43 @@ export default function ConceptExamplesClient() {
     }
   };
 
+  const registerPicked = async () => {
+    if (!selected || registering || picked.length === 0) return;
+    const conceptId = selected.concept.id;
+    const unitId = selected.chapterUnitId;
+    const trackId = selected.trackId;
+    setRegistering(true);
+    try {
+      const res = await api("/api/math-ontology/concept-examples", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conceptId, problemIds: picked.map((p) => p.id) }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; added?: number; skipped?: number };
+      if (!res.ok) {
+        showToast(data.error || `예제 등록 실패 (HTTP ${res.status})`, true);
+        return;
+      }
+      const added = Number(data.added ?? 0);
+      const skipped = Number(data.skipped ?? 0);
+      if (added === 0) showToast(`새로 등록할 예제가 없습니다. (이미 예제 ${skipped}개)`);
+      else showToast(`예제 ${added}개를 등록했습니다.${skipped > 0 ? ` (이미 예제 ${skipped}개 제외)` : ""}`);
+      setPickedMap((m) => ({ ...m, [conceptId]: [] }));
+      setExamplesReload((n) => n + 1);
+      requestedUnits.current.delete(unitId);
+      setConceptsMap((p) => {
+        const { [unitId]: _removed, ...rest } = p;
+        void _removed;
+        return rest;
+      });
+      if (expanded.has(`chapter:${unitId}`)) fetchUnitConcepts(unitId, trackId);
+    } catch {
+      showToast("예제 등록 실패 (네트워크 오류)", true);
+    } finally {
+      setRegistering(false);
+    }
+  };
+
   const selectedId = selected?.concept.id ?? null;
   const selectedUnitId = selected?.chapterUnitId ?? null;
 
@@ -298,7 +337,7 @@ export default function ConceptExamplesClient() {
         setExamples({ conceptId: selectedId, loading: false, error: "문제 목록을 불러오지 못했습니다.", problems: [] });
       });
     return () => ctrl.abort();
-  }, [selectedId]);
+  }, [selectedId, examplesReload]);
 
   // 오른쪽 위: 후보 문제
   useEffect(() => {
@@ -615,14 +654,25 @@ export default function ConceptExamplesClient() {
               <h3 className="text-xs font-bold text-white" data-testid="picked-count">
                 골라낸 문제 {picked.length}개
               </h3>
-              <button
-                type="button"
-                disabled={!selected || picked.length === 0}
-                onClick={() => selected && setPickedMap((m) => ({ ...m, [selected.concept.id]: [] }))}
-                className="px-2 py-0.5 rounded-lg border border-white/10 text-[11px] text-gray-300 hover:text-white disabled:opacity-50"
-              >
-                모두 비우기
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!selected || picked.length === 0 || registering}
+                  onClick={() => selected && setPickedMap((m) => ({ ...m, [selected.concept.id]: [] }))}
+                  className="px-2 py-0.5 rounded-lg border border-white/10 text-[11px] text-gray-300 hover:text-white disabled:opacity-50"
+                >
+                  모두 비우기
+                </button>
+                <button
+                  type="button"
+                  data-testid="register-picked-examples"
+                  disabled={!selected || picked.length === 0 || registering}
+                  onClick={registerPicked}
+                  className="px-2 py-0.5 rounded-lg border border-emerald-500/40 text-[11px] text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-50"
+                >
+                  {registering ? "등록 중…" : "예제 등록"}
+                </button>
+              </div>
             </div>
             {picked.map((p, i) => (
               <article
@@ -639,8 +689,9 @@ export default function ConceptExamplesClient() {
                   <button
                     type="button"
                     data-testid={`unpick-problem-${p.id}`}
+                    disabled={registering}
                     onClick={() => selected && setPickedMap((m) => togglePicked(m, selected.concept.id, p, "remove"))}
-                    className="ml-auto px-2 py-0.5 rounded-lg border border-white/10 text-gray-300 hover:text-white"
+                    className="ml-auto px-2 py-0.5 rounded-lg border border-white/10 text-gray-300 hover:text-white disabled:opacity-50"
                   >
                     빼기
                   </button>

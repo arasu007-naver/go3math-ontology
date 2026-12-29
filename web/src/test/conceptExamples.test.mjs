@@ -28,6 +28,8 @@ const prob = (id) => ({ id, externalId: `E${id}`, sectionType: "x", sectionLabel
 let calls = [];
 let posts = [];
 let fixStatus = 200;
+let registerPosts = [];
+let registerHandler = async () => json({ ok: true, added: 2, skipped: 0 });
 let concepts = [concept(1), concept(2), concept(3, { sourceId: 0 })];
 let exHandler = async (id) => ({ problems: id === 2 ? [prob(100)] : [] });
 globalThis.fetch = async (url, init) => {
@@ -40,6 +42,10 @@ globalThis.fetch = async (url, init) => {
     return json(await exHandler(id));
   }
   if (url.startsWith("/api/math-ontology/chapter-questions")) return json({ problems: [prob(100), prob(101), prob(102)] });
+  if (url === "/api/math-ontology/concept-examples") {
+    registerPosts.push(JSON.parse(init.body));
+    return registerHandler();
+  }
   if (url === "/api/l2o/fix-request") {
     posts.push(JSON.parse(init.body));
     return json(fixStatus === 200 ? {} : { error: "boom" }, fixStatus);
@@ -54,7 +60,8 @@ const clickEl = async (el) => { await act(async () => { el.dispatchEvent(new Mou
 
 let root;
 async function mount() {
-  calls = []; posts = []; fixStatus = 200;
+  calls = []; posts = []; fixStatus = 200; registerPosts = [];
+  registerHandler = async () => new Response(JSON.stringify({ ok: true, added: 2, skipped: 0 }), { status: 200 });
   document.body.innerHTML = "<div id='r'></div>";
   root = createRoot(document.getElementById("r"));
   await act(async () => root.render(React.createElement(Client)));
@@ -369,5 +376,69 @@ test("ID 복사 버튼: 프롬프트 복사, 토스트, 실패, 선택/패널 �
   setClip(undefined);
   await click("concept-id-copy-1");
   assert.equal(q("concept-examples-toast").textContent, "클립보드 복사에 실패했습니다.");
+  await unmount();
+});
+
+const btns = () => [...document.querySelectorAll("button")];
+
+test("예제 등록: 버튼 순서/비활성, 성공 시 토스트·비우기·재조회", async () => {
+  await open();
+  const reg = q("register-picked-examples");
+  assert.equal(reg.textContent, "예제 등록");
+  assert.equal(reg.disabled, true);
+  assert.equal(reg.previousElementSibling.textContent, "모두 비우기");
+  await click("concept-select-2");
+  assert.equal(q("register-picked-examples").disabled, true);
+  await click("pick-problem-101");
+  await click("pick-problem-102");
+  assert.equal(q("register-picked-examples").disabled, false);
+  const before = n("/api/graph/concept-problems");
+  const chBefore = n("/api/math-ontology/chapter-concepts");
+  await click("register-picked-examples");
+  assert.deepEqual(registerPosts, [{ conceptId: 2, problemIds: [101, 102] }]);
+  assert.equal(q("concept-examples-toast").textContent, "예제 2개를 등록했습니다.");
+  assert.equal(q("picked-count").textContent, "골라낸 문제 0개");
+  assert.equal(n("/api/graph/concept-problems"), before + 1);
+  assert.equal(n("/api/math-ontology/chapter-concepts"), chBefore + 1);
+  await unmount();
+});
+
+test("예제 등록: 진행 중 상태", async () => {
+  await open();
+  await click("concept-select-2");
+  await click("pick-problem-101");
+  let release;
+  registerHandler = () => new Promise((r) => { release = () => r(new Response(JSON.stringify({ added: 1, skipped: 1 }), { status: 200 })); });
+  await click("register-picked-examples");
+  assert.equal(q("register-picked-examples").textContent, "등록 중…");
+  assert.equal(q("register-picked-examples").disabled, true);
+  assert.equal(btns().find((b) => b.textContent === "모두 비우기").disabled, true);
+  assert.equal(q("unpick-problem-101").disabled, true);
+  await act(async () => release());
+  await settle();
+  assert.equal(q("concept-examples-toast").textContent, "예제 1개를 등록했습니다. (이미 예제 1개 제외)");
+  await unmount();
+});
+
+test("예제 등록: added 0, 오류, 네트워크 예외", async () => {
+  await open();
+  await click("concept-select-2");
+  await click("pick-problem-101");
+  registerHandler = async () => new Response(JSON.stringify({ added: 0, skipped: 2 }), { status: 200 });
+  await click("register-picked-examples");
+  assert.equal(q("concept-examples-toast").textContent, "새로 등록할 예제가 없습니다. (이미 예제 2개)");
+  await click("pick-problem-101");
+  registerHandler = async () => new Response(JSON.stringify({ error: "문제를 찾을 수 없습니다: 9" }), { status: 404 });
+  await click("register-picked-examples");
+  assert.equal(q("concept-examples-toast").textContent, "문제를 찾을 수 없습니다: 9");
+  assert.match(q("concept-examples-toast").className, /red/);
+  assert.equal(q("picked-count").textContent, "골라낸 문제 1개");
+  registerHandler = async () => new Response("x", { status: 500 });
+  await click("register-picked-examples");
+  assert.equal(q("concept-examples-toast").textContent, "예제 등록 실패 (HTTP 500)");
+  registerHandler = async () => { throw new Error("net"); };
+  await click("register-picked-examples");
+  assert.equal(q("concept-examples-toast").textContent, "예제 등록 실패 (네트워크 오류)");
+  assert.equal(q("picked-count").textContent, "골라낸 문제 1개");
   await unmount();
 });
