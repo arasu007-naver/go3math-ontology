@@ -12,6 +12,9 @@ const STUB_MAP = {
   "@/components/MathView": "MathView.tsx",
   "@/components/graph/UnitChanger": "UnitChanger.tsx",
   "lucide-react": "lucide.tsx",
+  "@/lib/server/auth": "routeAuth.ts",
+  "@/lib/server/workLog": "routeWorkLog.ts",
+  "@/lib/server/kgCacheWarm": "routeCacheWarm.ts",
 };
 
 function withExt(base) {
