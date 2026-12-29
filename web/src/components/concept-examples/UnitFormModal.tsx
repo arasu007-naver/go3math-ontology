@@ -1,0 +1,213 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { X } from "lucide-react";
+import MathView from "@/components/MathView";
+import { api } from "@/lib/api";
+import type { OntologyProblemDTO } from "@/lib/mathOntology";
+import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
+
+interface Props {
+  problem: OntologyProblemDTO;
+  conceptId: number | null;
+  onClose: () => void;
+  onSaved: (result: QuestionUnitSaveResponse) => void;
+}
+
+const HTML_CLASS = "text-xs text-gray-100 break-words";
+const AREA = "w-full rounded-lg border border-white/10 bg-black/30 p-2 text-xs text-gray-100 font-mono disabled:opacity-60";
+
+export default function UnitFormModal({ problem, conceptId, onClose, onSaved }: Props) {
+  const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [statement, setStatement] = useState("");
+  const [note, setNote] = useState("");
+  const [choice, setChoice] = useState("");
+  const [answer, setAnswer] = useState("");
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    api(`/api/math-ontology/question-unit?problemId=${problem.id}`, { signal: ctrl.signal })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          rawStatement?: string;
+          rawNoteStatement?: string;
+          rawChoiceStatement?: string;
+          answer?: string;
+        };
+        if (ctrl.signal.aborted) return;
+        if (!res.ok) {
+          setError(data.error || "원본을 불러오지 못했습니다.");
+        } else {
+          setStatement(data.rawStatement ?? "");
+          setNote(data.rawNoteStatement ?? "");
+          setChoice(data.rawChoiceStatement ?? "");
+          setAnswer(data.answer ?? "");
+          setLoaded(true);
+        }
+        setLoading(false);
+      })
+      .catch(() => {
+        if (ctrl.signal.aborted) return;
+        setError("원본을 불러오지 못했습니다.");
+        setLoading(false);
+      });
+    return () => ctrl.abort();
+  }, [problem.id]);
+
+  const close = () => {
+    if (!saving) onClose();
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving) onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [saving, onClose]);
+
+  const canSubmit = loaded && statement.trim().length > 0 && !saving;
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const body: Record<string, unknown> = {
+        problemId: problem.id,
+        ...(conceptId != null ? { conceptId } : {}),
+        rawStatement: statement,
+        rawNoteStatement: note,
+        rawChoiceStatement: choice,
+        answer,
+      };
+      const res = await api("/api/math-ontology/question-unit", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(data.error || `문제 저장 실패 (HTTP ${res.status})`);
+        setSaving(false);
+        return;
+      }
+      setSaving(false);
+      onSaved(data as unknown as QuestionUnitSaveResponse);
+    } catch {
+      setError("문제 저장 실패 (네트워크 오류)");
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        data-testid="unit-form-modal"
+        className="flex max-h-full w-full max-w-3xl flex-col rounded-2xl border border-white/10 bg-gray-900 shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+          <h2 className="text-sm font-bold text-white">문제 편집 #{problem.externalId}</h2>
+          <button
+            type="button"
+            data-testid="unit-form-close"
+            aria-label="닫기"
+            disabled={saving}
+            onClick={close}
+            className="text-gray-400 hover:text-white disabled:opacity-50"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto space-y-2 px-4 py-3">
+          {loading ? (
+            <div className="text-xs text-gray-400">원본을 불러오는 중입니다…</div>
+          ) : (
+            loaded && (
+              <>
+                <label className="block text-[11px] font-semibold text-gray-300">문제본문</label>
+                <div data-testid="unit-form-statement-preview" className="rounded-lg border border-white/10 p-2">
+                  <MathView text={statement} html className={HTML_CLASS} />
+                </div>
+                <textarea
+                  data-testid="unit-form-statement"
+                  rows={6}
+                  value={statement}
+                  disabled={saving}
+                  onChange={(e) => setStatement(e.target.value)}
+                  className={AREA}
+                />
+                <label className="block text-[11px] font-semibold text-gray-300">해답/풀이</label>
+                <div data-testid="unit-form-note-preview" className="rounded-lg border border-white/10 p-2">
+                  <MathView text={note} html className={HTML_CLASS} />
+                </div>
+                <textarea
+                  data-testid="unit-form-note"
+                  rows={6}
+                  value={note}
+                  disabled={saving}
+                  onChange={(e) => setNote(e.target.value)}
+                  className={AREA}
+                />
+                <label className="block text-[11px] font-semibold text-gray-300">선택문</label>
+                <textarea
+                  data-testid="unit-form-choice"
+                  rows={3}
+                  value={choice}
+                  disabled={saving}
+                  onChange={(e) => setChoice(e.target.value)}
+                  className={AREA}
+                />
+                <label className="block text-[11px] font-semibold text-gray-300">답</label>
+                <input
+                  data-testid="unit-form-answer"
+                  type="text"
+                  value={answer}
+                  disabled={saving}
+                  onChange={(e) => setAnswer(e.target.value)}
+                  className={AREA}
+                />
+              </>
+            )
+          )}
+          {error && (
+            <div data-testid="unit-form-error" className="text-xs text-red-300">
+              {error}
+            </div>
+          )}
+        </div>
+        <div className="flex justify-end gap-2 border-t border-white/10 px-4 py-3 text-xs">
+          <button
+            type="button"
+            data-testid="unit-form-cancel"
+            disabled={saving}
+            onClick={close}
+            className="px-3 py-1 rounded-lg border border-white/10 text-gray-300 hover:text-white disabled:opacity-50"
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            data-testid="unit-form-submit"
+            disabled={!canSubmit}
+            onClick={submit}
+            className="px-3 py-1 rounded-lg border border-sky-500/40 text-sky-200 hover:bg-sky-500/10 disabled:opacity-50"
+          >
+            {saving ? "저장 중…" : "확인"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -53,12 +53,13 @@
 - **AppHeader**: `web/src/components/AppHeader.tsx`
 - **BookBars**: `web/src/components/BookBars.tsx`
 - **GraphForm**: `web/src/components/GraphForm.tsx`
+- **UnitFormModal**: `web/src/components/concept-examples/UnitFormModal.tsx` (별칭: 문제 편집 모달, question_units 편집)
 - **MathView**: `web/src/components/MathView.tsx`
 - **ConceptCrossPanel**: `web/src/components/ConceptCrossPanel.tsx` (별칭: 단원 간 개념 연결 패널, 단원 간 선수관계 실행·승인 목록)
 - **QuestionCard**: `web/src/components/math-ontology/QuestionCard.tsx` (별칭: 문제 카드, 해답 펼치기, 단계별 풀이, 문제 수정 요청, 단원 전이)
 - **DefaultPlayScriptDock**: `web/src/components/math-ontology/DefaultPlayScriptDock.tsx` (별칭: 단계별 스스로 풀이 Dock, 고정폭 가변높이 3청크 Dock, navbar 아래 배치)
 - **ChapterQuestionsClient**: `web/src/components/math-ontology/ChapterQuestionsClient.tsx` (별칭: 단원 문제 클라이언트, 단원 전이)
-- **ConceptExamplesClient**: `web/src/components/concept-examples/ConceptExamplesClient.tsx` (별칭: 개념 예제 클라이언트, 3열 개념 트리·예제 목록·골라낸 문제, 개념 이전, 예제 등록, 개념 원본 동기화·Redis 전파, JSON 예제 후보 import·등록)
+- **ConceptExamplesClient**: `web/src/components/concept-examples/ConceptExamplesClient.tsx` (별칭: 개념 예제 클라이언트, 문제 편집, 3열 개념 트리·예제 목록·골라낸 문제, 개념 이전, 예제 등록, 개념 원본 동기화·Redis 전파, JSON 예제 후보 import·등록)
 - **ConceptUnitTransferPanel**: `web/src/components/concept-examples/ConceptUnitTransferPanel.tsx` (별칭: 개념 이전 패널, 개념 단원 이식)
 - **PlannerClient**: `web/src/components/planner/PlannerClient.tsx` (별칭: 단원별 학습 플래너, 오늘 할 일)
 - **PlannerCreateForm**: `web/src/components/planner/PlannerCreateForm.tsx` (별칭: 단원 플래너 만들기, 플래너 미리보기)
@@ -216,6 +217,8 @@
 ## API
 
 - **api**: `web/src/lib/api.ts`
+- **questionUnitEdit**: `web/src/lib/server/questionUnitEdit.ts` (별칭: 문제 원본 편집 서비스, MariaDB question_units 수정 → kg.problems 전파)
+- **mathOntologyQuestionUnitRoute**: `web/src/app/api/math-ontology/question-unit/route.ts` (별칭: 문제 원본 조회·편집 API)
 - **conceptUnit**: `web/src/lib/server/conceptUnit.ts`
 - **legacySyncRoute**: `web/src/app/api/external/legacy-sync/route.ts` (별칭: 외부 동기화 API, admin-web 수정 전파)
 - **legacySyncService**: `web/src/lib/server/legacySyncService.ts` (별칭: syncLegacySource)

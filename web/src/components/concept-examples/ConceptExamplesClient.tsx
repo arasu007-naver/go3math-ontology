@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw, Upload } from "lucide-react";
 import MathView from "@/components/MathView";
+import UnitFormModal from "@/components/concept-examples/UnitFormModal";
+import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
 import { api } from "@/lib/api";
 import { getSectionLabel } from "@/lib/mathOntology";
 import {
@@ -144,6 +146,8 @@ export default function ConceptExamplesClient() {
   const [pickedMap, setPickedMap] = useState<Record<number, OntologyProblemDTO[]>>({});
   const [registering, setRegistering] = useState(false);
   const [examplesReload, setExamplesReload] = useState(0);
+  const [candidatesReload, setCandidatesReload] = useState(0);
+  const [editing, setEditing] = useState<{ problem: OntologyProblemDTO; conceptId: number } | null>(null);
 
   const showToast = useCallback((text: string, isError = false) => {
     setToast({ text, isError });
@@ -790,7 +794,35 @@ export default function ConceptExamplesClient() {
         setCandidates({ unitId: selectedUnitId, loading: false, error: "후보 문제를 불러오지 못했습니다.", problems: [] });
       });
     return () => ctrl.abort();
-  }, [selectedUnitId]);
+  }, [selectedUnitId, candidatesReload]);
+
+  const handleUnitSaved = (result: QuestionUnitSaveResponse) => {
+    const target = editing?.problem;
+    setEditing(null);
+    if (!target) return;
+    showToast(`문제 #${target.externalId}를 저장했습니다.`);
+    if (result.kgSync?.error) {
+      showToast(`원본은 저장했지만 KG 반영에 실패했습니다: ${result.kgSync.error}`, true);
+    }
+    setPickedMap((m) => {
+      const next: Record<number, OntologyProblemDTO[]> = {};
+      for (const [k, list] of Object.entries(m)) {
+        next[Number(k)] = list.map((p) =>
+          p.id === target.id
+            ? {
+                ...p,
+                problemHtml: result.problem.problemHtml,
+                solutionHtml: result.problem.solutionHtml,
+                answerHtml: result.problem.answerHtml,
+              }
+            : p
+        );
+      }
+      return next;
+    });
+    setExamplesReload((n) => n + 1);
+    setCandidatesReload((n) => n + 1);
+  };
 
   const exState = selected && examples?.conceptId === selected.concept.id ? examples : null;
   const exLoading = selected != null && exState == null;
@@ -1245,12 +1277,27 @@ export default function ConceptExamplesClient() {
                   </span>
                   <span className="font-mono text-gray-400">{p.externalId}</span>
                   <span className="text-gray-300">{getSectionLabel(p.sectionType, p.sectionLabel)}</span>
+                  {(() => {
+                    const noLegacy = p.legacyQuestionUnitId == null || p.legacyQuestionUnitId <= 0;
+                    return (
+                      <button
+                        type="button"
+                        data-testid={`edit-picked-problem-${p.id}`}
+                        disabled={noLegacy || registering}
+                        title={noLegacy ? "원본 문제(question_units) ID가 없어 편집할 수 없습니다." : undefined}
+                        onClick={() => selected && setEditing({ problem: p, conceptId: selected.concept.id })}
+                        className="ml-auto px-2 py-0.5 rounded-lg border border-sky-500/40 text-sky-300 hover:bg-sky-500/10 disabled:opacity-50"
+                      >
+                        편집
+                      </button>
+                    );
+                  })()}
                   <button
                     type="button"
                     data-testid={`unpick-problem-${p.id}`}
                     disabled={registering}
                     onClick={() => selected && setPickedMap((m) => togglePicked(m, selected.concept.id, p, "remove"))}
-                    className="ml-auto px-2 py-0.5 rounded-lg border border-white/10 text-gray-300 hover:text-white disabled:opacity-50"
+                    className="px-2 py-0.5 rounded-lg border border-white/10 text-gray-300 hover:text-white disabled:opacity-50"
                   >
                     빼기
                   </button>
@@ -1263,6 +1310,15 @@ export default function ConceptExamplesClient() {
           </div>
         </section>
       </div>
+
+      {editing && (
+        <UnitFormModal
+          problem={editing.problem}
+          conceptId={editing.conceptId}
+          onClose={() => setEditing(null)}
+          onSaved={handleUnitSaved}
+        />
+      )}
 
       {toast && (
         <div

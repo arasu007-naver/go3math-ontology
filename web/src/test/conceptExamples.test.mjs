@@ -948,3 +948,85 @@ test("예제 등록: 기존 DB 문제 + import 문제 혼합 선택 시 problemI
   concepts = prevConcepts;
   exHandler = prevExHandler;
 });
+
+test("편집 버튼과 UnitFormModal: 순서, disabled, 불러오기, 미리보기, 저장 성공/실패", async () => {
+  const savedFetch = globalThis.fetch;
+  const withLegacy = (id, legacy) => ({ ...prob(id), legacyQuestionUnitId: legacy });
+  const unitGets = [];
+  const unitPuts = [];
+  let putRes = () => new Response(JSON.stringify({
+    ok: true, problemId: 101, legacyQuestionUnitId: 7, kgSync: { updated: true }, cacheRefreshed: true,
+    problem: { problemHtml: "<p>새문제</p>", solutionHtml: "s", answerHtml: "a" },
+  }), { status: 200 });
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/chapter-questions")) {
+      calls.push(url);
+      return new Response(JSON.stringify({ problems: [withLegacy(101, 7), withLegacy(102, null)] }));
+    }
+    if (url.startsWith("/api/math-ontology/question-unit") && !init?.method) {
+      unitGets.push(url);
+      return new Response(JSON.stringify({ problemId: 101, legacyQuestionUnitId: 7, rawStatement: "원문", rawNoteStatement: "풀이", rawChoiceStatement: "①", answer: "3" }));
+    }
+    if (url === "/api/math-ontology/question-unit" && init.method === "PUT") {
+      unitPuts.push(JSON.parse(init.body));
+      return putRes();
+    }
+    return savedFetch(url, init);
+  };
+  await open();
+  await click("concept-select-1");
+  await click("pick-problem-101");
+  await click("pick-problem-102");
+  const row = [...q("picked-problem-card-101").querySelectorAll("button")].map((b) => b.getAttribute("data-testid"));
+  assert.deepEqual(row, ["edit-picked-problem-101", "unpick-problem-101"]);
+  assert.equal(q("edit-picked-problem-101").textContent, "편집");
+  assert.equal(q("edit-picked-problem-102").disabled, true);
+
+  await click("edit-picked-problem-101");
+  assert.ok(q("unit-form-modal"));
+  assert.deepEqual(unitGets, ["/api/math-ontology/question-unit?problemId=101"]);
+  const order = [...q("unit-form-modal").querySelectorAll("[data-testid]")].map((e) => e.getAttribute("data-testid"))
+    .filter((t) => t.startsWith("unit-form-") && !["unit-form-modal", "unit-form-close", "unit-form-cancel", "unit-form-submit", "unit-form-error"].includes(t));
+  assert.deepEqual(order, ["unit-form-statement-preview", "unit-form-statement", "unit-form-note-preview", "unit-form-note", "unit-form-choice", "unit-form-answer"]);
+  assert.equal(q("unit-form-statement").value, "원문");
+  assert.equal(q("unit-form-answer").value, "3");
+
+  const setVal = async (id, v) => {
+    const el = q(id);
+    const proto = el.tagName === "TEXTAREA" ? dom.window.HTMLTextAreaElement.prototype : dom.window.HTMLInputElement.prototype;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(proto, "value").set.call(el, v);
+      el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+  };
+  await setVal("unit-form-statement", "   ");
+  assert.equal(q("unit-form-submit").disabled, true);
+  await setVal("unit-form-statement", "새 본문");
+  assert.equal(q("unit-form-submit").disabled, false);
+  assert.equal(q("unit-form-statement-preview").textContent, "새 본문");
+
+  // 실패: 모달 유지, 목록 유지
+  putRes = () => new Response(JSON.stringify({ error: "X" }), { status: 500 });
+  await click("unit-form-submit");
+  assert.equal(q("unit-form-error").textContent, "X");
+  assert.ok(q("unit-form-modal"));
+  assert.match(q("picked-problem-card-101").textContent, /문제101/);
+
+  // 성공
+  putRes = () => new Response(JSON.stringify({
+    ok: true, problemId: 101, legacyQuestionUnitId: 7, kgSync: { updated: true }, cacheRefreshed: true,
+    problem: { problemHtml: "<p>새문제</p>", solutionHtml: "s", answerHtml: "a" },
+  }), { status: 200 });
+  const before = { ex: n("/api/graph/concept-problems"), cand: n("/api/math-ontology/chapter-questions") };
+  await click("unit-form-submit");
+  assert.equal(unitPuts.length, 2);
+  assert.deepEqual(unitPuts[1], { problemId: 101, conceptId: 1, rawStatement: "새 본문", rawNoteStatement: "풀이", rawChoiceStatement: "①", answer: "3" });
+  assert.equal(q("unit-form-modal"), null);
+  assert.equal(q("concept-examples-toast").textContent, "문제 #E101를 저장했습니다.");
+  assert.match(q("picked-problem-card-101").textContent, /새문제/);
+  assert.equal(n("/api/graph/concept-problems"), before.ex + 1);
+  assert.equal(n("/api/math-ontology/chapter-questions"), before.cand + 1);
+
+  await unmount();
+  globalThis.fetch = savedFetch;
+});
