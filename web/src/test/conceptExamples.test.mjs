@@ -1168,6 +1168,7 @@ async function withTransferMocks(fn) {
 
 async function submitTransfer() {
   await click("center-problem-transfer-100");
+  await click("transfer-tab-search-100");
   await setInput(q("transfer-search-input-100"), "개념");
   await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
   await click("transfer-target-concept-1");

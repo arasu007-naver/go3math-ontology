@@ -106,7 +106,7 @@ export function ProblemConceptTransferPanel({
   onCancel,
   onTransferred,
 }: ProblemConceptTransferPanelProps) {
-  const [activeTab, setActiveTab] = useState<TransferTab>("search");
+  const [activeTab, setActiveTab] = useState<TransferTab>("browse");
 
   // Tab 1: Search state
   const [searchTrack, setSearchTrack] = useState<OntologyTrackId | "all">("all");
@@ -364,21 +364,6 @@ export function ProblemConceptTransferPanel({
           <button
             type="button"
             role="tab"
-            aria-selected={activeTab === "search"}
-            data-testid={`transfer-tab-search-${problemId}`}
-            onClick={() => setActiveTab("search")}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors ${
-              activeTab === "search"
-                ? "bg-violet-500/30 text-violet-100 border border-violet-400/45"
-                : "text-gray-400 hover:text-gray-200 border border-transparent"
-            }`}
-          >
-            <Search className="w-3 h-3 shrink-0" />
-            <span>개념 검색</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
             aria-selected={activeTab === "browse"}
             data-testid={`transfer-tab-browse-${problemId}`}
             onClick={() => setActiveTab("browse")}
@@ -390,6 +375,21 @@ export function ProblemConceptTransferPanel({
           >
             <FolderTree className="w-3 h-3 shrink-0" />
             <span>단원 탐색</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "search"}
+            data-testid={`transfer-tab-search-${problemId}`}
+            onClick={() => setActiveTab("search")}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors ${
+              activeTab === "search"
+                ? "bg-violet-500/30 text-violet-100 border border-violet-400/45"
+                : "text-gray-400 hover:text-gray-200 border border-transparent"
+            }`}
+          >
+            <Search className="w-3 h-3 shrink-0" />
+            <span>개념 검색</span>
           </button>
         </div>
       </div>
