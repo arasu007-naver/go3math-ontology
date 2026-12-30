@@ -1318,6 +1318,27 @@ test("예제 전이: 기본 탭은 단원 탐색, 탭 순서, 검색 탭 전환"
   await unmount();
 });
 
+const setSelect = (el, value) => act(async () => {
+  Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value").set.call(el, value);
+  el.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+});
+
+test("예제 전이: 과정 드롭다운에서 basic을 고르면 기본 과정 첫 과목·단원으로 바뀐다", async () => {
+  await open();
+  exHandler = async () => ({ problems: [prob(100)] });
+  await click("concept-select-2");
+  await click("center-problem-transfer-100");
+  await settle();
+  assert.equal(q("transfer-browse-track-100").value, "high");
+  calls = [];
+  await setSelect(q("transfer-browse-track-100"), "basic");
+  await settle();
+  assert.equal(q("transfer-browse-track-100").value, "basic");
+  assert.equal(q("transfer-browse-subject-100").value, "s1");
+  assert.ok(calls.some((u) => String(u).startsWith("/api/math-ontology/chapter-concepts") && u.includes("unitId=u1") && u.includes("track=basic")));
+  await unmount();
+});
+
 test("다른 전이 패널의 기본 탭은 search로 유지된다", () => {
   const read = (f) => readFileSync(new URL(`../components/${f}`, import.meta.url), "utf8");
   assert.match(read("math-ontology/ProblemUnitTransferPanel.tsx"), /useState<TransferTab>\("search"\)/);
