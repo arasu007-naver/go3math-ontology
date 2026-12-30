@@ -10,6 +10,7 @@ export const EyeOff = () => <i />;
 export const Play = () => <i />;
 export const Loader2 = (props: Record<string, unknown>) => <i {...props} />;
 export const ArrowRightLeft = () => <i />;
+export const ArrowUp = () => <i />;
 export const FolderTree = () => <i />;
 export const RefreshCw = (props: Record<string, unknown>) => <i {...props} />;
 export const Upload = (props: Record<string, unknown>) => <i {...props} />;
