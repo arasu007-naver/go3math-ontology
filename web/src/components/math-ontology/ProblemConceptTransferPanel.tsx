@@ -308,6 +308,9 @@ export function ProblemConceptTransferPanel({
     );
   }, [activeSubject, browseChapterUnitId]);
 
+  const assignUnitIsCurrent = unitOrigin && activeChapter?.unitId === fromUnitId;
+  const assignUnitSelected = selectedTarget?.kind === "unit" && selectedTarget.unitId === activeChapter?.unitId;
+
   // Fetch chapter concepts when activeChapter changes in Tab 2
   useEffect(() => {
     if (activeTab !== "browse" || !activeChapter) {
@@ -549,7 +552,7 @@ export function ProblemConceptTransferPanel({
               }`}
             >
               <FolderTree className="w-3 h-3 shrink-0" />
-              <span>단원으로</span>
+              <span>단원에 할당</span>
             </button>
           )}
         </div>
@@ -795,6 +798,36 @@ export function ProblemConceptTransferPanel({
                 </select>
               </div>
 
+              {/* 맞는 개념이 없을 때: 고른 단원에 바로 할당 */}
+              {onTransferredToUnit && activeChapter && (
+                <button
+                  type="button"
+                  data-testid={`transfer-assign-unit-${problemId}`}
+                  disabled={assignUnitIsCurrent}
+                  aria-pressed={assignUnitSelected}
+                  onClick={() => {
+                    setSubmitError(null);
+                    setSelectedTarget({
+                      kind: "unit",
+                      unitId: activeChapter.unitId,
+                      unitName: activeChapter.name,
+                      grade: activeChapter.grade ?? null,
+                      trackId: activeTrack?.id ?? "high",
+                      trackName: activeTrack?.name ?? "",
+                      subjectName: activeSubject?.name ?? "",
+                    });
+                  }}
+                  className={`w-full rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                    assignUnitSelected
+                      ? "border-violet-400/60 bg-violet-500/20 text-violet-100"
+                      : "border-dashed border-violet-400/40 text-violet-200 enabled:hover:bg-violet-500/10"
+                  }`}
+                >
+                  맞는 개념이 없으면 <b className="text-white">{activeChapter.name}</b> 단원에 할당
+                  {assignUnitIsCurrent && " (현재 단원)"}
+                </button>
+              )}
+
               {/* Chapter Concepts List */}
               <div className="rounded-lg border border-white/10 bg-black/40 max-h-48 overflow-y-auto divide-y divide-white/5">
                 {chapterError ? (
@@ -992,7 +1025,7 @@ export function ProblemConceptTransferPanel({
         >
           {selectedTarget.kind === "unit" ? (
             <div className="min-w-0 flex-1 truncate">
-              <span className="font-semibold text-violet-300 mr-1">단원 전이 대상:</span>
+              <span className="font-semibold text-violet-300 mr-1">단원 할당 대상:</span>
               <span className="text-gray-300 mr-1">
                 [{selectedTarget.trackName} › {selectedTarget.subjectName}]
               </span>
@@ -1071,7 +1104,7 @@ export function ProblemConceptTransferPanel({
             {busy
               ? "전이 중…"
               : selectedTarget?.kind === "unit"
-              ? "단원으로 전이"
+              ? "단원에 할당"
               : unitOrigin && selectedTarget?.kind === "concept"
               ? "예제로 등록"
               : "개념 전이"}

@@ -1383,8 +1383,8 @@ test("단원으로 탭: 선택·제출·콜백, 개념 선택으로 되돌리면
     assert.equal(q("transfer-unit-subject-100").value, "h1");
     assert.match(q("transfer-target-unit-hu1").textContent, /7문제/);
     await click("transfer-target-unit-hu1");
-    assert.match(q("transfer-selected-target-100").textContent, /단원 전이 대상.*고등단원1/);
-    assert.match(q("transfer-submit-100").textContent, /단원으로 전이/);
+    assert.match(q("transfer-selected-target-100").textContent, /단원 할당 대상.*고등단원1/);
+    assert.match(q("transfer-submit-100").textContent, /단원에 할당/);
     state.status = 400;
     await click("transfer-submit-100");
     assert.match(q("transfer-error-100").textContent, /단원 전이 실패!/);
@@ -1413,9 +1413,50 @@ test("단원으로 탭: 개념을 고르면 단원 선택이 풀리고 라벨이
   await click("transfer-tab-browse-100");
   await settle();
   await clickEl(document.querySelector('[data-testid^="transfer-target-concept-"]'));
-  assert.doesNotMatch(q("transfer-selected-target-100").textContent, /단원 전이 대상/);
+  assert.doesNotMatch(q("transfer-selected-target-100").textContent, /단원 할당 대상/);
   assert.match(q("transfer-submit-100").textContent, /개념 전이/);
   await unmount();
+});
+
+test("단원 탐색 탭: 맞는 개념이 없으면 고른 단원에 바로 할당(후보·예제), 후보의 현재 단원은 비활성", async () => {
+  await withUnitMocks(async (uposts, state) => {
+    await open();
+    await click("concept-select-2");
+    await click("candidate-transfer-101");
+    await settle();
+    // 단원 탐색이 기본 탭이고, 탭을 옮기지 않고 그 단원에 할당한다
+    assert.match(q("transfer-assign-unit-101").textContent, /맞는 개념이 없으면.*고등단원1.*단원에 할당/);
+    await click("transfer-assign-unit-101");
+    assert.match(q("transfer-selected-target-101").textContent, /단원 할당 대상.*고등단원1/);
+    assert.equal(q("transfer-submit-101").textContent, "단원에 할당");
+    await setSelect(q("transfer-browse-track-101"), "basic");
+    await settle();
+    assert.ok(q("transfer-assign-unit-101").disabled, "후보의 현재 단원");
+    state.body = unitOk({ problemId: 101, externalId: "E101" });
+    await click("transfer-submit-101");
+    assert.deepEqual(uposts.at(-1), {
+      url: "/api/math-ontology/problem-unit-transfer",
+      body: { problemId: 101, fromUnitId: "u1", toUnitId: "hu1" },
+    });
+    assert.ok(!q("candidate-problem-101"));
+
+    // 개념 예제는 현재 단원에도 할당할 수 있다(개념 연결만 끊는다)
+    exHandler = async () => ({ problems: [prob(100)] });
+    await click("concept-select-1");
+    await click("concept-select-2");
+    await click("center-problem-transfer-100");
+    await setSelect(q("transfer-browse-track-100"), "basic");
+    await settle();
+    assert.equal(q("transfer-assign-unit-100").disabled, false);
+    await click("transfer-assign-unit-100");
+    state.body = unitOk({ toUnitId: "u1", toUnitName: "단원1", edgeAction: "merged" });
+    await click("transfer-submit-100");
+    assert.deepEqual(uposts.at(-1), {
+      url: "/api/math-ontology/problem-concept-unit-transfer",
+      body: { problemId: 100, fromConceptId: 2, toUnitId: "u1" },
+    });
+    await unmount();
+  });
 });
 
 test("후보 문제 개념전이: 버튼 그룹, import 제외, 토글, 단원 전이로 카드 제거", async () => {
