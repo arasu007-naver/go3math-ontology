@@ -1278,3 +1278,34 @@ test("예제 전이: 선택 개념이 바뀌면 열린 패널이 사라진다", 
   assert.equal(q("transfer-panel-100"), null);
   await unmount();
 });
+
+test("예제 전이: 기본 탭은 단원 탐색, 탭 순서, 검색 탭 전환", async () => {
+  await open();
+  exHandler = async () => ({ problems: [prob(100)] });
+  await click("concept-select-2");
+  calls = [];
+  await click("center-problem-transfer-100");
+  const tabs = [...q("transfer-panel-100").querySelectorAll('[role="tab"]')].map((b) => b.getAttribute("data-testid"));
+  assert.deepEqual(tabs, ["transfer-tab-browse-100", "transfer-tab-search-100"]);
+  assert.equal(q("transfer-panel-100").querySelector('[role="tablist"]').firstElementChild, q("transfer-tab-browse-100"));
+  assert.equal(q("transfer-tab-browse-100").getAttribute("aria-selected"), "true");
+  assert.equal(q("transfer-tab-search-100").getAttribute("aria-selected"), "false");
+  assert.equal(q("transfer-search-input-100"), null);
+  await settle();
+  assert.equal(q("transfer-browse-track-100").value, "basic");
+  const btn = document.querySelector('[data-testid^="transfer-target-concept-"]');
+  assert.ok(btn);
+  await clickEl(btn);
+  assert.ok(q("transfer-selected-target-100"));
+  await click("transfer-tab-search-100");
+  assert.ok(q("transfer-search-input-100"));
+  assert.equal(q("transfer-tab-search-100").getAttribute("aria-selected"), "true");
+  await unmount();
+});
+
+test("다른 전이 패널의 기본 탭은 search로 유지된다", () => {
+  const read = (f) => readFileSync(new URL(`../components/${f}`, import.meta.url), "utf8");
+  assert.match(read("math-ontology/ProblemUnitTransferPanel.tsx"), /useState<TransferTab>\("search"\)/);
+  assert.match(read("concept-examples/ConceptUnitTransferPanel.tsx"), /useState<"search" \| "browse">\("search"\)/);
+  assert.match(read("math-ontology/ProblemConceptTransferPanel.tsx"), /useState<TransferTab>\("browse"\)/);
+});
