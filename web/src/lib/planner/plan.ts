@@ -121,17 +121,17 @@ export function itemUnits(
 }
 
 // 선수 개념을 먼저 놓는다. 관계가 없는 개념은 원래 순서를 지키고, 순환이 있으면 남은 개념을 원래 순서로 붙인다.
-export function orderConcepts(
-  concepts: SourceConcept[],
+export function orderConcepts<T extends { id: number }>(
+  concepts: T[],
   prerequisites: { before: number; after: number }[]
-): SourceConcept[] {
+): T[] {
   const ids = new Set(concepts.map((c) => c.id));
   const waiting = new Map<number, Set<number>>(concepts.map((c) => [c.id, new Set()]));
   for (const { before, after } of prerequisites) {
     if (before !== after && ids.has(before) && ids.has(after)) waiting.get(after)!.add(before);
   }
   const rest = [...concepts];
-  const out: SourceConcept[] = [];
+  const out: T[] = [];
   while (rest.length > 0) {
     const found = rest.findIndex((c) => waiting.get(c.id)!.size === 0);
     const [next] = rest.splice(found === -1 ? 0 : found, 1);

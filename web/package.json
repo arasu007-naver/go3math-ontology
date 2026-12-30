@@ -36,6 +36,7 @@
     "test:concept-search-modal": "node --disable-warning=ExperimentalWarning --import ./src/test/register.mjs --test \"src/test/conceptSearchModal.test.mjs\"",
     "test:kg-cache": "node --disable-warning=ExperimentalWarning --import ./src/test/register.mjs --test \"src/lib/server/kgCache*.test.ts\" \"scripts/lib/refreshKgCache.test.mjs\"",
     "test:concept-cross": "node --disable-warning=ExperimentalWarning --experimental-strip-types --import ./src/test/register.mjs --test \"src/lib/conceptCross*.test.ts\" \"src/lib/server/conceptCross*.test.ts\" \"src/test/conceptCrossPanel.test.mjs\"",
+    "test:concept-unit-order": "node --disable-warning=ExperimentalWarning --import ./src/test/register.mjs --test \"src/lib/conceptUnitOrder.test.ts\" \"src/lib/server/conceptUnitOrder.test.ts\"",
     "test:qa-grouping": "node --experimental-strip-types --test \"src/lib/qaGrouping.test.ts\"",
     "i2c": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/i2c.ts",
     "p2c": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/p2c.ts",

@@ -92,6 +92,7 @@ test("3열 testid와 필터 기본값, NAV 링크", async () => {
 test("단원은 한 번만 호출하고 필터가 카드를 숨긴다", async () => {
   await open();
   assert.equal(n("/api/math-ontology/chapter-concepts"), 1);
+  assert.ok(calls.some((u) => u.startsWith("/api/math-ontology/chapter-concepts") && u.includes("order=learning")), "선수관계 순서로 요청");
   assert.ok(q("concept-card-1") && q("concept-card-2"));
   await click("chapter-node-u1");
   await click("chapter-node-u1");
@@ -188,7 +189,7 @@ test("개념 이전: 버튼 순서, 패널 토글, 기타 단원 제외, 제출/
   };
   await open();
   const btns = [...q("concept-card-1").querySelectorAll("button")].map((b) => b.getAttribute("data-testid"));
-  assert.deepEqual(btns, ["concept-sync-1", "concept-id-copy-1", "concept-transfer-1", "concept-fix-1", "concept-select-1"]);
+  assert.deepEqual(btns, ["concept-up-1", "concept-sync-1", "concept-id-copy-1", "concept-transfer-1", "concept-fix-1", "concept-select-1"]);
   await click("concept-transfer-1");
   assert.ok(q("concept-transfer-panel-1"));
   assert.equal(q("concept-transfer-1").getAttribute("aria-expanded"), "true");
@@ -1344,4 +1345,41 @@ test("다른 전이 패널의 기본 탭은 search로 유지된다", () => {
   assert.match(read("math-ontology/ProblemUnitTransferPanel.tsx"), /useState<TransferTab>\("search"\)/);
   assert.match(read("concept-examples/ConceptUnitTransferPanel.tsx"), /useState<"search" \| "browse">\("search"\)/);
   assert.match(read("math-ontology/ProblemConceptTransferPanel.tsx"), /useState<TransferTab>\("browse"\)/);
+});
+
+test("위로 이동: 바로 위 개념과 바꾸고, 첫 개념은 누를 수 없으며, 실패하면 순서를 지킨다", async () => {
+  const cards = () => [...document.querySelectorAll('[data-testid^="concept-card-"]')].map((e) => Number(e.dataset.testid.split("-").pop()));
+  const oldFetch = globalThis.fetch;
+  const oldConcepts = concepts;
+  const swaps = [];
+  let reply = () => new Response(JSON.stringify({ conceptIds: [1, 3, 2] }), { status: 200 });
+  globalThis.fetch = async (url, init) => {
+    if (url !== "/api/math-ontology/concept-swap") return oldFetch(url, init);
+    swaps.push(JSON.parse(init.body));
+    return reply();
+  };
+  concepts = [concept(1), concept(2), concept(3)];
+  try {
+    await open();
+    assert.ok(q("concept-up-1").disabled);
+    assert.equal(q("concept-up-2").nextElementSibling, q("concept-sync-2"), "새로고침 아이콘 바로 왼쪽");
+    await click("concept-up-3");
+    assert.deepEqual(swaps, [{ unitId: "u1", track: "basic", conceptId: 3, upperId: 2 }]);
+    assert.deepEqual(cards(), [1, 3, 2]);
+
+    reply = () => new Response(JSON.stringify({ error: "저장 못함" }), { status: 500 });
+    await click("concept-up-2");
+    assert.deepEqual(cards(), [1, 3, 2]);
+    assert.match(document.body.textContent, /저장 못함/);
+
+    // 다른 사람이 먼저 바꿨으면(409) 새 순서를 다시 불러온다
+    concepts = [concept(2), concept(1), concept(3)];
+    reply = () => new Response(JSON.stringify({ error: "순서가 바뀌었습니다" }), { status: 409 });
+    await click("concept-up-2");
+    assert.deepEqual(cards(), [2, 1, 3]);
+  } finally {
+    await unmount();
+    globalThis.fetch = oldFetch;
+    concepts = oldConcepts;
+  }
 });
