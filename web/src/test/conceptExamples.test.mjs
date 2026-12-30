@@ -92,6 +92,7 @@ test("3열 testid와 필터 기본값, NAV 링크", async () => {
 test("단원은 한 번만 호출하고 필터가 카드를 숨긴다", async () => {
   await open();
   assert.equal(n("/api/math-ontology/chapter-concepts"), 1);
+  assert.ok(calls.some((u) => u.startsWith("/api/math-ontology/chapter-concepts") && u.includes("order=prerequisite")), "선수관계 순서로 요청");
   assert.ok(q("concept-card-1") && q("concept-card-2"));
   await click("chapter-node-u1");
   await click("chapter-node-u1");

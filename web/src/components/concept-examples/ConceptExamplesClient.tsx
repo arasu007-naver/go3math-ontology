@@ -237,7 +237,7 @@ export default function ConceptExamplesClient() {
     requestedUnits.current.add(unitId);
     setLoadingUnits((p) => new Set(p).add(unitId));
     return api(
-      `/api/math-ontology/chapter-concepts?unitId=${encodeURIComponent(unitId)}&track=${encodeURIComponent(trackId)}`
+      `/api/math-ontology/chapter-concepts?unitId=${encodeURIComponent(unitId)}&track=${encodeURIComponent(trackId)}&order=prerequisite`
     )
       .then(async (res) => {
         const data = (await res.json().catch(() => ({}))) as Partial<ChapterConceptsResponse> & { error?: string };

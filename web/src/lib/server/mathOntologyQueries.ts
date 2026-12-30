@@ -1,5 +1,6 @@
 import { withReadOnly } from "../graphDb.ts";
 import { conceptStatementView, stripHtml } from "./legacyDb.ts";
+import { orderConcepts } from "../planner/plan.ts";
 import { FIRST_SOURCE_ID } from "../textbookSource.ts";
 import {
   BASIC_SUBJECTS,
@@ -623,6 +624,36 @@ export async function getChapterConcepts(
     }
     return out;
   });
+}
+
+export type PrerequisiteEdge = { before: number; after: number };
+
+// 주어진 개념끼리의 선수관계 (before = 먼저 배우는 개념)
+async function getPrerequisitesAmong(ids: number[]): Promise<PrerequisiteEdge[]> {
+  return withReadOnly(async (c) =>
+    (
+      await c.query<PrerequisiteEdge>(
+        `SELECT src_concept_id::int AS before, dst_concept_id::int AS after FROM kg.concept_prerequisites
+          WHERE src_concept_id = ANY($1::bigint[]) AND dst_concept_id = ANY($1::bigint[])`,
+        [ids]
+      )
+    ).rows
+  );
+}
+
+// 선수 개념을 먼저 놓는다. 선수관계 저장은 KG 캐시를 비우지 않으므로 캐시 밖에서 매번 부른다.
+// 순서는 보조 정보라서 선수관계를 읽지 못해도 목록은 원래 순서로 돌려준다.
+export async function sortByPrerequisites<T extends { id: number }>(
+  concepts: T[],
+  fetchEdges: (ids: number[]) => Promise<PrerequisiteEdge[]> = getPrerequisitesAmong
+): Promise<T[]> {
+  if (concepts.length < 2) return concepts;
+  try {
+    return orderConcepts(concepts, await fetchEdges(concepts.map((c) => c.id)));
+  } catch (e) {
+    console.warn(`선수관계를 읽지 못해 원래 순서로 보여 줍니다: ${e instanceof Error ? e.message : String(e)}`);
+    return concepts;
+  }
 }
 
 export function buildChapterProblemsWhereSql(unitId: string): { whereSql: string; params: unknown[] } {

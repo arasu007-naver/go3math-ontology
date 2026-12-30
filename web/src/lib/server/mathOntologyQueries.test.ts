@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   basicConceptExclusionSql,
   buildChapterConceptsSql,
+  sortByPrerequisites,
   buildChapterProblemsWhereSql,
   buildMathOntologyTree,
   normalizeConceptRow,
@@ -239,4 +240,23 @@ test("normalizeSearchRow and rankSearchItems prioritize exact/title matches and 
 
   const bySource = rankSearchItems([itemBasic, itemHigh], "#600", 10);
   assert.equal(bySource[0].conceptId, 20);
+});
+
+test("sortByPrerequisites 는 선수 개념을 먼저 놓고, 읽기에 실패하면 원래 순서를 지킨다", async () => {
+  const concepts = [1, 2, 3].map((id) => ({ id, title: `c${id}` }));
+  let asked: number[] = [];
+  const sorted = await sortByPrerequisites(concepts, async (ids) => {
+    asked = ids;
+    return [{ before: 3, after: 1 }];
+  });
+  assert.deepEqual(asked, [1, 2, 3]);
+  assert.deepEqual(sorted.map((c) => c.id), [2, 3, 1]);
+  assert.deepEqual(concepts.map((c) => c.id), [1, 2, 3], "캐시에 든 배열은 바꾸지 않는다");
+
+  const failed = await sortByPrerequisites(concepts, async () => {
+    throw new Error("db down");
+  });
+  assert.deepEqual(failed.map((c) => c.id), [1, 2, 3]);
+
+  await sortByPrerequisites([concepts[0]], async () => assert.fail("개념이 하나면 읽지 않는다"));
 });
