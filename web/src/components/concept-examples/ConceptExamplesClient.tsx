@@ -921,7 +921,7 @@ export default function ConceptExamplesClient() {
   useEffect(() => {
     if (selectedUnitId == null) return;
     const ctrl = new AbortController();
-    api(`/api/math-ontology/chapter-questions?unitId=${encodeURIComponent(selectedUnitId)}`, {
+    api(`/api/math-ontology/chapter-questions?unitId=${encodeURIComponent(selectedUnitId)}&candidates=1`, {
       signal: ctrl.signal,
     })
       .then(async (res) => {
@@ -1025,22 +1025,28 @@ export default function ConceptExamplesClient() {
     );
   };
 
-  const handleCandidateTransferredToUnit = (r: ProblemToUnitTransferPayload) => {
+  // 전이한 후보 문제를 후보 목록(단원 문제·import)과 골라낸 목록에서 뺀다.
+  const dropCandidate = (problemId: number) => {
     setCandidateTransfer(null);
-    setCandidates((cur) => (cur ? { ...cur, problems: cur.problems.filter((p) => p.id !== r.problemId) } : cur));
+    setCandidates((cur) => (cur ? { ...cur, problems: cur.problems.filter((p) => p.id !== problemId) } : cur));
     setCandidatesReload((n) => n + 1);
+    setImportedCandidates((cur) => (cur ? { ...cur, problems: cur.problems.filter((p) => p.id !== problemId) } : cur));
     setPickedMap((m) => {
       const next: Record<number, OntologyProblemDTO[]> = {};
       for (const [k, list] of Object.entries(m)) {
-        next[Number(k)] = list.filter((p) => p.id !== r.problemId);
+        next[Number(k)] = list.filter((p) => p.id !== problemId);
       }
       return next;
     });
+  };
+
+  const handleCandidateTransferredToUnit = (r: ProblemToUnitTransferPayload) => {
+    dropCandidate(r.problemId);
     showToast(`문제 #${r.externalId}를 ${r.toSubjectName} ${r.toUnitName} 단원으로 전이했습니다.`);
   };
 
   const handleCandidateAddedToConcept = (r: ProblemAddedToConceptPayload) => {
-    setCandidateTransfer(null);
+    dropCandidate(r.problemId);
     setConceptsMap((m) => {
       const next: Record<string, OntologyConceptDTO[]> = {};
       for (const [unitId, list] of Object.entries(m)) {

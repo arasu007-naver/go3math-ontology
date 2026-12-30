@@ -6,13 +6,16 @@ import {
   getChapterQuestionProblemIds,
   getChapterQuestions,
 } from "@/lib/server/mathOntologyQueries";
+import { candidateTransferredIds } from "@/lib/server/conceptExampleRegister";
 import { kgCached, kgCacheHeaders, kgCacheKeys } from "@/lib/server/kgCache";
 
 const Query = z.object({
   unitId: z.string().trim().min(1),
+  candidates: z.literal("1").optional(),
 });
 
 // GET /api/math-ontology/chapter-questions?unitId=...(&refresh=1) — 단원별 단원문제 목록
+// candidates=1 이면 개념 예제 화면의 후보 문제용으로, 개념으로 전이한 문제를 뺀다(캐시 밖에서 매번 거른다).
 // 기본 조회는 Redis KG 캐시를 우선 사용하고, 캐시 미스 또는 refresh=1 시 MariaDB 원본 동기화 후 PG 조회·캐싱한다.
 export async function GET(request: Request) {
   const s = await requireSession();
@@ -22,7 +25,7 @@ export async function GET(request: Request) {
   const bypassCache = searchParams.get("refresh") === "1";
   const parsed = Query.safeParse(Object.fromEntries(searchParams));
   if (!parsed.success) {
-    return Response.json({ error: "유효한 unitId 파라미터가 필요합니다." }, { status: 400 });
+    return Response.json({ error: "유효한 unitId 파라미터가 필요합니다. candidates 는 1 만 됩니다." }, { status: 400 });
   }
 
   try {
@@ -52,7 +55,13 @@ export async function GET(request: Request) {
       );
     }
 
-    return Response.json(cached.data, { headers: kgCacheHeaders(cached) });
+    let data = cached.data;
+    if (parsed.data.candidates) {
+      const moved = await candidateTransferredIds(pool, data.problems.map((p) => p.id));
+      const problems = data.problems.filter((p) => !moved.has(p.id));
+      data = { ...data, problems, total: problems.length };
+    }
+    return Response.json(data, { headers: kgCacheHeaders(cached) });
   } catch (e) {
     return Response.json(
       { error: e instanceof Error ? e.message : String(e) },

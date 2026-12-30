@@ -22,6 +22,7 @@
 import fs from "node:fs";
 import mysql, { type RowDataPacket } from "mysql2/promise";
 import pg from "pg";
+import { handEditedProblems } from "./lib/handEditedProblems.ts";
 import { refreshKgCache } from "./lib/refreshKgCache.mjs";
 
 const WRITE = process.argv.includes("--write");
@@ -731,7 +732,11 @@ async function main() {
 
     // Upsert PG kg.problem_concept_edges (Path 1: 2,314 examples)
     // First deactivate any stale primary edge if target concept changed on re-run
-    for (const batch of chunk(exampleUnits, 200)) {
+    // 사람이 연결을 고친 문제는 건너뛴다(옮긴 예제가 옛 개념에 다시 붙지 않게)
+    const allProblemIds = [...pgProblemIdByExternal.values()];
+    const conceptEdited = await handEditedProblems(pgClient, "concept", allProblemIds);
+    const linkedExamples = exampleUnits.filter((u) => !conceptEdited.has(String(pgProblemIdByExternal.get(u.id))));
+    for (const batch of chunk(linkedExamples, 200)) {
       const pIds = batch.map((u) => pgProblemIdByExternal.get(u.id)!);
       const cIds = batch.map((u) => u.pgConceptId!);
       const orders = batch.map((u) => u.problemNum);
@@ -764,7 +769,7 @@ async function main() {
         [pIds, cIds, orders, WRITER_TAG, SOURCE_TAG]
       );
     }
-    console.log(`[B] PG kg.problem_concept_edges upserted (${exampleUnits.length} Path 1 edges, elapsed=${Date.now() - t0}ms)`);
+    console.log(`[B] PG kg.problem_concept_edges upserted (${linkedExamples.length} Path 1 edges, ${exampleUnits.length - linkedExamples.length} hand-edited skipped, elapsed=${Date.now() - t0}ms)`);
 
     // Upsert PG kg.problem_unit_edges (Path 2: 1,675 problems -> L4 chapter_problem + L3 subject_problem)
     const problemUnits = preparedUnits.filter((u) => u.role === "chapter_problem");
@@ -792,7 +797,9 @@ async function main() {
       }
     }
 
-    for (const batch of chunk(unitEdges, 200)) {
+    const unitEdited = await handEditedProblems(pgClient, "unit", allProblemIds);
+    const linkedUnitEdges = unitEdges.filter((e) => !unitEdited.has(String(e.problemId)));
+    for (const batch of chunk(linkedUnitEdges, 200)) {
       await pgClient.query(
         `INSERT INTO kg.problem_unit_edges (
            problem_id, unit_id, relation_kind, display_order,
@@ -815,7 +822,7 @@ async function main() {
         ]
       );
     }
-    console.log(`[C] PG kg.problem_unit_edges upserted (${unitEdges.length} Path 2 edges, elapsed=${Date.now() - t0}ms)`);
+    console.log(`[C] PG kg.problem_unit_edges upserted (${linkedUnitEdges.length} Path 2 edges, ${unitEdges.length - linkedUnitEdges.length} hand-edited skipped, elapsed=${Date.now() - t0}ms)`);
 
     // Verification counts before commit/rollback
     const [mVerify] = await maria.query<RowDataPacket[]>(`

@@ -42,11 +42,17 @@ export function pgApplyBackend(client: pg.PoolClient, readSources: (ids: number[
           [ids, statuses]
         )
       ).rows.map(toResult);
-      const p = await client.query(`SELECT id, legacy_question_unit_id AS legacy_id, external_id, is_active FROM ${KG.problems} WHERE legacy_question_unit_id = ANY($1::bigint[])`, [ids]);
+      const p = await client.query(
+        `SELECT p.id, p.legacy_question_unit_id AS legacy_id, p.external_id, p.is_active,
+                EXISTS (SELECT 1 FROM ${KG.problemConcept} e WHERE e.problem_id = p.id AND e.judged_by LIKE 'human:%')
+                OR EXISTS (SELECT 1 FROM ${KG.problemUnit} e WHERE e.problem_id = p.id AND e.source = 'concept-to-unit-transfer') AS hand_edited
+           FROM ${KG.problems} p WHERE p.legacy_question_unit_id = ANY($1::bigint[])`,
+        [ids]
+      );
       const byId = new Map<number, KgProblem>();
       const problems = new Map<number, KgProblem>();
       for (const x of p.rows) {
-        const row: KgProblem = { id: Number(x.id), externalId: x.external_id, isActive: x.is_active, conceptEdges: [], unitEdges: [] };
+        const row: KgProblem = { id: Number(x.id), externalId: x.external_id, isActive: x.is_active, conceptEdges: [], unitEdges: [], handEdited: x.hand_edited };
         byId.set(row.id, row);
         problems.set(Number(x.legacy_id), row);
       }

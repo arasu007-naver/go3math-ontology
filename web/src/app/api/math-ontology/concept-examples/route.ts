@@ -23,6 +23,7 @@ const Body = z
     conceptId: z.number().int().positive(),
     problemIds: z.array(z.number().int().positive()).max(200).optional().default([]),
     importedExamples: z.array(ImportedExampleSchema).max(200).optional().default([]),
+    candidateTransfer: z.boolean().optional(),
   })
   .refine(
     (d) => {
@@ -50,12 +51,12 @@ export async function POST(request: Request) {
     );
   }
 
-  const { conceptId, problemIds, importedExamples } = parsed.data;
+  const { conceptId, problemIds, importedExamples, candidateTransfer } = parsed.data;
   const actor = s.user.email || s.user.name || s.user.id;
 
   try {
     const result = await registerConceptExamples(
-      { conceptId, problemIds, importedExamples, actor },
+      { conceptId, problemIds, importedExamples, candidateTransfer, actor },
       { writeLog: writeWorkLog }
     );
     let cache:
