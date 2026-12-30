@@ -404,14 +404,14 @@ export async function transferProblemUnitEdge(
   };
 }
 
-interface ResolvedUnitMeta {
+export interface ResolvedUnitMeta {
   unitId: string;
   unitName: string;
   subjectId: string | null;
   subjectName: string;
 }
 
-function buildResolvedUnitMeta(
+export function buildResolvedUnitMeta(
   parsed: ParsedTransferUnitId,
   nodeRow: Record<string, unknown>
 ): ResolvedUnitMeta {
@@ -447,7 +447,34 @@ function buildResolvedUnitMeta(
   };
 }
 
-async function countChapterProblems(client: Queryable, unitId: string): Promise<number> {
+export const TRANSFER_UNIT_NODES_SQL = `SELECT n.id,
+              COALESCE(n.props->>'name', n.id) AS name,
+              CASE
+                WHEN n.id LIKE 'L3-MID%' THEN (
+                  SELECT e1.src
+                    FROM kg.edges e2
+                    JOIN kg.edges e1 ON e1.dst = e2.src AND e1.type = 'HAS_CHILD'
+                   WHERE e2.dst = n.id
+                     AND e2.type = 'HAS_CHILD'
+                     AND e2.src LIKE 'L2-%-PRE'
+                     AND e1.src LIKE 'L1-%'
+                   LIMIT 1
+                )
+                WHEN n.id LIKE 'L4-H%' THEN (
+                  SELECT e.src
+                    FROM kg.edges e
+                   WHERE e.dst = n.id
+                     AND e.type = 'HAS_CHILD'
+                     AND e.src LIKE 'L3-HIGH-%'
+                   LIMIT 1
+                )
+                ELSE n.id
+              END AS subject_id
+         FROM kg.nodes n
+        WHERE n.id = ANY($1::text[])
+          AND n.type = 'level'`;
+
+export async function countChapterProblems(client: Queryable, unitId: string): Promise<number> {
   const { whereSql, params } = buildChapterProblemsWhereSql(unitId);
   const res = await client.query(
     `SELECT COUNT(DISTINCT p.id)::int AS problem_count
@@ -492,32 +519,7 @@ export async function transferProblemUnit(
 
     const dbUnitIds = from.dbUnitId === to.dbUnitId ? [from.dbUnitId] : [from.dbUnitId, to.dbUnitId];
     const unitsRes = await client.query(
-      `SELECT n.id,
-              COALESCE(n.props->>'name', n.id) AS name,
-              CASE
-                WHEN n.id LIKE 'L3-MID%' THEN (
-                  SELECT e1.src
-                    FROM kg.edges e2
-                    JOIN kg.edges e1 ON e1.dst = e2.src AND e1.type = 'HAS_CHILD'
-                   WHERE e2.dst = n.id
-                     AND e2.type = 'HAS_CHILD'
-                     AND e2.src LIKE 'L2-%-PRE'
-                     AND e1.src LIKE 'L1-%'
-                   LIMIT 1
-                )
-                WHEN n.id LIKE 'L4-H%' THEN (
-                  SELECT e.src
-                    FROM kg.edges e
-                   WHERE e.dst = n.id
-                     AND e.type = 'HAS_CHILD'
-                     AND e.src LIKE 'L3-HIGH-%'
-                   LIMIT 1
-                )
-                ELSE n.id
-              END AS subject_id
-         FROM kg.nodes n
-        WHERE n.id = ANY($1::text[])
-          AND n.type = 'level'`,
+      TRANSFER_UNIT_NODES_SQL,
       [dbUnitIds]
     );
     const nodeById = new Map<string, Record<string, unknown>>(

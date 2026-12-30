@@ -33,15 +33,44 @@ export interface ProblemTransferSuccessPayload {
   toConceptExampleCount: number;
 }
 
+export interface ProblemToUnitTransferPayload {
+  problemId: number;
+  externalId: string;
+  source: "concept" | "unit";
+  fromConceptId: number | null;
+  fromConceptExampleCount: number | null;
+  fromUnitId: string | null;
+  toUnitId: string;
+  toUnitName: string;
+  toSubjectName: string;
+  edgeAction: "moved" | "merged";
+  toUnitProblemCount: number;
+}
+
+export interface ProblemAddedToConceptPayload {
+  problemId: number;
+  externalId: string;
+  conceptId: number;
+  conceptTitle: string;
+  added: number;
+  exampleCount: number;
+}
+
 export interface ProblemConceptTransferPanelProps {
   problemId: number;
   externalId: string;
-  fromConceptId: number;
+  /** 개념 출발 모드 */
+  fromConceptId?: number;
+  /** 단원 출발(후보 문제) 모드: fromConceptId가 없을 때 사용 */
+  fromUnitId?: string;
   onCancel: () => void;
-  onTransferred: (result: ProblemTransferSuccessPayload) => void;
+  onTransferred?: (result: ProblemTransferSuccessPayload) => void;
+  onTransferredToUnit?: (result: ProblemToUnitTransferPayload) => void;
+  onAddedToConcept?: (result: ProblemAddedToConceptPayload) => void;
 }
 
 interface SelectedTargetConcept {
+  kind: "concept";
   conceptId: number;
   title: string;
   trackId: OntologyTrackId;
@@ -50,7 +79,19 @@ interface SelectedTargetConcept {
   chapterName: string;
 }
 
-type TransferTab = "search" | "browse";
+interface SelectedTargetUnit {
+  kind: "unit";
+  unitId: string;
+  unitName: string;
+  grade: number | null;
+  trackId: OntologyTrackId;
+  trackName: string;
+  subjectName: string;
+}
+
+type SelectedTarget = SelectedTargetConcept | SelectedTargetUnit;
+
+type TransferTab = "search" | "browse" | "unit";
 
 const TRACK_FILTER_OPTIONS: readonly {
   value: OntologyTrackId | "all";
@@ -103,9 +144,13 @@ export function ProblemConceptTransferPanel({
   problemId,
   externalId,
   fromConceptId,
+  fromUnitId,
   onCancel,
   onTransferred,
+  onTransferredToUnit,
+  onAddedToConcept,
 }: ProblemConceptTransferPanelProps) {
+  const unitOrigin = fromConceptId == null && !!fromUnitId;
   const [activeTab, setActiveTab] = useState<TransferTab>("browse");
 
   // Tab 1: Search state
@@ -129,7 +174,9 @@ export function ProblemConceptTransferPanel({
   const [chapterError, setChapterError] = useState<string | null>(null);
 
   // Selection & submit state
-  const [selectedTarget, setSelectedTarget] = useState<SelectedTargetConcept | null>(null);
+  const [selectedTarget, setSelectedTarget] = useState<SelectedTarget | null>(null);
+  const [unitTrackId, setUnitTrackId] = useState<OntologyTrackId | "">("");
+  const [unitSubjectId, setUnitSubjectId] = useState<string>("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -188,7 +235,7 @@ export function ProblemConceptTransferPanel({
   // Lazily load ontology tree when switching to Tab 2 (or retrying after failure)
   useEffect(() => {
     void treeRetrySeq;
-    if (activeTab !== "browse" || tree) {
+    if ((activeTab !== "browse" && activeTab !== "unit") || tree) {
       return;
     }
     let cancelled = false;
@@ -236,6 +283,21 @@ export function ProblemConceptTransferPanel({
       null
     );
   }, [activeTrack, browseSubjectId]);
+
+  const unitTrack = useMemo(() => {
+    if (!tree) return null;
+    return (
+      tree.tracks.find((t) => t.id === unitTrackId) ??
+      tree.tracks.find((t) => t.id === "high") ??
+      tree.tracks[0] ??
+      null
+    );
+  }, [tree, unitTrackId]);
+
+  const unitSubject = useMemo(() => {
+    if (!unitTrack) return null;
+    return unitTrack.subjects.find((s) => s.id === unitSubjectId) ?? unitTrack.subjects[0] ?? null;
+  }, [unitTrack, unitSubjectId]);
 
   const activeChapter = useMemo(() => {
     if (!activeSubject) return null;
@@ -296,9 +358,25 @@ export function ProblemConceptTransferPanel({
     };
   }, [activeTab, activeChapter]);
 
+  async function postJson<T>(url: string, body: unknown, failMsg: string): Promise<T | null> {
+    const res = await api(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => ({}))) as T & { ok?: boolean; error?: string };
+    if (!res.ok || !data.ok) {
+      setSubmitError(data.error || `${failMsg} (HTTP ${res.status})`);
+      return null;
+    }
+    return data;
+  }
+
   async function handleSubmit() {
     if (!selectedTarget || busy) return;
-    if (selectedTarget.conceptId === fromConceptId) {
+    const trimmedReason = reason.trim() || undefined;
+
+    if (selectedTarget.kind === "concept" && fromConceptId != null && selectedTarget.conceptId === fromConceptId) {
       setSubmitError("현재 연결된 개념과 동일한 개념으로는 전이할 수 없습니다.");
       return;
     }
@@ -306,37 +384,103 @@ export function ProblemConceptTransferPanel({
     setBusy(true);
     setSubmitError(null);
     try {
-      const res = await api("/api/math-ontology/problem-transfer", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          problemId,
-          fromConceptId,
-          toConceptId: selectedTarget.conceptId,
-          reason: reason.trim() || undefined,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as Partial<ProblemTransferSuccessPayload> & {
-        ok?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.ok) {
-        setSubmitError(data.error || `개념 전이 실패 (HTTP ${res.status})`);
+      if (selectedTarget.kind === "concept") {
+        if (unitOrigin) {
+          const data = await postJson<{
+            conceptId?: number;
+            added?: number;
+            exampleCount?: number;
+          }>(
+            "/api/math-ontology/concept-examples",
+            { conceptId: selectedTarget.conceptId, problemIds: [problemId] },
+            "예제 등록 실패"
+          );
+          if (!data) return;
+          onAddedToConcept?.({
+            problemId,
+            externalId,
+            conceptId: data.conceptId ?? selectedTarget.conceptId,
+            conceptTitle: selectedTarget.title,
+            added: data.added ?? 0,
+            exampleCount: data.exampleCount ?? 0,
+          });
+          return;
+        }
+        const data = await postJson<Partial<ProblemTransferSuccessPayload>>(
+          "/api/math-ontology/problem-transfer",
+          {
+            problemId,
+            fromConceptId,
+            toConceptId: selectedTarget.conceptId,
+            reason: trimmedReason,
+          },
+          "개념 전이 실패"
+        );
+        if (!data) return;
+        onTransferred?.({
+          problemId: data.problemId ?? problemId,
+          externalId: data.externalId ?? externalId,
+          fromConceptId: data.fromConceptId ?? (fromConceptId as number),
+          fromConceptTitle: data.fromConceptTitle ?? "",
+          toConceptId: data.toConceptId ?? selectedTarget.conceptId,
+          toConceptTitle: data.toConceptTitle ?? selectedTarget.title,
+          edgeAction: data.edgeAction === "merged" ? "merged" : "moved",
+          fromConceptExampleCount: data.fromConceptExampleCount ?? 0,
+          toConceptExampleCount: data.toConceptExampleCount ?? 0,
+        });
         return;
       }
-      onTransferred({
-        problemId: data.problemId ?? problemId,
+
+      // 단원 선택
+      type UnitResp = {
+        externalId?: string;
+        toUnitId?: string;
+        toUnitName?: string;
+        toSubjectName?: string;
+        edgeAction?: string;
+        toUnitProblemCount?: number;
+        fromConceptExampleCount?: number;
+      };
+      const common = (data: UnitResp) => ({
+        problemId,
         externalId: data.externalId ?? externalId,
-        fromConceptId: data.fromConceptId ?? fromConceptId,
-        fromConceptTitle: data.fromConceptTitle ?? "",
-        toConceptId: data.toConceptId ?? selectedTarget.conceptId,
-        toConceptTitle: data.toConceptTitle ?? selectedTarget.title,
-        edgeAction: data.edgeAction === "merged" ? "merged" : "moved",
+        toUnitId: data.toUnitId ?? selectedTarget.unitId,
+        toUnitName: data.toUnitName ?? selectedTarget.unitName,
+        toSubjectName: data.toSubjectName ?? selectedTarget.subjectName,
+        edgeAction: (data.edgeAction === "merged" ? "merged" : "moved") as "moved" | "merged",
+        toUnitProblemCount: data.toUnitProblemCount ?? 0,
+      });
+      if (unitOrigin) {
+        const data = await postJson<UnitResp>(
+          "/api/math-ontology/problem-unit-transfer",
+          { problemId, fromUnitId, toUnitId: selectedTarget.unitId, reason: trimmedReason },
+          "단원 전이 실패"
+        );
+        if (!data) return;
+        onTransferredToUnit?.({
+          ...common(data),
+          source: "unit",
+          fromConceptId: null,
+          fromConceptExampleCount: null,
+          fromUnitId: fromUnitId ?? null,
+        });
+        return;
+      }
+      const data = await postJson<UnitResp>(
+        "/api/math-ontology/problem-concept-unit-transfer",
+        { problemId, fromConceptId, toUnitId: selectedTarget.unitId, reason: trimmedReason },
+        "단원 전이 실패"
+      );
+      if (!data) return;
+      onTransferredToUnit?.({
+        ...common(data),
+        source: "concept",
+        fromConceptId: fromConceptId ?? null,
         fromConceptExampleCount: data.fromConceptExampleCount ?? 0,
-        toConceptExampleCount: data.toConceptExampleCount ?? 0,
+        fromUnitId: null,
       });
     } catch {
-      setSubmitError("개념 전이 요청 실패 (네트워크 오류)");
+      setSubmitError("전이 요청 실패 (네트워크 오류)");
     } finally {
       setBusy(false);
     }
@@ -352,7 +496,7 @@ export function ProblemConceptTransferPanel({
         <div className="inline-flex items-center gap-1.5 min-w-0">
           <ArrowRightLeft className="w-3.5 h-3.5 text-violet-300 shrink-0" />
           <span className="text-[11px] font-bold text-violet-200 truncate">
-            개념 전이 ({externalId})
+            {unitOrigin ? "후보 문제 개념 전이" : "개념 전이"} ({externalId})
           </span>
         </div>
 
@@ -391,6 +535,23 @@ export function ProblemConceptTransferPanel({
             <Search className="w-3 h-3 shrink-0" />
             <span>개념 검색</span>
           </button>
+          {onTransferredToUnit && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "unit"}
+              data-testid={`transfer-tab-unit-${problemId}`}
+              onClick={() => setActiveTab("unit")}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors ${
+                activeTab === "unit"
+                  ? "bg-violet-500/30 text-violet-100 border border-violet-400/45"
+                  : "text-gray-400 hover:text-gray-200 border border-transparent"
+              }`}
+            >
+              <FolderTree className="w-3 h-3 shrink-0" />
+              <span>단원으로</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -487,8 +648,8 @@ export function ProblemConceptTransferPanel({
                 </div>
               ) : (
                 searchResults.map((item) => {
-                  const isCurrent = item.conceptId === fromConceptId;
-                  const isSelected = selectedTarget?.conceptId === item.conceptId;
+                  const isCurrent = fromConceptId != null && item.conceptId === fromConceptId;
+                  const isSelected = selectedTarget?.kind === "concept" && selectedTarget.conceptId === item.conceptId;
                   const isBasic = item.trackId === "basic";
                   return (
                     <button
@@ -499,6 +660,7 @@ export function ProblemConceptTransferPanel({
                       onClick={() => {
                         setSubmitError(null);
                         setSelectedTarget({
+                          kind: "concept",
                           conceptId: item.conceptId,
                           title: item.title,
                           trackId: item.trackId,
@@ -651,8 +813,8 @@ export function ProblemConceptTransferPanel({
                   </div>
                 ) : (
                   chapterConcepts.map((concept) => {
-                    const isCurrent = concept.id === fromConceptId;
-                    const isSelected = selectedTarget?.conceptId === concept.id;
+                    const isCurrent = fromConceptId != null && concept.id === fromConceptId;
+                    const isSelected = selectedTarget?.kind === "concept" && selectedTarget.conceptId === concept.id;
                     const isBasic = (activeTrack?.id ?? "basic") === "basic";
                     return (
                       <button
@@ -663,6 +825,7 @@ export function ProblemConceptTransferPanel({
                         onClick={() => {
                           setSubmitError(null);
                           setSelectedTarget({
+                            kind: "concept",
                             conceptId: concept.id,
                             title: concept.title,
                             trackId: activeTrack?.id ?? "basic",
@@ -706,21 +869,146 @@ export function ProblemConceptTransferPanel({
         </div>
       )}
 
-      {/* Selected Target Concept Confirmation Pill */}
+      {/* Tab 3: Unit transfer */}
+      {activeTab === "unit" && (
+        <div className="space-y-2">
+          <div className="text-[10px] text-gray-400 px-0.5">
+            맞는 개념이 없으면 단원 문제로 옮깁니다 (다른 단원 포함)
+          </div>
+          {treeLoading ? (
+            <div className="py-4 text-center text-[11px] text-gray-400 flex items-center justify-center gap-1.5">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-300" />
+              <span>과정·단원 트리를 불러오는 중…</span>
+            </div>
+          ) : treeError ? (
+            <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-300 flex items-center justify-between gap-2">
+              <span className="truncate">{treeError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setTreeError(null);
+                  setTreeRetrySeq((n) => n + 1);
+                }}
+                className="shrink-0 px-2 py-0.5 rounded border border-red-400/40 text-[10px] hover:bg-red-500/20"
+              >
+                재시도
+              </button>
+            </div>
+          ) : tree ? (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <select
+                  aria-label="과정 선택"
+                  data-testid={`transfer-unit-track-${problemId}`}
+                  value={unitTrack?.id ?? ""}
+                  onChange={(e) => {
+                    setUnitTrackId(e.target.value as OntologyTrackId);
+                    setUnitSubjectId("");
+                  }}
+                  className="rounded-lg border border-white/15 bg-black/50 px-2 py-1.5 text-[11px] text-gray-100 focus:border-violet-400/60 focus:outline-none"
+                >
+                  {tree.tracks.map((t) => (
+                    <option key={t.id} value={t.id} className="bg-[#0f1523]">
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="과목 선택"
+                  data-testid={`transfer-unit-subject-${problemId}`}
+                  value={unitSubject?.id ?? ""}
+                  onChange={(e) => setUnitSubjectId(e.target.value)}
+                  className="rounded-lg border border-white/15 bg-black/50 px-2 py-1.5 text-[11px] text-gray-100 focus:border-violet-400/60 focus:outline-none"
+                >
+                  {(unitTrack?.subjects ?? []).map((sub) => (
+                    <option key={sub.id} value={sub.id} className="bg-[#0f1523]">
+                      {sub.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-black/40 max-h-48 overflow-y-auto divide-y divide-white/5">
+                {(unitSubject?.chapters ?? []).length === 0 ? (
+                  <div className="py-4 text-center text-[11px] text-gray-400">
+                    이 과목에 단원이 없습니다.
+                  </div>
+                ) : (
+                  (unitSubject?.chapters ?? []).map((c) => {
+                    const isCurrent = unitOrigin && c.unitId === fromUnitId;
+                    const isSelected = selectedTarget?.kind === "unit" && selectedTarget.unitId === c.unitId;
+                    return (
+                      <button
+                        key={c.unitId}
+                        type="button"
+                        disabled={isCurrent}
+                        data-testid={`transfer-target-unit-${c.unitId}`}
+                        onClick={() => {
+                          setSubmitError(null);
+                          setSelectedTarget({
+                            kind: "unit",
+                            unitId: c.unitId,
+                            unitName: c.name,
+                            grade: c.grade ?? null,
+                            trackId: unitTrack?.id ?? "high",
+                            trackName: unitTrack?.name ?? "",
+                            subjectName: unitSubject?.name ?? "",
+                          });
+                        }}
+                        className={`w-full text-left px-2.5 py-2 transition-colors flex items-center justify-between gap-2 ${
+                          isCurrent
+                            ? "opacity-45 cursor-not-allowed bg-white/[0.02]"
+                            : isSelected
+                            ? "bg-violet-500/20 ring-1 ring-inset ring-violet-400/50"
+                            : "hover:bg-white/[0.06] cursor-pointer"
+                        }`}
+                      >
+                        <span className="text-xs font-bold text-white truncate">
+                          {c.grade != null ? `[중${c.grade}] ` : ""}
+                          {c.name}
+                          {isCurrent && (
+                            <span className="ml-1.5 text-[10px] font-medium text-gray-400">
+                              (현재 단원)
+                            </span>
+                          )}
+                        </span>
+                        <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-semibold border border-violet-400/30 bg-violet-500/15 text-violet-200">
+                          {c.chapterProblemCount}문제
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          ) : null}
+        </div>
+      )}
+
+      {/* Selected Target Confirmation Pill */}
       {selectedTarget && (
         <div
           data-testid={`transfer-selected-target-${problemId}`}
           className="flex items-center justify-between gap-2 rounded-lg border border-violet-400/45 bg-violet-500/15 px-2.5 py-1.5 text-[11px]"
         >
-          <div className="min-w-0 flex-1 truncate">
-            <span className="font-semibold text-violet-300 mr-1">전이 대상:</span>
-            <span className="text-gray-300 mr-1">
-              [{selectedTarget.subjectName} › {selectedTarget.chapterName}]
-            </span>
-            <span className="font-bold text-white">
-              <ConceptTitleText title={selectedTarget.title} />
-            </span>
-          </div>
+          {selectedTarget.kind === "unit" ? (
+            <div className="min-w-0 flex-1 truncate">
+              <span className="font-semibold text-violet-300 mr-1">단원 전이 대상:</span>
+              <span className="text-gray-300 mr-1">
+                [{selectedTarget.trackName} › {selectedTarget.subjectName}]
+              </span>
+              <span className="font-bold text-white">{selectedTarget.unitName}</span>
+            </div>
+          ) : (
+            <div className="min-w-0 flex-1 truncate">
+              <span className="font-semibold text-violet-300 mr-1">전이 대상:</span>
+              <span className="text-gray-300 mr-1">
+                [{selectedTarget.subjectName} › {selectedTarget.chapterName}]
+              </span>
+              <span className="font-bold text-white">
+                <ConceptTitleText title={selectedTarget.title} />
+              </span>
+            </div>
+          )}
           <button
             type="button"
             disabled={busy}
@@ -779,7 +1067,15 @@ export function ProblemConceptTransferPanel({
           ) : (
             <ArrowRightLeft className="w-3 h-3" />
           )}
-          <span>{busy ? "전이 중…" : "개념 전이"}</span>
+          <span>
+            {busy
+              ? "전이 중…"
+              : selectedTarget?.kind === "unit"
+              ? "단원으로 전이"
+              : unitOrigin && selectedTarget?.kind === "concept"
+              ? "예제로 등록"
+              : "개념 전이"}
+          </span>
         </button>
       </div>
     </div>

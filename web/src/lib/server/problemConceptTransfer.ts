@@ -196,7 +196,7 @@ export async function transferProblemConceptEdge(
   return { edgeAction, newEdgeId, retiredEdgeId };
 }
 
-function normalizeConceptTitle(title: unknown, sourceId: unknown, conceptId: number): string {
+export function normalizeConceptTitle(title: unknown, sourceId: unknown, conceptId: number): string {
   const cleaned = stripHtml(title == null ? null : String(title)).trim();
   if (cleaned) return cleaned;
   if (sourceId != null && String(sourceId).trim()) return `개념 #${sourceId}`;

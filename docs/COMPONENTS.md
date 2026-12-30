@@ -241,6 +241,8 @@
 - **mathOntologyConceptExamplesRoute**: `web/src/app/api/math-ontology/concept-examples/route.ts` (별칭: 개념 예제 등록 API, import 예제 MariaDB question_units 선반영 → KG 반영 → Redis 캐시 전파)
 - **problemUnitTransfer**: `web/src/lib/server/problemUnitTransfer.ts` (별칭: 단원 문제 전이 서비스, kg.problem_unit_edges soft-supersede)
 - **mathOntologyProblemUnitTransferRoute**: `web/src/app/api/math-ontology/problem-unit-transfer/route.ts` (별칭: 단원 문제 전이 API)
+- **problemConceptToUnitTransfer**: `web/src/lib/server/problemConceptToUnitTransfer.ts` (별칭: 예제 단원 전이 서비스, 개념 예제 → 단원 문제)
+- **mathOntologyProblemConceptUnitTransferRoute**: `web/src/app/api/math-ontology/problem-concept-unit-transfer/route.ts` (별칭: 예제 단원 전이 API)
 - **plannerService**: `web/src/lib/server/plannerService.ts` (별칭: createPlan, reflowPlan, 플래너 저장·재배정 서비스)
 - **plannerCalendar**: `web/src/lib/server/plannerCalendar.ts` (별칭: issueCalendarFeed, renderCalendarFeed, 캘린더 구독 주소 서비스)
 - **plannerCalendarRoute**: `web/src/app/api/planner/calendar/route.ts` (별칭: 캘린더 구독 주소 API)

@@ -16,9 +16,9 @@ const { default: Client } = await import("@/components/concept-examples/ConceptE
 
 const TREE = {
   tracks: [{ id: "basic", name: "기본 과정", subtitle: "", subjects: [
-    { id: "s1", name: "수와 연산", order: 1, chapters: [{ id: "c1", unitId: "u1", trackId: "basic", name: "단원1", order: 1, conceptCount: 3 }] },
+    { id: "s1", name: "수와 연산", order: 1, chapters: [{ id: "c1", unitId: "u1", trackId: "basic", name: "단원1", order: 1, conceptCount: 3, chapterProblemCount: 5 }] },
   ] }, { id: "high", name: "고등학교 과정", subtitle: "", subjects: [
-    { id: "h1", name: "수학 I", order: 1, chapters: [{ id: "hc1", unitId: "hu1", trackId: "high", name: "고등단원1", order: 1, conceptCount: 1 }] },
+    { id: "h1", name: "수학 I", order: 1, chapters: [{ id: "hc1", unitId: "hu1", trackId: "high", name: "고등단원1", order: 1, conceptCount: 1, chapterProblemCount: 7 }] },
   ] }],
 };
 const concept = (id, extra = {}) => ({
@@ -1288,7 +1288,7 @@ test("예제 전이: 기본 탭은 단원 탐색, 탭 순서, 검색 탭 전환"
   calls = [];
   await click("center-problem-transfer-100");
   const tabs = [...q("transfer-panel-100").querySelectorAll('[role="tab"]')].map((b) => b.getAttribute("data-testid"));
-  assert.deepEqual(tabs, ["transfer-tab-browse-100", "transfer-tab-search-100"]);
+  assert.deepEqual(tabs, ["transfer-tab-browse-100", "transfer-tab-search-100", "transfer-tab-unit-100"]);
   assert.equal(q("transfer-panel-100").querySelector('[role="tablist"]').firstElementChild, q("transfer-tab-browse-100"));
   assert.equal(q("transfer-tab-browse-100").getAttribute("aria-selected"), "true");
   assert.equal(q("transfer-tab-search-100").getAttribute("aria-selected"), "false");
@@ -1344,4 +1344,143 @@ test("다른 전이 패널의 기본 탭은 search로 유지된다", () => {
   assert.match(read("math-ontology/ProblemUnitTransferPanel.tsx"), /useState<TransferTab>\("search"\)/);
   assert.match(read("concept-examples/ConceptUnitTransferPanel.tsx"), /useState<"search" \| "browse">\("search"\)/);
   assert.match(read("math-ontology/ProblemConceptTransferPanel.tsx"), /useState<TransferTab>\("browse"\)/);
+});
+
+// ---- 단원으로 전이 / 후보 문제 개념전이 ----
+async function withUnitMocks(fn) {
+  const savedFetch = globalThis.fetch;
+  const uposts = [];
+  const state = { status: 200, body: null };
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/chapter-questions") && uposts.length > 0) {
+      const moved = uposts.at(-1).body.problemId;
+      return new Response(JSON.stringify({ problems: [prob(100), prob(101), prob(102)].filter((p) => p.id !== moved) }));
+    }
+    if (["/api/math-ontology/problem-concept-unit-transfer", "/api/math-ontology/problem-unit-transfer"].includes(url)) {
+      uposts.push({ url, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify(state.status === 200 ? state.body : { error: "단원 전이 실패!" }), { status: state.status });
+    }
+    return savedFetch(url, init);
+  };
+  const savedEx = exHandler;
+  try { await fn(uposts, state); } finally { globalThis.fetch = savedFetch; exHandler = savedEx; }
+}
+const unitOk = (extra = {}) => ({
+  ok: true, problemId: 100, externalId: "E100", toUnitId: "hu1", toUnitName: "고등단원1", toSubjectName: "수학 I",
+  edgeAction: "moved", toUnitProblemCount: 8, fromConceptExampleCount: 4, ...extra,
+});
+
+test("단원으로 탭: 선택·제출·콜백, 개념 선택으로 되돌리면 라벨 복귀", async () => {
+  await withUnitMocks(async (uposts, state) => {
+    await open();
+    exHandler = async () => ({ problems: [prob(100)] });
+    await click("concept-select-2");
+    await click("center-problem-transfer-100");
+    await click("transfer-tab-unit-100");
+    await settle();
+    assert.equal(q("transfer-unit-track-100").value, "high");
+    assert.equal(q("transfer-unit-subject-100").value, "h1");
+    assert.match(q("transfer-target-unit-hu1").textContent, /7문제/);
+    await click("transfer-target-unit-hu1");
+    assert.match(q("transfer-selected-target-100").textContent, /단원 전이 대상.*고등단원1/);
+    assert.match(q("transfer-submit-100").textContent, /단원으로 전이/);
+    state.status = 400;
+    await click("transfer-submit-100");
+    assert.match(q("transfer-error-100").textContent, /단원 전이 실패!/);
+    assert.ok(q("center-problem-card-100"));
+    state.status = 200; state.body = unitOk();
+    exHandler = async () => ({ problems: [] });
+    await click("transfer-submit-100");
+    assert.deepEqual(uposts.at(-1), {
+      url: "/api/math-ontology/problem-concept-unit-transfer",
+      body: { problemId: 100, fromConceptId: 2, toUnitId: "hu1" },
+    });
+    assert.equal(q("center-problem-card-100"), null);
+    assert.match(q("concept-card-2").textContent, /예제 4/);
+    assert.equal(q("concept-examples-toast").textContent, "문제 #E100를 수학 I 고등단원1 단원 문제로 옮겼습니다.");
+    await unmount();
+  });
+});
+
+test("단원으로 탭: 개념을 고르면 단원 선택이 풀리고 라벨이 개념 전이", async () => {
+  await open();
+  exHandler = async () => ({ problems: [prob(100)] });
+  await click("concept-select-2");
+  await click("center-problem-transfer-100");
+  await click("transfer-tab-unit-100");
+  await click("transfer-target-unit-hu1");
+  await click("transfer-tab-browse-100");
+  await settle();
+  await clickEl(document.querySelector('[data-testid^="transfer-target-concept-"]'));
+  assert.doesNotMatch(q("transfer-selected-target-100").textContent, /단원 전이 대상/);
+  assert.match(q("transfer-submit-100").textContent, /개념 전이/);
+  await unmount();
+});
+
+test("후보 문제 개념전이: 버튼 그룹, import 제외, 토글, 단원 전이로 카드 제거", async () => {
+  await withUnitMocks(async (uposts, state) => {
+    await open();
+    await click("concept-select-2");
+    const g = q("candidate-actions-101");
+    assert.ok(g);
+    assert.equal(g.parentElement, q("candidate-problem-101"));
+    assert.equal(g.firstElementChild, q("candidate-transfer-101"));
+    assert.equal(q("candidate-transfer-101").textContent, "개념전이");
+    assert.match(q("candidate-transfer-101").className, /red-/);
+    await click("candidate-transfer-101");
+    assert.ok(q("candidate-problem-101").querySelector('[data-testid="transfer-panel-101"]'));
+    await click("candidate-transfer-102");
+    assert.equal(q("transfer-panel-101"), null);
+    assert.ok(q("transfer-panel-102"));
+    await click("candidate-transfer-102");
+    assert.equal(q("transfer-panel-102"), null);
+    await click("candidate-transfer-101");
+    await click("transfer-tab-unit-101");
+    await click("transfer-target-unit-hu1");
+    state.body = unitOk({ problemId: 101, externalId: "E101" });
+    await click("transfer-submit-101");
+    assert.deepEqual(uposts.at(-1), {
+      url: "/api/math-ontology/problem-unit-transfer",
+      body: { problemId: 101, fromUnitId: "u1", toUnitId: "hu1" },
+    });
+    assert.ok(!q("candidate-problem-101"));
+    assert.equal(q("concept-examples-toast").textContent, "문제 #E101를 수학 I 고등단원1 단원으로 전이했습니다.");
+    await unmount();
+  });
+});
+
+test("후보 문제 개념전이: 현재 단원 disabled, 개념 선택 시 예제로 등록", async () => {
+  const savedFetch = globalThis.fetch;
+  const cposts = [];
+  globalThis.fetch = async (url, init) => {
+    if (url === "/api/math-ontology/concept-examples") {
+      cposts.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ ok: true, conceptId: 1, added: 1, skipped: 0, exampleCount: 9 }));
+    }
+    return savedFetch(url, init);
+  };
+  try {
+    await open();
+    await click("concept-select-2");
+    await click("candidate-transfer-101");
+    await click("transfer-tab-unit-101");
+    await click("transfer-unit-track-101");
+    await setSelect(q("transfer-unit-track-101"), "basic");
+    await settle();
+    assert.equal(q("transfer-target-unit-u1").disabled, true);
+    assert.match(q("transfer-target-unit-u1").textContent, /\(현재 단원\)/);
+    await click("transfer-tab-browse-101");
+    await settle();
+    const btn = document.querySelector('[data-testid^="transfer-target-concept-"]');
+    await clickEl(btn);
+    assert.match(q("transfer-submit-101").textContent, /예제로 등록/);
+    await click("transfer-submit-101");
+    assert.equal(cposts.length, 1);
+    assert.deepEqual(cposts[0].problemIds, [101]);
+    assert.equal(q("transfer-panel-101"), null);
+    assert.match(q("concept-examples-toast").textContent, /예제로 등록했습니다/);
+  } finally {
+    globalThis.fetch = savedFetch;
+    await unmount();
+  }
 });

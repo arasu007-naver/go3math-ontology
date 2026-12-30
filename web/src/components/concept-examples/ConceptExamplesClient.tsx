@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, ArrowRightLeft, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw, Upload } from "lucide-react";
 import MathView from "@/components/MathView";
 import ProblemConceptTransferPanel, {
+  type ProblemAddedToConceptPayload,
+  type ProblemToUnitTransferPayload,
   type ProblemTransferSuccessPayload,
 } from "@/components/math-ontology/ProblemConceptTransferPanel";
 import UnitFormModal from "@/components/concept-examples/UnitFormModal";
@@ -65,11 +67,13 @@ function CenterProblemCard({
   index,
   conceptId,
   onTransferred,
+  onTransferredToUnit,
 }: {
   problem: ConceptProblemDTO;
   index: number;
   conceptId: number;
   onTransferred: (r: ProblemTransferSuccessPayload) => void;
+  onTransferredToUnit: (r: ProblemToUnitTransferPayload) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
@@ -131,6 +135,10 @@ function CenterProblemCard({
             setTransferOpen(false);
             onTransferred(r);
           }}
+          onTransferredToUnit={(r) => {
+            setTransferOpen(false);
+            onTransferredToUnit(r);
+          }}
         />
       )}
     </article>
@@ -185,6 +193,7 @@ export default function ConceptExamplesClient() {
   const [registering, setRegistering] = useState(false);
   const [examplesReload, setExamplesReload] = useState(0);
   const [candidatesReload, setCandidatesReload] = useState(0);
+  const [candidateTransfer, setCandidateTransfer] = useState<{ conceptId: number; problemId: number } | null>(null);
   const [editing, setEditing] = useState<{
     problem: OntologyProblemDTO;
     conceptId: number;
@@ -955,6 +964,66 @@ export default function ConceptExamplesClient() {
     );
   };
 
+  const handleProblemTransferredToUnit = (r: ProblemToUnitTransferPayload) => {
+    setExamples((cur) =>
+      cur ? { ...cur, problems: cur.problems.filter((p) => p.id !== r.problemId) } : cur
+    );
+    setExamplesReload((n) => n + 1);
+    if (r.fromConceptId != null && r.fromConceptExampleCount != null) {
+      const fromId = r.fromConceptId;
+      const count = r.fromConceptExampleCount;
+      setConceptsMap((m) => {
+        const next: Record<string, OntologyConceptDTO[]> = {};
+        for (const [unitId, list] of Object.entries(m)) {
+          next[unitId] = list.map((c) => (c.id === fromId ? { ...c, exampleCount: count } : c));
+        }
+        return next;
+      });
+      setSelected((cur) =>
+        cur && cur.concept.id === fromId ? { ...cur, concept: { ...cur.concept, exampleCount: count } } : cur
+      );
+    }
+    setCandidatesReload((n) => n + 1);
+    showToast(
+      `문제 #${r.externalId}를 ${r.toSubjectName} ${r.toUnitName} 단원 문제로 옮겼습니다.` +
+        (r.edgeAction === "merged" ? " 이미 해당 단원 문제여서 개념 연결만 해제했습니다." : "")
+    );
+  };
+
+  const handleCandidateTransferredToUnit = (r: ProblemToUnitTransferPayload) => {
+    setCandidateTransfer(null);
+    setCandidates((cur) => (cur ? { ...cur, problems: cur.problems.filter((p) => p.id !== r.problemId) } : cur));
+    setCandidatesReload((n) => n + 1);
+    setPickedMap((m) => {
+      const next: Record<number, OntologyProblemDTO[]> = {};
+      for (const [k, list] of Object.entries(m)) {
+        next[Number(k)] = list.filter((p) => p.id !== r.problemId);
+      }
+      return next;
+    });
+    showToast(`문제 #${r.externalId}를 ${r.toSubjectName} ${r.toUnitName} 단원으로 전이했습니다.`);
+  };
+
+  const handleCandidateAddedToConcept = (r: ProblemAddedToConceptPayload) => {
+    setCandidateTransfer(null);
+    setConceptsMap((m) => {
+      const next: Record<string, OntologyConceptDTO[]> = {};
+      for (const [unitId, list] of Object.entries(m)) {
+        next[unitId] = list.map((c) => (c.id === r.conceptId ? { ...c, exampleCount: r.exampleCount } : c));
+      }
+      return next;
+    });
+    setSelected((cur) =>
+      cur && cur.concept.id === r.conceptId ? { ...cur, concept: { ...cur.concept, exampleCount: r.exampleCount } } : cur
+    );
+    if (selected && selected.concept.id === r.conceptId) setExamplesReload((n) => n + 1);
+    showToast(
+      r.added > 0
+        ? `문제 #${r.externalId}를 '${r.conceptTitle}' 개념의 예제로 등록했습니다.`
+        : `문제 #${r.externalId}는 이미 '${r.conceptTitle}' 개념의 예제입니다.`
+    );
+  };
+
   const exState = selected && examples?.conceptId === selected.concept.id ? examples : null;
   const exLoading = selected != null && exState == null;
   const candState = selected && candidates?.unitId === selected.chapterUnitId ? candidates : null;
@@ -969,6 +1038,9 @@ export default function ConceptExamplesClient() {
   const picked = selected ? pickedMap[selected.concept.id] ?? [] : [];
   const exampleIds = new Set((exState?.problems ?? []).map((p) => p.id));
   const pickedIds = new Set(picked.map((p) => p.id));
+  // 다른 개념을 선택하면 열린 후보 전이 패널은 자동으로 닫힌다.
+  const candidateTransferOpenId =
+    candidateTransfer && candidateTransfer.conceptId === selectedId ? candidateTransfer.problemId : null;
 
   const renderConcept = (
     concept: OntologyConceptDTO,
@@ -1252,6 +1324,7 @@ export default function ConceptExamplesClient() {
                   index={i}
                   conceptId={selected.concept.id}
                   onTransferred={handleProblemTransferred}
+                  onTransferredToUnit={handleProblemTransferredToUnit}
                 />
               ))}
             </>
@@ -1372,6 +1445,41 @@ export default function ConceptExamplesClient() {
                           </div>
                         )}
                       </div>
+                    )}
+                    {p.id >= 0 && p.relationKind !== "imported" && (
+                      <>
+                        <div
+                          data-testid={`candidate-actions-${p.id}`}
+                          className="flex items-center gap-1.5 border-t border-white/10 pt-1.5"
+                        >
+                          <button
+                            type="button"
+                            data-testid={`candidate-transfer-${p.id}`}
+                            aria-expanded={candidateTransferOpenId === p.id}
+                            onClick={() =>
+                              setCandidateTransfer(
+                                candidateTransferOpenId === p.id
+                                  ? null
+                                  : { conceptId: selected.concept.id, problemId: p.id }
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-red-500/50 text-[10px] font-semibold text-red-300 hover:bg-red-500/10"
+                          >
+                            <ArrowRightLeft className="h-3 w-3" />
+                            개념전이
+                          </button>
+                        </div>
+                        {candidateTransferOpenId === p.id && (
+                          <ProblemConceptTransferPanel
+                            problemId={p.id}
+                            externalId={p.externalId}
+                            fromUnitId={selected.chapterUnitId}
+                            onCancel={() => setCandidateTransfer(null)}
+                            onTransferredToUnit={handleCandidateTransferredToUnit}
+                            onAddedToConcept={handleCandidateAddedToConcept}
+                          />
+                        )}
+                      </>
                     )}
                   </div>
                 );
