@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { handEditedProblems } from "./lib/handEditedProblems.ts";
 import { refreshKgCache } from "./lib/refreshKgCache.mjs";
 import mysql, { type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import {
@@ -993,6 +994,10 @@ try {
         rationale: `과학고 수학불패 심화 참고 개념 연계 (${c.externalConceptId} ↔ ${c.relatedProblemId})`,
       });
     }
+    // 사람이 연결을 고친 문제는 건너뛴다(끊은 연결이 되살아나거나 주 개념 유니크 제약에 걸리지 않게)
+    const allProblemIds = [...problemDbIdByExternal.values()];
+    const conceptEdited = await handEditedProblems(pgClient, "concept", allProblemIds);
+    const pceKept = pceRows.filter((r) => !conceptEdited.has(r.problemId));
     await pgClient.query(
       `INSERT INTO kg.problem_concept_edges (
          problem_id, concept_id, is_primary, relation_kind, display_order, confidence, judged_by, rationale, source
@@ -1005,7 +1010,7 @@ try {
          display_order = EXCLUDED.display_order,
          rationale = EXCLUDED.rationale,
          updated_at = now()`,
-      [JSON.stringify(pceRows), LEGACY_WRITER_FLAT, SOURCE_TAG]
+      [JSON.stringify(pceKept), LEGACY_WRITER_FLAT, SOURCE_TAG]
     );
 
     // 9. 계층구조 2: 최상위 단원(L1-*) + 중학 대단원(L3-MID*) + 중학 학년과목(cur:중학 수학 1~3)
@@ -1044,6 +1049,8 @@ try {
         });
       }
     }
+    const unitEdited = await handEditedProblems(pgClient, "unit", allProblemIds);
+    const pueKept = pueRows.filter((r) => !unitEdited.has(r.problemId));
     await pgClient.query(
       `INSERT INTO kg.problem_unit_edges (
          problem_id, unit_id, relation_kind, display_order, judged_by, rationale, source
@@ -1056,7 +1063,7 @@ try {
          display_order = EXCLUDED.display_order,
          rationale = EXCLUDED.rationale,
          updated_at = now()`,
-      [JSON.stringify(pueRows), LEGACY_WRITER_FLAT, SOURCE_TAG]
+      [JSON.stringify(pueKept), LEGACY_WRITER_FLAT, SOURCE_TAG]
     );
 
     // 10. 양쪽 DB 정합성 검증
@@ -1083,9 +1090,9 @@ try {
            (SELECT count(*)::int FROM kg.math_concepts WHERE source_id BETWEEN $2 AND $3) AS pg_old_neg_remaining,
            (SELECT count(*)::int FROM kg.problems WHERE school_level = 'middle' AND is_active AND legacy_question_unit_id > 0) AS pg_problems_linked,
            (SELECT count(*)::int FROM kg.problems WHERE source_book = '과학고_수학불패_PART1' AND is_active AND solution_html LIKE '%[출제의도]%' AND key_point_html IS NULL) AS pg_bulpae_intent,
-           (SELECT count(*)::int FROM kg.problem_concept_edges WHERE source = $4 AND is_active) AS h1_edges,
-           (SELECT count(*)::int FROM kg.problem_unit_edges WHERE source = $4 AND is_active) AS h2_edges`,
-        [`${WRITER_PREFIX}:%`, OLD_LAST_SOURCE_ID, OLD_FIRST_SOURCE_ID, SOURCE_TAG]
+           (SELECT count(*)::int FROM kg.problem_concept_edges WHERE source = $4 AND is_active AND problem_id <> ALL($5::bigint[])) AS h1_edges,
+           (SELECT count(*)::int FROM kg.problem_unit_edges WHERE source = $4 AND is_active AND problem_id <> ALL($6::bigint[])) AS h2_edges`,
+        [`${WRITER_PREFIX}:%`, OLD_LAST_SOURCE_ID, OLD_FIRST_SOURCE_ID, SOURCE_TAG, [...conceptEdited], [...unitEdited]]
       )
     ).rows[0];
 
@@ -1094,8 +1101,11 @@ try {
       pgVerify.pg_old_neg_remaining !== 0 ||
       pgVerify.pg_problems_linked !== 1368 ||
       pgVerify.pg_bulpae_intent !== 297 ||
-      pgVerify.h1_edges !== 1099 ||
-      pgVerify.h2_edges !== 3510
+      // 계획한 연결 수는 그대로여야 하고, 저장된 수는 사람이 고친 문제를 뺀 계획과 같아야 한다
+      pceRows.length !== 1099 ||
+      pueRows.length !== 3510 ||
+      pgVerify.h1_edges !== pceKept.length ||
+      pgVerify.h2_edges !== pueKept.length
     ) {
       throw new Error(`PG 정합성 검증 실패: ${JSON.stringify(pgVerify)}`);
     }

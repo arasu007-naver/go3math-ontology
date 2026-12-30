@@ -9,6 +9,7 @@ import {
 import type {
   TransactionalPool,
   TransferWorkLogPayload,
+  Queryable,
 } from "./problemConceptTransfer.ts";
 
 export class ConceptExampleError extends Error {
@@ -41,10 +42,34 @@ export interface ImportedExampleMapping {
   legacyQuestionUnitId: number;
 }
 
+// 후보 문제를 개념으로 전이한 연결의 source. 단원 연결은 남으므로 후보 목록에서 뺄 때 이 값을 본다.
+export const CANDIDATE_TRANSFER_SOURCE = "candidate-transfer";
+
+// 문제 중 후보에서 개념으로 전이한 것. 그 뒤 다른 개념으로 다시 옮겨도(superseded_by) 전이한 문제로 보고,
+// 개념 연결을 끊어 단원 문제로 되돌리면 다시 후보가 된다.
+export async function candidateTransferredIds(db: Queryable, problemIds: number[]): Promise<Set<number>> {
+  if (problemIds.length === 0) return new Set();
+  const { rows } = await db.query(
+    `WITH RECURSIVE moved AS (
+       SELECT id, problem_id, superseded_by, is_active
+         FROM kg.problem_concept_edges
+        WHERE problem_id = ANY($1::bigint[]) AND source = '${CANDIDATE_TRANSFER_SOURCE}'
+       UNION
+       SELECT e.id, e.problem_id, e.superseded_by, e.is_active
+         FROM kg.problem_concept_edges e
+         JOIN moved m ON e.id = m.superseded_by
+     )
+     SELECT DISTINCT problem_id::int AS id FROM moved WHERE is_active`,
+    [problemIds]
+  );
+  return new Set(rows.map((r) => Number(r.id)));
+}
+
 export interface ConceptExampleInput {
   conceptId: number;
   problemIds?: number[];
   importedExamples?: ImportedExampleRegisterItem[];
+  candidateTransfer?: boolean; // 후보 문제의 '개념전이'로 등록: 그 뒤 후보 목록에서 빠진다
   actor: string;
 }
 
@@ -471,13 +496,23 @@ export async function registerConceptExamples(
         [problemId]
       );
       if (edges.rows.some((r) => Number(r.concept_id) === conceptId)) {
+        if (input.candidateTransfer) {
+          await client.query(
+            `UPDATE kg.problem_concept_edges
+                SET source = '${CANDIDATE_TRANSFER_SOURCE}', judged_by = $3, updated_at = now()
+              WHERE problem_id = $1 AND concept_id = $2 AND is_active = true`,
+            [problemId, conceptId, judgedBy]
+          );
+        }
         skippedProblemIds.push(problemId);
         continue;
       }
       const hasPrimary = edges.rows.some((r) => Boolean(r.is_primary));
       const edgeSource = importedProblemIdSet.has(problemId)
         ? "concept-examples-import"
-        : "concept-examples";
+        : input.candidateTransfer
+          ? CANDIDATE_TRANSFER_SOURCE
+          : "concept-examples";
       await client.query(
         `INSERT INTO kg.problem_concept_edges (
            problem_id, concept_id, is_primary, relation_kind, display_order,

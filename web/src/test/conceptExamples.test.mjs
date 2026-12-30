@@ -1453,7 +1453,12 @@ test("후보 문제 개념전이: 버튼 그룹, import 제외, 토글, 단원 �
 test("후보 문제 개념전이: 현재 단원 disabled, 개념 선택 시 예제로 등록", async () => {
   const savedFetch = globalThis.fetch;
   const cposts = [];
+  const reloads = [];
   globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/chapter-questions") && cposts.length > 0) {
+      reloads.push(url);
+      return new Response(JSON.stringify({ problems: [prob(100), prob(102)] }));
+    }
     if (url === "/api/math-ontology/concept-examples") {
       cposts.push(JSON.parse(init.body));
       return new Response(JSON.stringify({ ok: true, conceptId: 1, added: 1, skipped: 0, exampleCount: 9 }));
@@ -1478,6 +1483,10 @@ test("후보 문제 개념전이: 현재 단원 disabled, 개념 선택 시 예�
     await click("transfer-submit-101");
     assert.equal(cposts.length, 1);
     assert.deepEqual(cposts[0].problemIds, [101]);
+    assert.equal(cposts[0].candidateTransfer, true);
+    assert.equal(q("candidate-problem-101"), null, "전이한 문제는 후보에서 빠진다");
+    assert.ok(q("candidate-problem-102"));
+    assert.ok(reloads.length > 0 && reloads.every((u) => u.includes("candidates=1")));
     assert.equal(q("transfer-panel-101"), null);
     assert.match(q("concept-examples-toast").textContent, /예제로 등록했습니다/);
   } finally {

@@ -29,7 +29,7 @@ export type KgProblemRow = {
 export type KgEdge = { id: number; conceptId: string; isPrimary: boolean; source: string };
 export type KgUnitEdge = { id: number; unitId: string; source: string };
 export type NewEdge = { conceptId: string; isPrimary: boolean; judgedBy: string; confidence: number | null };
-export type KgProblem = { id: number; externalId: string; isActive: boolean; conceptEdges: KgEdge[]; unitEdges: KgUnitEdge[] };
+export type KgProblem = { id: number; externalId: string; isActive: boolean; conceptEdges: KgEdge[]; unitEdges: KgUnitEdge[]; handEdited: boolean };
 
 export type ApplyState = {
   results: ProblemResult[]; // 아직 APPLY_STATUSES 인 행만
@@ -126,7 +126,8 @@ function plan(r: ProblemResult, st: ApplyState): Plan {
   if (current && !current.isActive) return { skip: "inactive" };
   const old = current?.conceptEdges ?? [];
   const same = sameEdges(old, want);
-  if (!same && old.some((e) => e.source !== P2C_SOURCE)) return { skip: "conflict" };
+  // 사람이 단원 문제로 옮긴 문제는 남은 연결만 봐서는 알 수 없어 이력(handEdited)도 본다
+  if (!same && (current?.handEdited || old.some((e) => e.source !== P2C_SOURCE))) return { skip: "conflict" };
   return { row: problemRow(raw), current, want, same };
 }
 

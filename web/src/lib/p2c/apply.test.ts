@@ -44,6 +44,7 @@ function memoryKg(results: ProblemResult[], sources: ApplySource[], concepts = [
         problems: new Map(problems.filter((p) => ids.includes(p.legacyId)).map((p) => [p.legacyId, {
           id: p.id, externalId: p.externalId, isActive: p.isActive,
           conceptEdges: edges.filter((e) => e.problemId === p.id && e.isActive),
+          handEdited: false,
           unitEdges: unitEdges.filter((e) => e.problemId === p.id && e.isActive).map((e, i) => ({ id: i, unitId: e.unitId, source: e.source })),
         }])),
         concepts: new Set(concepts), units: new Set(units),

@@ -59,13 +59,20 @@ type EdgeRow = { problemId: string; target: string; relationKind: string; displa
 
 // 문제의 활성 연결을 계획과 같게 맞춘다. 계획에서 빠진 연결은 지우지 않고 비활성화(이력 보존)한다.
 // 다른 출처(사람의 단원 전이, p2c 등)의 연결이 하나라도 있었던 문제는 통째로 건너뛴다.
+// 단원 문제로 옮긴 예제는 단원 연결에만 흔적이 남으므로, 개념을 맞출 때 그것도 함께 본다.
 async function syncEdges(client: pg.Client, kind: "unit" | "concept", problemIds: string[], planned: EdgeRow[]) {
   const table = kind === "unit" ? "kg.problem_unit_edges" : "kg.problem_concept_edges";
   const target = kind === "unit" ? "unit_id" : "concept_id";
   const cast = kind === "unit" ? "text" : "bigint";
   const foreign = new Set(
-    (await client.query(`SELECT DISTINCT problem_id::text AS id FROM ${table} WHERE problem_id = ANY($1::bigint[]) AND source <> $2`, [problemIds, SOURCE_TAG]))
-      .rows.map((r) => r.id as string)
+    (
+      await client.query(
+        `SELECT problem_id::text AS id FROM ${table} WHERE problem_id = ANY($1::bigint[]) AND source <> $2
+         UNION
+         SELECT problem_id::text FROM kg.problem_unit_edges WHERE problem_id = ANY($1::bigint[]) AND source = 'concept-to-unit-transfer'`,
+        [problemIds, SOURCE_TAG]
+      )
+    ).rows.map((r) => r.id as string)
   );
   const rows = JSON.stringify(planned.filter((e) => !foreign.has(e.problemId)));
   const own = problemIds.filter((id) => !foreign.has(id));

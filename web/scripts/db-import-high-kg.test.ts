@@ -152,6 +152,17 @@ test("고등 교재 적재", { skip }, async (t) => {
     assert.match(bad.out, /없는 개념.*999/);
   });
 
+  await t.test("단원 문제로 옮긴 예제는 재적재해도 옛 개념에 다시 붙지 않는다", async () => {
+    const linked = writeMap("c4.json", (m) => (m.conceptLinks = { "TZ10-01-W04": 501, "TZ10-01-W05": 501 }));
+    ok("--write", linked);
+    const { id } = await one(`SELECT id FROM kg.problems WHERE external_id = 'TZ10-01-W04'`);
+    await db.query(`UPDATE kg.problem_concept_edges SET is_active = false, superseded_at = now() WHERE problem_id = $1`, [id]);
+    await db.query(`UPDATE kg.problem_unit_edges SET source = 'concept-to-unit-transfer', judged_by = 'human:t' WHERE problem_id = $1 AND unit_id LIKE 'L4-%'`, [id]);
+    ok("--write", linked);
+    const r = await db.query(`SELECT p.external_id FROM kg.problem_concept_edges e JOIN kg.problems p ON p.id = e.problem_id WHERE e.is_active`);
+    assert.deepEqual(r.rows, [{ external_id: "TZ10-01-W05" }]);
+  });
+
   await t.test("다른 교재가 쓰는 external_id 는 덮어쓰지 않는다", async () => {
     await db.query(`UPDATE kg.problems SET source_book = '남의 책' WHERE external_id = 'TZ10-01-W03'`);
     const r = run("--write");

@@ -392,7 +392,7 @@ export function ProblemConceptTransferPanel({
             exampleCount?: number;
           }>(
             "/api/math-ontology/concept-examples",
-            { conceptId: selectedTarget.conceptId, problemIds: [problemId] },
+            { conceptId: selectedTarget.conceptId, problemIds: [problemId], candidateTransfer: true },
             "예제 등록 실패"
           );
           if (!data) return;

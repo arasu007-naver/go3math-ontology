@@ -107,6 +107,17 @@ test("교재로 먼저 들어온 문제의 연결은 바꾸지 않는다", { ski
   assert.equal((await q(`SELECT status FROM p2c.problem_result WHERE problem_id = 50`))[0].status, "auto_confirmed");
 });
 
+test("단원 문제로 옮긴 문제는 다시 분류돼도 옛 개념에 붙지 않는다", { skip }, async () => {
+  await addResult(70, "10", []);
+  await apply([70]);
+  const [{ id }] = await q(`SELECT id FROM kg.problems WHERE legacy_question_unit_id = 70`);
+  await q(`UPDATE kg.problem_concept_edges SET is_active = false, superseded_at = now() WHERE problem_id = $1`, [id]);
+  await q(`UPDATE kg.problem_unit_edges SET source = 'concept-to-unit-transfer', judged_by = 'human:kim' WHERE problem_id = $1`, [id]);
+  await addResult(70, "10", []);
+  assert.deepEqual((await apply([70])).skipped, { conflict: [70] });
+  assert.deepEqual(await activeEdges(70), []);
+});
+
 test("묶음 안에서 오류가 나면 그 묶음은 통째로 되돌린다", { skip }, async () => {
   await addResult(60, "10", []);
   await addResult(61, "10", []);
