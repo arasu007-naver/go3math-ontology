@@ -229,6 +229,7 @@
 - **mathOntologyQueries**: `web/src/lib/server/mathOntologyQueries.ts` (별칭: 수학 온톨로지 PG 읽기 쿼리)
 - **mathOntologyTreeRoute**: `web/src/app/api/math-ontology/tree/route.ts` (별칭: 수학 온톨로지 트리 API)
 - **mathOntologyChapterConceptsRoute**: `web/src/app/api/math-ontology/chapter-concepts/route.ts` (별칭: 단원별 개념 목록 API)
+- **mathOntologyConceptSwapRoute**: `web/src/app/api/math-ontology/concept-swap/route.ts` (별칭: 개념 위로 이동 API, 단원 안 개념 순서 바꾸기)
 - **mathOntologyConceptProblemsRoute**: `web/src/app/api/math-ontology/concept-problems/route.ts` (별칭: 개념별 예제 문제 API)
 - **mathOntologyChapterQuestionsRoute**: `web/src/app/api/math-ontology/chapter-questions/route.ts` (별칭: 단원 문제 목록 API)
 - **mathOntologySearchRoute**: `web/src/app/api/math-ontology/search/route.ts` (별칭: 수학 온톨로지 개념 검색 API)
@@ -430,6 +431,7 @@
 - **agentTemplates**: `web/src/lib/server/agentTemplates.ts`
 - **dictionaryPipeline**: `web/src/lib/server/dictionaryPipeline.ts`
 - **serverConceptOrder**: `web/src/lib/server/conceptOrder.ts`
+- **serverConceptUnitOrder**: `web/src/lib/server/conceptUnitOrder.ts` (별칭: 단원 안 개념 순서 계산·저장, kg.concept_unit_orders)
 - **serverConceptCross**: `web/src/lib/server/conceptCross.ts`
 - **conceptCrossHandlers**: `web/src/lib/server/conceptCrossHandlers.ts` (별칭: 단원 간 선수관계 요청 검증·승인 트랜잭션)
 - **conceptCrossRoute**: `web/src/app/api/concept-cross/route.ts` (별칭: 단원 간 개념 연결 실행 API)
@@ -457,6 +459,7 @@
 - **bookIndicesFile**: `web/src/lib/bookIndicesFile.ts`
 - **comicPrompts**: `web/src/lib/comicPrompts.ts`
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`
+- **conceptUnitOrder**: `web/src/lib/conceptUnitOrder.ts` (별칭: 수동 개념 순서 적용, applySavedOrder, swapWithUpper)
 - **conceptCross**: `web/src/lib/conceptCross.ts`
 - **conceptCrossReview**: `web/src/lib/conceptCrossReview.ts` (별칭: 승인 목록 묶기·합치기·이름표)
 - **conceptCrossTrial**: `web/src/lib/conceptCrossTrial.ts` (별칭: 시험 적용 인자·CSV·요약)

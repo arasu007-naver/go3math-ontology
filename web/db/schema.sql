@@ -497,3 +497,13 @@ DO $$ BEGIN
     CREATE INDEX IF NOT EXISTS concept_qa_concept ON kg.concept_qa (concept_id);
   END IF;
 END $$;
+
+-- ---------- 단원 안 개념의 수동 순서 (/concept-examples 개념 카드의 위로 이동) ----------
+-- 화면에 보이는 순서만 정한다. 선수관계(kg.concept_prerequisites)와 플래너 순서는 바꾸지 않는다.
+-- 행이 없으면 선수관계 순서를 쓴다. unit_id 에는 노드가 아닌 '<L1>:extra' 도 들어가므로 외래키를 두지 않는다.
+CREATE TABLE IF NOT EXISTS kg.concept_unit_orders (
+  unit_id     TEXT PRIMARY KEY,
+  concept_ids BIGINT[] NOT NULL,
+  updated_by  TEXT NOT NULL,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);

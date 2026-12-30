@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowRightLeft, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw, Upload } from "lucide-react";
+import { AlertCircle, ArrowRightLeft, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw, Upload } from "lucide-react";
 import MathView from "@/components/MathView";
 import ProblemConceptTransferPanel, {
   type ProblemAddedToConceptPayload,
@@ -11,6 +11,7 @@ import ProblemConceptTransferPanel, {
 import UnitFormModal from "@/components/concept-examples/UnitFormModal";
 import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
 import { api } from "@/lib/api";
+import { applySavedOrder } from "@/lib/conceptUnitOrder";
 import { getSectionLabel } from "@/lib/mathOntology";
 import {
   filterConceptsByOwner,
@@ -150,6 +151,7 @@ export default function ConceptExamplesClient() {
   const [treeError, setTreeError] = useState<string | null>(null);
   const [filter, setFilter] = useState<ExampleOwnerFilter>("all");
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [swappingUnits, setSwappingUnits] = useState<Set<string>>(new Set());
   const [conceptsMap, setConceptsMap] = useState<Record<string, OntologyConceptDTO[]>>({});
   const [loadingUnits, setLoadingUnits] = useState<Set<string>>(() => new Set());
   const [unitErrors, setUnitErrors] = useState<Record<string, string>>({});
@@ -246,7 +248,7 @@ export default function ConceptExamplesClient() {
     requestedUnits.current.add(unitId);
     setLoadingUnits((p) => new Set(p).add(unitId));
     return api(
-      `/api/math-ontology/chapter-concepts?unitId=${encodeURIComponent(unitId)}&track=${encodeURIComponent(trackId)}`
+      `/api/math-ontology/chapter-concepts?unitId=${encodeURIComponent(unitId)}&track=${encodeURIComponent(trackId)}&order=learning`
     )
       .then(async (res) => {
         const data = (await res.json().catch(() => ({}))) as Partial<ChapterConceptsResponse> & { error?: string };
@@ -473,6 +475,39 @@ export default function ConceptExamplesClient() {
       showToast(`개념 #${concept.id} 프롬프트를 복사했습니다.`);
     } catch {
       showToast("클립보드 복사에 실패했습니다.", true);
+    }
+  };
+
+  const moveConceptUp = async (
+    concept: OntologyConceptDTO,
+    upper: OntologyConceptDTO,
+    trackId: OntologyTrackId,
+    unitId: string
+  ) => {
+    if (swappingUnits.has(unitId)) return;
+    setSwappingUnits((p) => new Set(p).add(unitId));
+    try {
+      const res = await api("/api/math-ontology/concept-swap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ unitId, track: trackId, conceptId: concept.id, upperId: upper.id }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { conceptIds?: number[]; error?: string };
+      const order = data.conceptIds;
+      if (!res.ok || !Array.isArray(order)) {
+        showToast(data.error || `순서 저장 실패 (HTTP ${res.status})`, true);
+        if (res.status === 409) await fetchUnitConcepts(unitId, trackId);
+        return;
+      }
+      setConceptsMap((p) => (p[unitId] ? { ...p, [unitId]: applySavedOrder(p[unitId], order) } : p));
+    } catch {
+      showToast("순서 저장 실패 (네트워크 오류)", true);
+    } finally {
+      setSwappingUnits((p) => {
+        const next = new Set(p);
+        next.delete(unitId);
+        return next;
+      });
     }
   };
 
@@ -1046,7 +1081,8 @@ export default function ConceptExamplesClient() {
     concept: OntologyConceptDTO,
     track: OntologyTrackDTO,
     subject: OntologySubjectDTO,
-    chapter: OntologyChapterDTO
+    chapter: OntologyChapterDTO,
+    upper: OntologyConceptDTO | undefined
   ) => {
     const isSel = selectedId === concept.id;
     const fix = fixStates[concept.id];
@@ -1064,6 +1100,20 @@ export default function ConceptExamplesClient() {
             <MathView text={concept.title} inline />
           </div>
           <div className="shrink-0 ml-auto flex items-center gap-1">
+            <button
+              type="button"
+              data-testid={`concept-up-${concept.id}`}
+              title={upper ? "바로 위 개념과 순서 바꾸기" : "단원의 첫 개념입니다"}
+              aria-label={`개념 #${concept.id} 위로 이동`}
+              disabled={!upper || swappingUnits.has(chapter.unitId)}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (upper) void moveConceptUp(concept, upper, track.id, chapter.unitId);
+              }}
+              className="p-1 rounded-md border border-white/20 text-gray-300 hover:bg-white/10 disabled:opacity-30"
+            >
+              <ArrowUp className="w-3 h-3" />
+            </button>
             <button
               type="button"
               data-testid={`concept-sync-${concept.id}`}
@@ -1272,7 +1322,7 @@ export default function ConceptExamplesClient() {
                                         {concepts && visible.length === 0 && (
                                           <p className="text-[11px] text-gray-500">조건에 맞는 개념이 없습니다</p>
                                         )}
-                                        {visible.map((c) => renderConcept(c, track, subject, chapter))}
+                                        {visible.map((c, i) => renderConcept(c, track, subject, chapter, visible[i - 1]))}
                                       </div>
                                     )}
                                   </div>
