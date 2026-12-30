@@ -109,7 +109,7 @@ export function ProblemConceptTransferPanel({
   const [activeTab, setActiveTab] = useState<TransferTab>("browse");
 
   // Tab 1: Search state
-  const [searchTrack, setSearchTrack] = useState<OntologyTrackId | "all">("all");
+  const [searchTrack, setSearchTrack] = useState<OntologyTrackId | "all">("high");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<OntologySearchItem[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -121,7 +121,7 @@ export function ProblemConceptTransferPanel({
   const [treeLoading, setTreeLoading] = useState(false);
   const [treeError, setTreeError] = useState<string | null>(null);
   const [treeRetrySeq, setTreeRetrySeq] = useState(0);
-  const [browseTrackId, setBrowseTrackId] = useState<OntologyTrackId>("basic");
+  const [browseTrackId, setBrowseTrackId] = useState<OntologyTrackId>("high");
   const [browseSubjectId, setBrowseSubjectId] = useState<string>("");
   const [browseChapterUnitId, setBrowseChapterUnitId] = useState<string>("");
   const [chapterConcepts, setChapterConcepts] = useState<OntologyConceptDTO[]>([]);
@@ -585,7 +585,7 @@ export function ProblemConceptTransferPanel({
                 <select
                   aria-label="과정 선택"
                   data-testid={`transfer-browse-track-${problemId}`}
-                  value={activeTrack?.id ?? "basic"}
+                  value={activeTrack?.id ?? "high"}
                   onChange={(e) => {
                     const nextTrack = e.target.value as OntologyTrackId;
                     setBrowseTrackId(nextTrack);

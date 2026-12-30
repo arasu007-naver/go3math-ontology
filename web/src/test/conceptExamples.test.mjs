@@ -16,7 +16,9 @@ const { default: Client } = await import("@/components/concept-examples/ConceptE
 
 const TREE = {
   tracks: [{ id: "basic", name: "기본 과정", subtitle: "", subjects: [
-    { id: "s1", name: "수와 연산", order: 1, chapters: [{ id: "c1", unitId: "u1", name: "단원1", order: 1, conceptCount: 3 }] },
+    { id: "s1", name: "수와 연산", order: 1, chapters: [{ id: "c1", unitId: "u1", trackId: "basic", name: "단원1", order: 1, conceptCount: 3 }] },
+  ] }, { id: "high", name: "고등학교 과정", subtitle: "", subjects: [
+    { id: "h1", name: "수학 I", order: 1, chapters: [{ id: "hc1", unitId: "hu1", trackId: "high", name: "고등단원1", order: 1, conceptCount: 1 }] },
   ] }],
 };
 const concept = (id, extra = {}) => ({
@@ -1292,7 +1294,9 @@ test("예제 전이: 기본 탭은 단원 탐색, 탭 순서, 검색 탭 전환"
   assert.equal(q("transfer-tab-search-100").getAttribute("aria-selected"), "false");
   assert.equal(q("transfer-search-input-100"), null);
   await settle();
-  assert.equal(q("transfer-browse-track-100").value, "basic");
+  assert.equal(q("transfer-browse-track-100").value, "high");
+  assert.equal(q("transfer-browse-subject-100").value, "h1");
+  assert.ok(calls.some((u) => String(u).startsWith("/api/math-ontology/chapter-concepts") && u.includes("unitId=hu1") && u.includes("track=high")));
   const btn = document.querySelector('[data-testid^="transfer-target-concept-"]');
   assert.ok(btn);
   await clickEl(btn);
@@ -1300,6 +1304,17 @@ test("예제 전이: 기본 탭은 단원 탐색, 탭 순서, 검색 탭 전환"
   await click("transfer-tab-search-100");
   assert.ok(q("transfer-search-input-100"));
   assert.equal(q("transfer-tab-search-100").getAttribute("aria-selected"), "true");
+  assert.ok(q("transfer-track-high").className.includes("orange"));
+  assert.ok(!q("transfer-track-all").className.includes("orange"));
+  assert.ok(!q("transfer-track-basic").className.includes("orange"));
+  calls = [];
+  await setInput(q("transfer-search-input-100"), "개념");
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  assert.ok(calls.find((u) => String(u).startsWith("/api/math-ontology/search")).includes("track=high"));
+  calls = [];
+  await click("transfer-track-all");
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  assert.ok(calls.find((u) => String(u).startsWith("/api/math-ontology/search")).includes("track=all"));
   await unmount();
 });
 
