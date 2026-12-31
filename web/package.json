@@ -19,7 +19,7 @@
     "db:import-middle-kg": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-middle-kg.ts",
     "db:import-high-kg": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/db-import-high-kg.ts",
     "test:high-kg": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test \"src/lib/highKgProblems.test.ts\" \"scripts/db-import-high-kg.test.ts\" \"scripts/lib/handEditedProblems.test.ts\"",
-    "test:md-viewer": "node --experimental-strip-types --test \"src/lib/mdViewer.test.ts\" \"src/lib/imageSource.test.ts\" \"src/lib/imageDownload.test.ts\" \"src/lib/comicPrompts.test.ts\" \"src/lib/mdPdfOptions.test.ts\"",
+    "test:md-viewer": "node --experimental-strip-types --test \"src/lib/mdViewer.test.ts\" \"src/lib/mathRepair.test.ts\" \"src/lib/imageSource.test.ts\" \"src/lib/imageDownload.test.ts\" \"src/lib/comicPrompts.test.ts\" \"src/lib/mdPdfOptions.test.ts\"",
     "test:l2o": "node --experimental-strip-types --test \"src/lib/l2o/*.test.ts\"",
     "test:e2c": "node --experimental-strip-types --test \"src/lib/e2c/**/*.test.ts\"",
     "test:p2c": "node --experimental-strip-types --test \"src/lib/p2c/**/*.test.ts\"",

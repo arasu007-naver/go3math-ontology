@@ -28,7 +28,8 @@ import GroupedPipelineBar from "@/components/md-viewer/GroupedPipelineBar";
 import { pickLocalMdFileWithHandle, writeToLocalFileHandle, type WritableFileHandle } from "@/lib/localFileAccess";
 import { COMIC_KIND_LABELS, defaultMdFileName } from "@/lib/comicPrompts";
 import { commentaryList, stripExt } from "@/lib/toc";
-import { lineStartOffset, sliceLines, stripImageLinkPaths, extractRemoteImageUrls, splitMdChunks } from "@/lib/mdViewer";
+import { lineStartOffset, sliceLines, stripImageLinkPaths, extractRemoteImageUrls, splitMdChunks, directMdKeyOf } from "@/lib/mdViewer";
+import { repairMathEscapes } from "@/lib/mathRepair";
 
 
 
@@ -129,6 +130,11 @@ export default function MdViewerPage() {
   const mountedCount = mountState.version === viewerVersion ? Math.min(mountState.count, chunks.length) : 0;
   const anchor = anchorState && anchorState.content === viewerText ? anchorState : null;
   const viewerRef = useRef<HTMLDivElement>(null);
+  // 백슬래시가 풀려 깨진 수식 명령 감지 (닫으면 그 문서에서는 다시 알리지 않는다)
+  const mathRepair = useMemo(() => repairMathEscapes(viewerText), [viewerText]);
+  const [repairDismissedVersion, setRepairDismissedVersion] = useState<number>(-1);
+  const showMathRepair = mathRepair.commands.length > 0 && repairDismissedVersion !== viewerVersion;
+  const [directSaving, setDirectSaving] = useState<number>(0);
 
   // 나머지 청크를 idle 시간에 이어서 마운트
   useEffect(() => {
@@ -229,6 +235,7 @@ export default function MdViewerPage() {
 
   // 파일 선택/URL Load 로 연 문서를 저장소에 저장 (화면 표시를 막지 않는다)
   const saveDirect = async (fileName: string, content: string, sourceUrl?: string) => {
+    setDirectSaving((n) => n + 1);
     try {
       const res = await fetch("/api/md-viewer/direct-files", {
         method: "PUT",
@@ -258,6 +265,20 @@ export default function MdViewerPage() {
       }
     } catch (err: unknown) {
       showToast(`저장소 저장 실패: ${err instanceof Error ? err.message : "알 수 없는 오류"}`, "error");
+    } finally {
+      setDirectSaving((n) => n - 1);
+    }
+  };
+
+  // 깨진 수식 복구: 화면과 직접 로드 저장본만 고친다. PC 원본과 문서목록 원본은 사용자가 저장할 때만 바뀐다
+  const handleRepairMath = () => {
+    const { text, commands } = repairMathEscapes(mdContent);
+    if (commands.length === 0) return;
+    replaceDoc(text);
+    if (!activeMdKey && text.split("\n").length !== mdContent.split("\n").length) loadLocalToc(loadedFileName, text);
+    showToast(`깨진 수식 명령 ${commands.length}곳을 복구했습니다.`, "success");
+    if (!activeMdKey && loadedFileName && selectedDirectKey === directMdKeyOf(loadedFileName)) {
+      void saveDirect(loadedFileName, text);
     }
   };
 
@@ -990,6 +1011,40 @@ export default function MdViewerPage() {
             </button>
           </div>
         </section>
+
+        {/* 깨진 수식 복구 안내 */}
+        {showMathRepair && (
+          <div
+            data-testid="math-repair-bar"
+            role="status"
+            className="px-4 py-2 bg-amber-500/10 border border-amber-500/30 rounded-2xl flex flex-wrap items-center gap-2 text-xs text-amber-100 shrink-0"
+          >
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="flex-1 min-w-0">
+              깨진 수식 명령 {mathRepair.commands.length}곳을 찾았습니다.{" "}
+              <span className="font-mono text-amber-300">
+                {[...new Set(mathRepair.commands)].slice(0, 6).join(" ")}
+                {new Set(mathRepair.commands).size > 6 ? " …" : ""}
+              </span>
+            </span>
+            <button
+              type="button"
+              data-testid="math-repair-apply"
+              disabled={directSaving > 0}
+              onClick={handleRepairMath}
+              className="px-3 py-1 rounded-lg bg-amber-500/30 border border-amber-500/60 font-bold hover:bg-amber-500/40 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              복구
+            </button>
+            <button
+              type="button"
+              onClick={() => setRepairDismissedVersion(viewerVersion)}
+              className="px-2 py-1 rounded-lg border border-white/10 text-gray-300 hover:bg-white/10"
+            >
+              닫기
+            </button>
+          </div>
+        )}
 
         {/* ======================================================== */}
         {/* 2 & 3. 24줄 Textarea 편집기 & MD + LaTeX 수식 뷰어 영역 */}
