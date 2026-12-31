@@ -189,7 +189,7 @@ test("개념 이전: 버튼 순서, 패널 토글, 기타 단원 제외, 제출/
   };
   await open();
   const btns = [...q("concept-card-1").querySelectorAll("button")].map((b) => b.getAttribute("data-testid"));
-  assert.deepEqual(btns, ["concept-up-1", "concept-sync-1", "concept-id-copy-1", "concept-transfer-1", "concept-fix-1", "concept-select-1"]);
+  assert.deepEqual(btns, ["concept-up-1", "concept-sync-1", "concept-id-copy-1", "concept-edit-1", "concept-transfer-1", "concept-fix-1", "concept-select-1"]);
   await click("concept-transfer-1");
   assert.ok(q("concept-transfer-panel-1"));
   assert.equal(q("concept-transfer-1").getAttribute("aria-expanded"), "true");
@@ -1570,5 +1570,51 @@ test("위로 이동: 바로 위 개념과 바꾸고, 첫 개념은 누를 수 �
     await unmount();
     globalThis.fetch = oldFetch;
     concepts = oldConcepts;
+  }
+});
+
+test("개념 수정: 불러온 값 표시, 바뀐 칸만 전송, KG 실패 시 창 유지, 저장 뒤 카드 갱신, 원본 없으면 비활성", async () => {
+  const savedFetch = globalThis.fetch;
+  const savedConcepts = concepts;
+  concepts = [concept(1), concept(3, { sourceId: 0 })];
+  const puts = [];
+  let kgError = "연결 끊김";
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/concept?")) {
+      return new Response(JSON.stringify({ conceptId: 1, legacyConceptId: 1, title: "개념1", statement: "<b>설명1</b>", unitId: "u1" }));
+    }
+    if (url === "/api/math-ontology/concept") {
+      puts.push([init.method, JSON.parse(init.body)]);
+      return new Response(JSON.stringify({
+        ok: true, conceptId: 1, legacyConceptId: 1, unitId: "u1", previousUnitId: "u1", kgError, cacheRefreshed: true,
+        concept: kgError ? null : concept(1, { title: "새 제목" }),
+      }));
+    }
+    return savedFetch(url, init);
+  };
+  try {
+    await open();
+    assert.equal(q("concept-edit-3").disabled, true);
+    await click("concept-edit-1");
+    assert.equal(q("concept-form-title").value, "개념1");
+    assert.equal(q("concept-form-track").value, "basic");
+    assert.equal(q("concept-form-unit").value, "u1");
+    assert.equal(q("concept-form-submit").disabled, true);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(q("concept-form-title"), "새 제목");
+      q("concept-form-title").dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    assert.equal(q("concept-form-title-preview").textContent, "새 제목");
+    await click("concept-form-submit");
+    assert.deepEqual(puts[0], ["PUT", { conceptId: 1, title: "새 제목" }]);
+    assert.match(q("concept-form-error").textContent, /KG 반영에 실패.*연결 끊김/);
+    kgError = null;
+    await click("concept-form-submit");
+    assert.equal(q("concept-form-modal"), null);
+    assert.match(q("concept-card-1").textContent, /새 제목/);
+  } finally {
+    globalThis.fetch = savedFetch;
+    concepts = savedConcepts;
+    await unmount();
   }
 });

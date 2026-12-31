@@ -10,42 +10,10 @@
 //     scripts/db-sync-kg-to-mariadb.ts [--write]
 import mysql, { type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import pg from "pg";
+import { L4_TO_MARIADB_CHAPTER, mathFieldOfUnit } from "../src/lib/server/mariaUnitMapping.ts";
 import { refreshKgCache } from "./lib/refreshKgCache.mjs";
 
 const WRITE = process.argv.includes("--write");
-
-// Explicit 52 PG L4-H* units -> 22 MariaDB 2022 core math_chapters.id
-const L4_TO_MARIADB_CHAPTER: Record<string, number> = {
-  // S15 공통수학1
-  "L4-HCM1-01": 94, "L4-HCM1-02": 94,
-  "L4-HCM1-03": 95, "L4-HCM1-04": 95, "L4-HCM1-05": 95, "L4-HCM1-06": 95,
-  "L4-HCM1-08": 96, "L4-HCM1-09": 96,
-  "L4-HCM1-07": 97,
-  // S16 공통수학2
-  "L4-HCM2-05": 98, "L4-HCM2-06": 98, "L4-HCM2-07": 98, "L4-HCM2-08": 98,
-  "L4-HCM2-01": 99, "L4-HCM2-02": 99,
-  "L4-HCM2-03": 100, "L4-HCM2-04": 100,
-  // S17 대수
-  "L4-HALG-01": 101, "L4-HALG-02": 101, "L4-HALG-03": 101,
-  "L4-HALG-04": 102, "L4-HALG-05": 102,
-  "L4-HALG-06": 103, "L4-HALG-07": 103, "L4-HALG-08": 103,
-  // S18 미적분Ⅰ
-  "L4-HCAL1-01": 104, "L4-HCAL1-02": 104,
-  "L4-HCAL1-03": 105, "L4-HCAL1-04": 105,
-  "L4-HCAL1-05": 106, "L4-HCAL1-06": 106, "L4-HCAL1-07": 106,
-  // S19 확률과 통계
-  "L4-HPS-01": 107, "L4-HPS-02": 107,
-  "L4-HPS-03": 108, "L4-HPS-04": 108,
-  "L4-HPS-05": 109, "L4-HPS-06": 109,
-  // S20 미적분Ⅱ
-  "L4-HCAL2-01": 110, "L4-HCAL2-02": 110,
-  "L4-HCAL2-03": 111, "L4-HCAL2-04": 111, "L4-HCAL2-05": 111, "L4-HCAL2-06": 111,
-  "L4-HCAL2-07": 112, "L4-HCAL2-08": 112,
-  // S21 기하
-  "L4-HGEO-04": 113,
-  "L4-HGEO-01": 114, "L4-HGEO-02": 114, "L4-HGEO-03": 114,
-  "L4-HGEO-05": 115, "L4-HGEO-06": 115,
-};
 
 const VALID_MATH_FIELDS = new Set([
   "NUMBERS",
@@ -92,16 +60,7 @@ function strip4ByteUtf8(s: string | null | undefined): string | null {
 function inferMathField(rawField: string | null, unitId: string | null): string {
   if (rawField && VALID_MATH_FIELDS.has(rawField)) return rawField;
   if (!unitId) return "ALGEBRA";
-  if (unitId.startsWith("L4-HPS-") || unitId === "L4-HCM1-08" || unitId === "L4-HCM1-09") {
-    return "COMBINATORICS";
-  }
-  if (unitId.startsWith("L4-HCAL1-") || unitId.startsWith("L4-HCAL2-")) {
-    return "CALCULUS";
-  }
-  if (unitId.startsWith("L4-HGEO-")) {
-    return unitId === "L4-HGEO-01" || unitId === "L4-HGEO-02" ? "VECTORS" : "GEOMETRY";
-  }
-  return "ALGEBRA";
+  return mathFieldOfUnit(unitId);
 }
 
 function inferConceptType(rawType: string | null): string {

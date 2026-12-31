@@ -9,6 +9,8 @@ import ProblemConceptTransferPanel, {
   type ProblemTransferSuccessPayload,
 } from "@/components/math-ontology/ProblemConceptTransferPanel";
 import UnitFormModal from "@/components/concept-examples/UnitFormModal";
+import ConceptFormModal from "@/components/ConceptFormModal";
+import type { ConceptSaveResponse } from "@/lib/server/conceptEdit";
 import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
 import { api } from "@/lib/api";
 import { applySavedOrder } from "@/lib/conceptUnitOrder";
@@ -201,6 +203,7 @@ export default function ConceptExamplesClient() {
     conceptId: number;
     local?: boolean;
   } | null>(null);
+  const [editingConcept, setEditingConcept] = useState<{ conceptId: number; unitId: string } | null>(null);
   const [pickedFixStates, setPickedFixStates] = useState<Record<number, { busy?: boolean; done?: boolean }>>({});
 
   const showToast = useCallback((text: string, isError = false) => {
@@ -600,6 +603,40 @@ export default function ConceptExamplesClient() {
       return;
     }
     showToast(`"${concept.title}"을(를) ${result.toUnitName}(으)로 이전했습니다.`);
+    applyConceptMove(result);
+  };
+
+  const handleConceptSaved = (result: ConceptSaveResponse, title: string) => {
+    const fromUnitId = editingConcept?.unitId;
+    setEditingConcept(null);
+    showToast(`개념 #${result.conceptId} '${title}'을(를) 저장했습니다.`);
+    const fresh = result.concept;
+    if (fresh) {
+      const merge = (c: OntologyConceptDTO) => (c.id === fresh.id ? { ...fresh, unitId: c.unitId } : c);
+      setConceptsMap((prev) => Object.fromEntries(Object.entries(prev).map(([uid, list]) => [uid, list.map(merge)])));
+      setSelected((cur) => (cur ? { ...cur, concept: merge(cur.concept) } : cur));
+    }
+    const toUnitId = result.unitId;
+    if (!fromUnitId || !toUnitId || toUnitId === result.previousUnitId) return;
+    for (const track of tree?.tracks ?? []) {
+      for (const subject of track.subjects) {
+        const chapter = subject.chapters.find((c) => c.unitId === toUnitId);
+        if (!chapter) continue;
+        applyConceptMove({
+          conceptId: result.conceptId,
+          fromUnitId,
+          toUnitId,
+          toUnitName: chapter.name,
+          toSubjectName: subject.name,
+          toTrackId: track.id,
+        });
+        return;
+      }
+    }
+  };
+
+  // 개념의 단원이 바뀐 뒤 두 단원의 목록·트리의 개념 수·선택 상태를 맞춘다
+  const applyConceptMove = (result: Omit<ConceptUnitTransferResult, "edge">) => {
     const findTrackId = (unitId: string): string =>
       tree?.tracks.find((t) => t.subjects.some((s) => s.chapters.some((c) => c.unitId === unitId)))?.id ??
       "basic";
@@ -1164,6 +1201,16 @@ export default function ConceptExamplesClient() {
           <div className="ml-auto flex items-center gap-1.5">
             <button
               type="button"
+              data-testid={`concept-edit-${concept.id}`}
+              disabled={!(concept.sourceId > 0)}
+              title={concept.sourceId > 0 ? "제목·본문·단원 수정" : "원본(MariaDB)이 없는 개념은 수정할 수 없습니다"}
+              onClick={() => setEditingConcept({ conceptId: concept.id, unitId: chapter.unitId })}
+              className="px-2 py-1 rounded-lg border border-sky-500/40 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/10 disabled:opacity-50"
+            >
+              수정
+            </button>
+            <button
+              type="button"
               data-testid={`concept-transfer-${concept.id}`}
               aria-expanded={transferOpenId === concept.id}
               onClick={() => setTransferOpenId((cur) => (cur === concept.id ? null : concept.id))}
@@ -1626,6 +1673,14 @@ export default function ConceptExamplesClient() {
           </div>
         </section>
       </div>
+
+      {editingConcept && (
+        <ConceptFormModal
+          conceptId={editingConcept.conceptId}
+          onClose={() => setEditingConcept(null)}
+          onSaved={handleConceptSaved}
+        />
+      )}
 
       {editing && (
         <UnitFormModal

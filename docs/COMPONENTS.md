@@ -56,6 +56,7 @@
 - **UnitFormModal**: `web/src/components/concept-examples/UnitFormModal.tsx` (별칭: 문제 편집 모달, question_units 편집, 로컬(import) 문제 편집)
 - **MathView**: `web/src/components/MathView.tsx`
 - **ConceptCrossPanel**: `web/src/components/ConceptCrossPanel.tsx` (별칭: 단원 간 개념 연결 패널, 단원 간 선수관계 실행·승인 목록)
+- **ConceptFormModal**: `web/src/components/ConceptFormModal.tsx` (별칭: 개념 등록 모달, 개념 수정 모달)
 - **QuestionCard**: `web/src/components/math-ontology/QuestionCard.tsx` (별칭: 문제 카드, 해답 펼치기, 단계별 풀이, 문제 수정 요청, 단원 전이)
 - **DefaultPlayScriptDock**: `web/src/components/math-ontology/DefaultPlayScriptDock.tsx` (별칭: 단계별 스스로 풀이 Dock, 고정폭 가변높이 3청크 Dock, navbar 아래 배치)
 - **ChapterQuestionsClient**: `web/src/components/math-ontology/ChapterQuestionsClient.tsx` (별칭: 단원 문제 클라이언트, 단원 전이)
@@ -234,11 +235,15 @@
 - **mathOntologyChapterQuestionsRoute**: `web/src/app/api/math-ontology/chapter-questions/route.ts` (별칭: 단원 문제 목록 API)
 - **mathOntologySearchRoute**: `web/src/app/api/math-ontology/search/route.ts` (별칭: 수학 온톨로지 개념 검색 API)
 - **mathOntologyConceptLocationRoute**: `web/src/app/api/math-ontology/concept-location/route.ts` (별칭: 개념 ID 온톨로지 트리 위치 조회 API)
+- **mathOntologyConceptRoute**: `web/src/app/api/math-ontology/concept/route.ts` (별칭: 개념 등록·수정 API)
 - **mathOntologyImportExamplesPreviewRoute**: `web/src/app/api/math-ontology/import-examples-preview/route.ts` (별칭: JSON 예제 후보 Markdown→MathJax HTML 변환·검증 및 개념 위치 조회 API)
 - **importExamplesConvert**: `web/src/lib/server/importExamplesConvert.ts` (별칭: JSON 예제 Markdown+LaTeX → MathJaxWrapper HTML 변환·검증기)
+- **importedMarkdownHtml**: `web/src/lib/importedMarkdownHtml.ts` (별칭: 외부 Markdown+LaTeX → MathJaxWrapper HTML 변환, 화면·서버 공용)
 - **problemConceptTransfer**: `web/src/lib/server/problemConceptTransfer.ts` (별칭: 예제 개념 전이 서비스, kg.problem_concept_edges soft-supersede)
 - **mathOntologyProblemTransferRoute**: `web/src/app/api/math-ontology/problem-transfer/route.ts` (별칭: 예제 개념 전이 API)
 - **conceptExampleRegister**: `web/src/lib/server/conceptExampleRegister.ts` (별칭: 개념 예제 등록 서비스, import 예제 MariaDB question_units 선반영 → KG 반영 → Redis 캐시 전파)
+- **conceptEdit**: `web/src/lib/server/conceptEdit.ts` (별칭: 개념 등록·수정 서비스, MariaDB math_concepts 선저장 → KG 전파 → 캐시 갱신)
+- **mariaUnitMapping**: `web/src/lib/server/mariaUnitMapping.ts` (별칭: KG 단원 → MariaDB 대단원·분야·교육과정)
 - **mathOntologyConceptExamplesRoute**: `web/src/app/api/math-ontology/concept-examples/route.ts` (별칭: 개념 예제 등록 API, import 예제 MariaDB question_units 선반영 → KG 반영 → Redis 캐시 전파)
 - **problemUnitTransfer**: `web/src/lib/server/problemUnitTransfer.ts` (별칭: 단원 문제 전이 서비스, kg.problem_unit_edges soft-supersede)
 - **mathOntologyProblemUnitTransferRoute**: `web/src/app/api/math-ontology/problem-unit-transfer/route.ts` (별칭: 단원 문제 전이 API)
@@ -463,6 +468,7 @@
 - **comicPrompts**: `web/src/lib/comicPrompts.ts`
 - **conceptOrder**: `web/src/lib/conceptOrder.ts`
 - **conceptUnitOrder**: `web/src/lib/conceptUnitOrder.ts` (별칭: 수동 개념 순서 적용, applySavedOrder, swapWithUpper)
+- **conceptDraft**: `web/src/lib/conceptDraft.ts` (별칭: MD → 개념 등록 초안)
 - **conceptCross**: `web/src/lib/conceptCross.ts`
 - **conceptCrossReview**: `web/src/lib/conceptCrossReview.ts` (별칭: 승인 목록 묶기·합치기·이름표)
 - **conceptCrossTrial**: `web/src/lib/conceptCrossTrial.ts` (별칭: 시험 적용 인자·CSV·요약)
