@@ -3,10 +3,10 @@ import mysql, { type ResultSetHeader, type RowDataPacket } from "mysql2/promise"
 import { stripHtml } from "./legacyDb.ts";
 
 // MariaDB mathdb 쓰기 전용 풀 (legacyDb.ts 의 READ ONLY 풀과 엄격히 분리).
-// /concept-examples 에서 가져온 JSON 예제를 question_units 및 연결 테이블에 선반영할 때만 사용한다.
+// 가져온 예제의 question_units 선반영과 개념 등록·수정(conceptEdit)에 사용한다.
 let writePool: mysql.Pool | null = null;
 
-function getWritePool(): MariaDbWritePool {
+export function getWritePool(): MariaDbWritePool {
   if (writePool) return writePool as unknown as MariaDbWritePool;
   const uri = process.env.MARIADB_DSN;
   if (!uri) throw new Error("MARIADB_DSN 이 설정되지 않았습니다.");

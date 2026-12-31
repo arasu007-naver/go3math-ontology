@@ -20,6 +20,8 @@ import {
 import "katex/dist/katex.min.css";
 import TocBuilder, { type PickTarget, type TocData } from "@/components/md-viewer/TocBuilder";
 import MDFileGenModal from "@/components/md-viewer/MDFileGenModal";
+import ConceptFormModal from "@/components/ConceptFormModal";
+import { CONCEPT_DRAFT_MAX_CHARS, conceptDraftFromMd } from "@/lib/conceptDraft";
 import { DocListBar, DirectFilesBar, type DocEntry, type DirectEntry } from "@/components/md-viewer/DocBars";
 import { SAMPLE_MD_MATH } from "@/components/md-viewer/sampleMd";
 import { MdRenderedView, MD_MOUNT_BATCH, initialMountCount } from "@/components/md-viewer/MdRender";
@@ -114,6 +116,7 @@ export default function MdViewerPage() {
   const [jumpLine, setJumpLine] = useState<{ line: number; content: string } | null>(null);
   const searchCursorRef = useRef<{ title: string; line: number } | null>(null);
   const [rangeMode, setRangeMode] = useState<boolean>(false);
+  const [conceptDraft, setConceptDraft] = useState<{ title: string; statement: string } | null>(null);
   const [mdGen, setMdGen] = useState<{ markdown: string; imageUrls: string[]; from: number; to: number } | null>(null);
   const [anchorState, setAnchorState] = useState<{ start: number; end: number; content: string } | null>(null);
   const [docVersion, setDocVersion] = useState<number>(0);
@@ -549,6 +552,14 @@ export default function MdViewerPage() {
     [pickTarget, rangeMode, anchor, viewerText, showToast],
   );
 
+  // 개념 등록 모달을 연다: 편집기에서 선택한 부분, 없으면 문서 전체(너무 길면 빈 양식)로 채운다
+  const openConceptForm = () => {
+    const ta = textareaRef.current;
+    const picked = ta ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : "";
+    const whole = mdContent !== SAMPLE_MD_MATH && mdContent.length <= CONCEPT_DRAFT_MAX_CHARS ? mdContent : "";
+    setConceptDraft(conceptDraftFromMd(picked.trim() ? picked : whole));
+  };
+
   const handleViewerClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-testid="md-line-number"]');
     if (!btn) return;
@@ -819,6 +830,17 @@ export default function MdViewerPage() {
 
       {/* Toast 알림 */}
       <ImageSourceModal isOpen={isImageModalOpen} onClose={() => setIsImageModalOpen(false)} onNotify={showToast} />
+      {conceptDraft && (
+        <ConceptFormModal
+          initialTitle={conceptDraft.title}
+          initialStatement={conceptDraft.statement}
+          onClose={() => setConceptDraft(null)}
+          onSaved={(r, title) => {
+            setConceptDraft(null);
+            showToast(`개념 '${title}'(#${r.conceptId})을 등록했습니다.`, "success");
+          }}
+        />
+      )}
       <MDFileGenModal
         isOpen={!!mdGen}
         markdown={mdGen?.markdown ?? ""}
@@ -1169,6 +1191,15 @@ export default function MdViewerPage() {
             {/* 뷰어 헤더 바 */}
             <div className="px-4 py-2 bg-white/5 border-b border-white/5 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="concept-register-open"
+                  onClick={openConceptForm}
+                  title="편집기에서 선택한 부분(없으면 문서 전체)을 개념으로 등록합니다."
+                  className="px-2.5 py-1 rounded-lg border border-sky-500/40 text-sky-200 hover:bg-sky-500/10 text-xs font-medium transition-all"
+                >
+                  개념 등록
+                </button>
                 <button
                   type="button"
                   aria-pressed={rangeMode}
