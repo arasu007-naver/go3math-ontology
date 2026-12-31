@@ -699,6 +699,8 @@ export async function propagateProblemTransferToCache(
 export interface ConceptSyncCacheInput {
   conceptId: number;
   includeProblems?: boolean;
+  /** 단원별 개념 수가 달라지는 등록·단원 이동에서 단원 트리도 함께 다시 저장한다. */
+  includeTree?: boolean;
 }
 
 export interface ConceptSyncCacheResult {
@@ -719,10 +721,11 @@ export interface ConceptSyncCacheDeps {
     track: "basic" | "high"
   ) => Promise<OntologyConceptDTO[]>;
   fetchConceptProblems?: (conceptId: number) => Promise<OntologyProblemDTO[]>;
+  fetchTree?: () => Promise<OntologyTreeResponse>;
 }
 
 // 개별 개념 원본 동기화 후 전체 Redis 캐시를 날리지 않고, 해당 개념이 속한 단원의
-// chapter-concepts 키(및 선택적으로 concept-problems)를 현재 버전에 즉시 전파한다.
+// chapter-concepts 키(및 선택적으로 concept-problems·단원 트리)를 현재 버전에 즉시 전파한다.
 // 검색 캐시(ontology:search:*)만 선택 삭제하고, 오류 시 전체 무효화(invalidate)로 폴백한다.
 export async function propagateConceptSyncToCache(
   input: ConceptSyncCacheInput,
@@ -746,7 +749,7 @@ export async function propagateConceptSyncToCache(
       affectedChapters.push(ch);
     }
 
-    const [chapterPayloads, problems] = await Promise.all([
+    const [chapterPayloads, problems, tree] = await Promise.all([
       Promise.all(
         affectedChapters.map(async (ch) => ({
           ...ch,
@@ -756,6 +759,7 @@ export async function propagateConceptSyncToCache(
       input.includeProblems
         ? loadConceptProblems(input.conceptId)
         : Promise.resolve<OntologyProblemDTO[] | null>(null),
+      input.includeTree ? (deps?.fetchTree ?? getMathOntologyTree)() : null,
     ]);
 
     let updatedConcept: OntologyConceptDTO | null = null;
@@ -778,6 +782,8 @@ export async function propagateConceptSyncToCache(
         },
         ttlSec: NO_TTL_SEC,
       }));
+
+    if (tree) entries.push({ logicalKey: kgCacheKeys.tree(), value: tree, ttlSec: NO_TTL_SEC });
 
     if (problems !== null) {
       entries.push({

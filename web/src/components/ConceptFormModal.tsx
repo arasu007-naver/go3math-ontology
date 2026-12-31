@@ -17,6 +17,13 @@ interface Props {
   onSaved: (result: ConceptSaveResponse, title: string) => void;
 }
 
+/** 저장은 됐지만 Redis 캐시에 반영되지 않았을 때 덧붙일 안내. 정상이면 빈 문자열. */
+export function cacheNotice({ cacheStatus }: ConceptSaveResponse): string {
+  if (cacheStatus === "memory") return " Redis에 연결되지 않아 이 서버의 메모리에만 캐시했습니다. Redis 연결 뒤 Cache KG를 눌러 주세요.";
+  if (cacheStatus === "failed") return " 캐시에는 저장하지 못했습니다. Cache KG를 눌러 주세요.";
+  return "";
+}
+
 const LABEL = "block text-[11px] font-semibold text-gray-300";
 const FIELD = "w-full rounded-lg border border-white/10 bg-black/30 p-2 text-xs text-gray-100 disabled:opacity-60";
 const PREVIEW = "min-h-[34px] rounded-lg border border-white/10 p-2 text-gray-100 break-words";

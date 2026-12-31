@@ -20,7 +20,7 @@ import {
 import "katex/dist/katex.min.css";
 import TocBuilder, { type PickTarget, type TocData } from "@/components/md-viewer/TocBuilder";
 import MDFileGenModal from "@/components/md-viewer/MDFileGenModal";
-import ConceptFormModal from "@/components/ConceptFormModal";
+import ConceptFormModal, { cacheNotice } from "@/components/ConceptFormModal";
 import { CONCEPT_DRAFT_MAX_CHARS, conceptDraftFromMd } from "@/lib/conceptDraft";
 import { DocListBar, DirectFilesBar, type DocEntry, type DirectEntry } from "@/components/md-viewer/DocBars";
 import { SAMPLE_MD_MATH } from "@/components/md-viewer/sampleMd";
@@ -837,7 +837,8 @@ export default function MdViewerPage() {
           onClose={() => setConceptDraft(null)}
           onSaved={(r, title) => {
             setConceptDraft(null);
-            showToast(`개념 '${title}'(#${r.conceptId})을 등록했습니다.`, "success");
+            const notice = cacheNotice(r);
+            showToast(`개념 '${title}'(#${r.conceptId})을 등록했습니다.${notice}`, notice ? "info" : "success");
           }}
         />
       )}

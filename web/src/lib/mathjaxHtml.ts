@@ -1,4 +1,5 @@
 import { mathjax } from "@mathjax/src/mjs/mathjax.js";
+import { STATE } from "@mathjax/src/mjs/core/MathItem.js";
 import { TeX } from "@mathjax/src/mjs/input/tex.js";
 import { CHTML } from "@mathjax/src/mjs/output/chtml.js";
 import { liteAdaptor } from "@mathjax/src/mjs/adaptors/liteAdaptor.js";
@@ -10,6 +11,17 @@ import "@mathjax/src/mjs/input/tex/boldsymbol/BoldsymbolConfiguration.js";
 import "@mathjax/src/mjs/input/tex/color/ColorConfiguration.js";
 import "@mathjax/src/mjs/input/tex/cancel/CancelConfiguration.js";
 import "@mathjax/src/mjs/input/tex/enclose/EncloseConfiguration.js";
+// 아래는 브라우저 MathJax 가 명령을 만나면 자동으로 불러오는(autoload) 패키지다. 빠지면 화면에서는 멀쩡한 수식을 오류로 잡는다.
+import "@mathjax/src/mjs/input/tex/action/ActionConfiguration.js";
+import "@mathjax/src/mjs/input/tex/amscd/AmsCdConfiguration.js";
+import "@mathjax/src/mjs/input/tex/bbox/BboxConfiguration.js";
+import "@mathjax/src/mjs/input/tex/braket/BraketConfiguration.js";
+import "@mathjax/src/mjs/input/tex/bussproofs/BussproofsConfiguration.js";
+import "@mathjax/src/mjs/input/tex/extpfeil/ExtpfeilConfiguration.js";
+import "@mathjax/src/mjs/input/tex/html/HtmlConfiguration.js";
+import "@mathjax/src/mjs/input/tex/mhchem/MhchemConfiguration.js";
+import "@mathjax/src/mjs/input/tex/unicode/UnicodeConfiguration.js";
+import "@mathjax/src/mjs/input/tex/verb/VerbConfiguration.js";
 import {
   markdownInlineToMathJaxHtml,
   markdownToMathJaxHtml,
@@ -28,9 +40,6 @@ export {
   type ImageWidthRole,
   type MathJaxHtmlOptions,
 } from "./mathjaxHtmlConvert.ts";
-
-// MathJax 4 동적 글꼴 청크 로드 (web/src/lib/c2w/mathSvg.ts 와 동일)
-mathjax.asyncLoad = (name: string) => import(name.replace(/\/js\//, "/mjs/"));
 
 // Markdown + LaTeX → MathJaxWrapper 호환 HTML 변환 및 실제 MathJax 엔진 렌더링 오류 0건 검증 모듈.
 
@@ -52,7 +61,8 @@ RegisterHTMLHandler(adaptor);
 let activeErrors: MathJaxValidationError[] = [];
 
 const validatorTex = new TeX({
-  packages: ["base", "ams", "newcommand", "boldsymbol", "color", "cancel", "enclose"],
+  packages: ["base", "ams", "newcommand", "boldsymbol", "color", "cancel", "enclose",
+    "action", "amscd", "bbox", "braket", "bussproofs", "extpfeil", "html", "mhchem", "unicode", "verb"],
   inlineMath: [
     ["$", "$"],
     ["\\(", "\\)"],
@@ -73,6 +83,17 @@ const validatorTex = new TeX({
 });
 
 const validatorChtml = new CHTML();
+
+/** 조판 결과의 오류 노드에 남은 TeX 오류 설명 */
+function texErrorOf(root: { walkTree?: (fn: (node: unknown) => void) => void } | null | undefined): string | null {
+  let message: string | null = null;
+  root?.walkTree?.((node) => {
+    const n = node as { attributes?: { get?: (name: string) => unknown } };
+    const found = n.attributes?.get?.("data-mjx-error");
+    if (typeof found === "string") message ??= found;
+  });
+  return message;
+}
 
 /**
  * 변환된 HTML 이 브라우저의 MathJaxWrapper 에서 오류 없이 조판·렌더링되는지 비동기 검증한다.
@@ -113,9 +134,14 @@ export async function validateMathJaxHtml(html: string): Promise<MathJaxValidati
     await mathjax.handleRetriesFor(() => {
       doc.findMath();
       doc.compile();
-      doc.typeset();
-      doc.updateDocument();
     });
+    // 오류는 compile 에서 모두 드러난다. typeset 은 글꼴 조각을 동적으로 불러오는데 Next 서버 번들에서는
+    // 그 파일을 찾지 못해 \mathbb 같은 정상 수식까지 실패하므로, 빈 컨테이너로 바꿔 끼워 본문만 검사한다.
+    for (const item of doc.math) {
+      item.typesetRoot = adaptor.node("mjx-container");
+      item.state(STATE.TYPESET);
+    }
+    doc.updateDocument();
 
     for (const item of doc.math) {
       mathCount++;
@@ -125,7 +151,7 @@ export async function validateMathJaxHtml(html: string): Promise<MathJaxValidati
         if (!already) {
           errors.push({
             kind: "merror",
-            message: "MathJax merror 노드 생성됨",
+            message: texErrorOf(item.root) ?? "MathJax merror 노드 생성됨",
             snippet: String(item.math ?? "").slice(0, 160),
           });
         }
