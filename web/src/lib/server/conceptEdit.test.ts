@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { TEXTBOOK_WRITER } from "../textbookSource.ts";
 import { ConceptEditError, createConcept, getConceptSource, updateConcept, type ConceptEditDeps } from "./conceptEdit.ts";
 
-type Opts = { kgFail?: string; row?: Record<string, unknown> | null; affected?: number; syncError?: string; moveError?: string };
+type Opts = { kgFail?: string; row?: Record<string, unknown> | null; affected?: number; syncError?: string; moveError?: string; cacheError?: string };
 
 function setup(opts: Opts = {}) {
   const calls: string[] = [];
@@ -39,7 +39,11 @@ function setup(opts: Opts = {}) {
     listUnits: async () => ["L4-HCM1-01", "L4-HCM1-02", "L4-HGEO-01", "L3-MID2-03"].map((unitId) => ({ unitId, path: unitId, school: "HIGHSCHOOL", areas: ["L1-GEO"] })),
     sync: async () => { calls.push("sync"); return { updated: false, error: opts.syncError }; },
     moveUnit: async (id: number, unit: string) => { calls.push(`move:${id}:${unit}`); if (opts.moveError) throw new Error(opts.moveError); },
-    refreshCache: async (id: number, changed: boolean) => { calls.push(`cache:${id}:${changed}`); return null; },
+    refreshCache: async (id: number, change: string) => {
+      calls.push(`cache:${id}:${change}`);
+      if (opts.cacheError) throw new Error(opts.cacheError);
+      return { concept: null, status: "redis" };
+    },
     writeLog: async (e: { action: string }) => { calls.push(`log:${e.action}`); },
   };
   return { deps: deps as unknown as ConceptEditDeps, calls, params };
@@ -50,7 +54,7 @@ const draft = { title: " 제목 ", statement: "**굵게** $a<b$", unitId: "L4-HG
 test("등록: MariaDB 저장 → KG 저장 → 두 DB 확정 → 캐시 → 이력", async () => {
   const { deps, calls, params } = setup();
   const r = await createConcept(draft, deps);
-  const order = ["maria:INSERT INTO math_concepts", "pg:INSERT INTO kg.math_concepts", "pg:INSERT INTO kg.concept_unit_edges", "maria:COMMIT", "pg:COMMIT", "cache:9:true", "log:create"].map((k) => calls.indexOf(k));
+  const order = ["maria:INSERT INTO math_concepts", "pg:INSERT INTO kg.math_concepts", "pg:INSERT INTO kg.concept_unit_edges", "maria:COMMIT", "pg:COMMIT", "cache:9:created", "log:create"].map((k) => calls.indexOf(k));
   assert.ok(order.every((n, i) => n >= 0 && (i === 0 || n > order[i - 1])), calls.join("\n"));
   assert.deepEqual([r.conceptId, r.legacyConceptId, r.unitId], [9, 70, "L4-HGEO-01"]);
   const [chapterId, writer, field, curriculum, title, , statement] = params["maria:INSERT INTO math_concepts"];
@@ -86,7 +90,7 @@ test("수정: 바꾼 칸만 새 값, 나머지는 KG 값 유지", async () => {
   await updateConcept({ conceptId: 9, title: "새 제목", actor: "me" }, deps);
   assert.deepEqual(params["maria:UPDATE math_concepts SET"], ["새 제목", "새 제목", "옛 본문", "HS", 70]);
   assert.ok(calls.indexOf("maria:COMMIT") < calls.indexOf("sync"));
-  assert.ok(calls.includes("cache:9:false") && !calls.some((c) => c.startsWith("move")));
+  assert.ok(calls.includes("cache:9:content") && !calls.some((c) => c.startsWith("move")));
 });
 
 test("수정: 단원을 바꾸면 원본 대단원과 KG 주단원을 함께 옮긴다", async () => {
@@ -94,7 +98,7 @@ test("수정: 단원을 바꾸면 원본 대단원과 KG 주단원을 함께 옮
   const r = await updateConcept({ conceptId: 9, unitId: "L4-HGEO-01", actor: "me" }, deps);
   assert.deepEqual(params["maria:DELETE FROM math_concept_chapters"], [70, 94]);
   assert.deepEqual(params["maria:INSERT IGNORE INTO"], [70, 114]);
-  assert.ok(calls.includes("move:9:L4-HGEO-01") && calls.includes("cache:9:true"));
+  assert.ok(calls.includes("move:9:L4-HGEO-01") && calls.includes("cache:9:moved"));
   assert.deepEqual([r.previousUnitId, r.unitId], ["L4-HCM1-01", "L4-HGEO-01"]);
 });
 
@@ -120,4 +124,33 @@ test("조회: 교과서 문답 개념은 원본으로 덮어쓰지 않는다", a
   const b = setup({ row: { written_by: TEXTBOOK_WRITER } });
   await getConceptSource(9, b.deps);
   assert.ok(!b.calls.includes("sync"));
+});
+
+test("깨지는 수식은 어느 DB 에도 쓰지 않고 422 로 위치를 알린다", async () => {
+  const cases: [string, RegExp][] = [
+    ["$\\foobar{1}$", /본문의 "\\foobar\{1\}".*Undefined control sequence/],
+    ["앞 $\\frac{1}{2$ 뒤", /본문의 .*frac/],
+    ["$x+1 끝", /본문의 .*x\+1/],
+  ];
+  for (const [statement, message] of cases) {
+    const { deps, calls } = setup();
+    await assert.rejects(createConcept({ ...draft, statement }, deps), (e) => status(422)(e) && message.test((e as Error).message));
+    assert.equal(calls.length, 0);
+  }
+  const { deps, calls } = setup();
+  await assert.rejects(updateConcept({ conceptId: 9, title: "$\\foobar$", actor: "me" }, deps), status(422));
+  assert.ok(!calls.some((c) => c.startsWith("maria")));
+});
+
+test("브라우저가 그릴 수 있는 수식과 금액 표기는 막지 않는다", async () => {
+  const statement = "$B \\neq 0$, $6 \\times 3$, $\\mathbb{R}$, $\\text{한글}$, $\\ce{H2O}$, $\\bbox[red]{x}$, $\\unicode{x2460}$";
+  for (const s of [statement, "값은 $5 이다", "$$\n\\begin{cases}x\\\\y\\end{cases}\n$$"]) {
+    assert.equal((await createConcept({ ...draft, statement: s }, setup().deps)).ok, true);
+  }
+});
+
+test("캐시 갱신이 실패해도 저장은 유지하고 failed 로 알린다", async () => {
+  const r = await createConcept(draft, setup({ cacheError: "x" }).deps);
+  assert.deepEqual([r.ok, r.cacheStatus], [true, "failed"]);
+  assert.equal((await createConcept(draft, setup().deps)).cacheStatus, "redis");
 });

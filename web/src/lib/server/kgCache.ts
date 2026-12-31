@@ -231,7 +231,9 @@ class RedisCacheStore implements CacheStore {
             pipe.set(entry.key, entry.value);
           }
         }
-        await pipe.exec();
+        // pipeline 은 명령별 실패(용량 초과, 읽기 전용 등)를 예외로 던지지 않고 결과에 담아 돌려준다
+        const failed = (await pipe.exec())?.find(([err]) => err)?.[0];
+        if (failed) throw failed;
         written += slice.length;
       }
       return written;

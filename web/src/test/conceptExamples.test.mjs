@@ -1586,7 +1586,7 @@ test("개념 수정: 불러온 값 표시, 바뀐 칸만 전송, KG 실패 시 �
     if (url === "/api/math-ontology/concept") {
       puts.push([init.method, JSON.parse(init.body)]);
       return new Response(JSON.stringify({
-        ok: true, conceptId: 1, legacyConceptId: 1, unitId: "u1", previousUnitId: "u1", kgError, cacheRefreshed: true,
+        ok: true, conceptId: 1, legacyConceptId: 1, unitId: "u1", previousUnitId: "u1", kgError, cacheStatus: "memory",
         concept: kgError ? null : concept(1, { title: "새 제목" }),
       }));
     }
@@ -1612,6 +1612,7 @@ test("개념 수정: 불러온 값 표시, 바뀐 칸만 전송, KG 실패 시 �
     await click("concept-form-submit");
     assert.equal(q("concept-form-modal"), null);
     assert.match(q("concept-card-1").textContent, /새 제목/);
+    assert.match(q("concept-examples-toast").textContent, /저장했습니다\. Redis에 연결되지 않아/);
   } finally {
     globalThis.fetch = savedFetch;
     concepts = savedConcepts;

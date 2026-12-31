@@ -9,7 +9,7 @@ import ProblemConceptTransferPanel, {
   type ProblemTransferSuccessPayload,
 } from "@/components/math-ontology/ProblemConceptTransferPanel";
 import UnitFormModal from "@/components/concept-examples/UnitFormModal";
-import ConceptFormModal from "@/components/ConceptFormModal";
+import ConceptFormModal, { cacheNotice } from "@/components/ConceptFormModal";
 import type { ConceptSaveResponse } from "@/lib/server/conceptEdit";
 import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
 import { api } from "@/lib/api";
@@ -609,7 +609,7 @@ export default function ConceptExamplesClient() {
   const handleConceptSaved = (result: ConceptSaveResponse, title: string) => {
     const fromUnitId = editingConcept?.unitId;
     setEditingConcept(null);
-    showToast(`개념 #${result.conceptId} '${title}'을(를) 저장했습니다.`);
+    showToast(`개념 #${result.conceptId} '${title}'을(를) 저장했습니다.${cacheNotice(result)}`);
     const fresh = result.concept;
     if (fresh) {
       const merge = (c: OntologyConceptDTO) => (c.id === fresh.id ? { ...fresh, unitId: c.unitId } : c);

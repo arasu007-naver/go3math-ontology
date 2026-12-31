@@ -363,6 +363,26 @@ test("propagateConceptSyncToCache updates affected chapter-concepts in-place and
   assert.equal(searchMiss.status, "miss");
 });
 
+test("propagateConceptSyncToCache rewrites the unit tree in place when asked", async () => {
+  const cache = createKgCache(new MemoryCacheStore(), { keyPrefix: "test:concept-tree", defaultTtlSec: 0 });
+  const v1 = await cache.invalidate();
+  await cache.setBatchAtVersion(v1, [{ logicalKey: kgCacheKeys.tree(), value: { root: "old" }, ttlSec: 0 }]);
+  const prop = await propagateConceptSyncToCache(
+    { conceptId: 100, includeTree: true },
+    {
+      cache,
+      fetchAffectedChapters: async () => [{ track: "basic", unitId: "L3-MID1-01" }],
+      fetchChapterConcepts: async () => [makeConcept(100, "L3-MID1-01", 0)],
+      fetchTree: async () => ({ root: "new" }) as never,
+    }
+  );
+  assert.deepEqual([prop.mode, prop.version, prop.updatedKeys], ["targeted", v1, 2]);
+  const hit = await cache.getOrSet<{ root: string }>(kgCacheKeys.tree(), async () => {
+    throw new Error("expected tree cache hit");
+  });
+  assert.equal(hit.data.root, "new");
+});
+
 test("propagateConceptSyncToCache falls back to full invalidate on DB error", async () => {
   const store = new MemoryCacheStore();
   const cache = createKgCache(store, { keyPrefix: "test:concept-sync-err", defaultTtlSec: 0 });

@@ -3,6 +3,7 @@ import { syncConceptFromLegacy, type SyncResult } from "../c2w/server/legacySync
 import { convertImportedMarkdownToMathJaxHtml } from "../importedMarkdownHtml.ts";
 import type { Unit } from "../l2o/units.ts";
 import type { OntologyConceptDTO } from "../mathOntology.ts";
+import { validateMathJaxHtml } from "../mathjaxHtml.ts";
 import { TEXTBOOK_WRITER } from "../textbookSource.ts";
 import { moveDirect } from "./conceptUnitEdges.ts";
 import { invalidateKgCache } from "./kgCache.ts";
@@ -24,13 +25,23 @@ export class ConceptEditError extends Error {
   }
 }
 
+/** created: 새 개념, moved: 단원 이동, content: 제목·본문만 수정 */
+type ConceptCacheChange = "created" | "moved" | "content";
+/** redis: Redis 저장 완료, memory: Redis 에 닿지 못해 이 서버의 메모리에만 저장, failed: 다시 저장하지 못함 */
+export type ConceptCacheStatus = "redis" | "memory" | "failed";
+
+interface ConceptCacheResult {
+  concept: OntologyConceptDTO | null;
+  status: ConceptCacheStatus;
+}
+
 export interface ConceptEditDeps {
   db?: pg.Pool;
   maria?: MariaDbWritePool;
   listUnits?: () => Promise<Unit[]>;
   sync?: (db: pg.Pool, conceptId: number) => Promise<SyncResult>;
   moveUnit?: (conceptId: number, unitId: string, actor: string) => Promise<unknown>;
-  refreshCache?: (conceptId: number, unitChanged: boolean) => Promise<OntologyConceptDTO | null>;
+  refreshCache?: (conceptId: number, change: ConceptCacheChange) => Promise<ConceptCacheResult>;
   writeLog?: (entry: WorkLogEntry) => Promise<void>;
 }
 
@@ -50,7 +61,7 @@ export interface ConceptSaveResponse {
   previousUnitId: string | null;
   /** 원본은 저장됐지만 KG 반영이 실패한 경우의 이유. 같은 내용을 다시 저장하면 이어서 반영된다. */
   kgError: string | null;
-  cacheRefreshed: boolean;
+  cacheStatus: ConceptCacheStatus;
   concept: OntologyConceptDTO | null;
 }
 
@@ -62,10 +73,32 @@ const defaultMoveUnit = async (conceptId: number, unitId: string, actor: string)
 const defaultSync = (db: pg.Pool, conceptId: number) =>
   syncConceptFromLegacy(db, conceptId, undefined, { skipCacheInvalidate: true, allowTextbookOverwrite: true });
 
-// 단원이 바뀌면 트리의 개념 수와 옛 단원 목록도 달라지므로 전체를 비운 뒤 새 단원을 다시 채운다
-async function defaultRefreshCache(conceptId: number, unitChanged: boolean): Promise<OntologyConceptDTO | null> {
-  if (unitChanged) await invalidateKgCache();
-  return (await propagateConceptSyncToCache({ conceptId })).concept ?? null;
+// 등록은 단원 트리와 새 단원만 덮어써 나머지 캐시를 살려 둔다.
+// 단원 이동은 옛 단원의 개념·문제 목록도 달라지므로 전체를 비운 뒤 트리와 새 단원을 다시 채운다.
+async function defaultRefreshCache(conceptId: number, change: ConceptCacheChange): Promise<ConceptCacheResult> {
+  if (change === "moved") await invalidateKgCache();
+  const r = await propagateConceptSyncToCache({ conceptId, includeTree: change !== "content" });
+  return { concept: r.concept, status: r.mode === "targeted" && r.updatedKeys > 0 ? r.backend : "failed" };
+}
+
+// 짝 없는 '$' 라도 "$5" 같은 금액 표기는 화면에 그대로 보이므로 오류가 아니다
+const isPrice = (snippet: string) => /\$\d[\d,.]*(?=\s|[가-힣]|$)/.test(snippet) && !snippet.includes("\\");
+
+/** 화면과 같은 MathJax 로 미리 조판해 보고, 깨지는 수식이 있으면 저장하지 않고 위치를 알린다. */
+async function assertRenders(fields: { label: string; html: string | null }[]): Promise<void> {
+  const found: string[] = [];
+  for (const { label, html } of fields) {
+    if (!html) continue;
+    const { errors } = await validateMathJaxHtml(html);
+    for (const e of errors) {
+      // snippet 이 없는 tex 항목은 같은 수식의 merror 항목과 겹친다
+      if (!e.snippet || (e.kind === "delimiter" && isPrice(e.snippet))) continue;
+      found.push(`${label}의 "${e.snippet}" (${e.message})`);
+    }
+  }
+  if (found.length === 0) return;
+  const more = found.length > 3 ? ` 외 ${found.length - 3}건` : "";
+  throw new ConceptEditError(`화면에서 깨지는 수식이 있어 저장하지 않았습니다. ${found.slice(0, 3).join(", ")}${more}`, 422);
 }
 
 async function findUnit(unitId: string, deps: ConceptEditDeps): Promise<Unit> {
@@ -77,23 +110,21 @@ async function findUnit(unitId: string, deps: ConceptEditDeps): Promise<Unit> {
 async function refreshAndLog(
   deps: ConceptEditDeps,
   conceptId: number,
-  unitChanged: boolean,
+  change: ConceptCacheChange,
   entry: WorkLogEntry
-): Promise<{ concept: OntologyConceptDTO | null; cacheRefreshed: boolean }> {
-  let concept: OntologyConceptDTO | null = null;
-  let cacheRefreshed = true;
+): Promise<{ concept: OntologyConceptDTO | null; cacheStatus: ConceptCacheStatus }> {
+  let cache: ConceptCacheResult = { concept: null, status: "failed" };
   try {
-    concept = await (deps.refreshCache ?? defaultRefreshCache)(conceptId, unitChanged);
+    cache = await (deps.refreshCache ?? defaultRefreshCache)(conceptId, change);
   } catch (e) {
     console.error("[concept-edit] 캐시 갱신 실패", e);
-    cacheRefreshed = false;
   }
   try {
     await (deps.writeLog ?? writeWorkLog)(entry);
   } catch (e) {
     console.error("[concept-edit] 작업 이력 기록 실패", e);
   }
-  return { concept, cacheRefreshed };
+  return { concept: cache.concept, cacheStatus: cache.status };
 }
 
 const linkChapter = (conn: MariaDbConnection, legacyId: number, chapterId: number) =>
@@ -109,6 +140,7 @@ export async function createConcept(
   const title = toMariaUtf8(input.title).trim();
   const statement = toMariaUtf8(convertImportedMarkdownToMathJaxHtml(input.statement));
   if (!title || !statement) throw new ConceptEditError("제목과 본문을 입력하세요.", 400);
+  await assertRenders([{ label: "제목", html: title }, { label: "본문", html: statement }]);
 
   const chapterId = mariaChapterOf(unitId);
   const mathField = mathFieldOfUnit(unitId, unit.areas);
@@ -160,7 +192,7 @@ export async function createConcept(
     maria.release();
   }
 
-  const done = await refreshAndLog(deps, conceptId, true, {
+  const done = await refreshAndLog(deps, conceptId, "created", {
     category: "concept",
     action: "create",
     summary: `개념 등록: '${stripHtml(title)}' (#${conceptId}, 원본 #${legacyId})`,
@@ -204,7 +236,7 @@ export async function getConceptSource(conceptId: number, deps: ConceptEditDeps 
     const s = await (deps.sync ?? defaultSync)(db, conceptId);
     if (s.error) throw new Error(`원본을 읽지 못했습니다: ${s.error}`);
     if (s.updated) {
-      await (deps.refreshCache ?? defaultRefreshCache)(conceptId, false);
+      await (deps.refreshCache ?? defaultRefreshCache)(conceptId, "content");
       ({ row, legacyId } = await loadKgConcept(db, conceptId));
     }
   }
@@ -233,6 +265,7 @@ export async function updateConcept(
   const newTitle = input.title === undefined ? null : toMariaUtf8(input.title).trim();
   const newStatement = input.statement === undefined ? null : toMariaUtf8(input.statement).trim();
   if (newTitle === "" || newStatement === "") throw new ConceptEditError("제목과 본문을 입력하세요.", 400);
+  await assertRenders([{ label: "제목", html: newTitle }, { label: "본문", html: newStatement }]);
 
   const conn = await (deps.maria ?? getWritePool()).getConnection();
   try {
@@ -286,7 +319,7 @@ export async function updateConcept(
     kgError = msg(e);
   }
 
-  const done = await refreshAndLog(deps, conceptId, moved, {
+  const done = await refreshAndLog(deps, conceptId, moved ? "moved" : "content", {
     category: "concept",
     action: "update",
     summary: `개념 수정: '${stripHtml(newTitle ?? row.title)}' (#${conceptId}, 원본 #${legacyId})`,
