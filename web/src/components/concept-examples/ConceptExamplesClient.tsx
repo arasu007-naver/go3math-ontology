@@ -1,16 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowRightLeft, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Loader2, RefreshCw, Upload } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, ArrowRightLeft, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Loader2, Pencil, RefreshCw, Trash2, Upload } from "lucide-react";
 import MathView from "@/components/MathView";
 import ProblemConceptTransferPanel, {
+  invalidateCachedOntologyTree,
+  type BatchProblemTransferPayload,
   type ProblemAddedToConceptPayload,
   type ProblemToUnitTransferPayload,
   type ProblemTransferSuccessPayload,
 } from "@/components/math-ontology/ProblemConceptTransferPanel";
 import UnitFormModal from "@/components/concept-examples/UnitFormModal";
 import ConceptFormModal, { cacheNotice } from "@/components/ConceptFormModal";
-import type { ConceptSaveResponse } from "@/lib/server/conceptEdit";
+import type { ConceptDeleteResponse, ConceptSaveResponse } from "@/lib/server/conceptEdit";
+import type { RenameUnitResult } from "@/lib/server/unitEdit";
 import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
 import { api } from "@/lib/api";
 import { applySavedOrder } from "@/lib/conceptUnitOrder";
@@ -38,6 +41,7 @@ import {
   ConceptUnitTransferPanel,
   type ConceptUnitTransferResult,
 } from "./ConceptUnitTransferPanel";
+import { ConceptTransferDock } from "./ConceptTransferDock";
 
 type SelectedConcept = {
   concept: OntologyConceptDTO;
@@ -69,12 +73,16 @@ function CenterProblemCard({
   problem,
   index,
   conceptId,
+  selectedForTransfer,
+  onToggleTransferSelect,
   onTransferred,
   onTransferredToUnit,
 }: {
   problem: ConceptProblemDTO;
   index: number;
   conceptId: number;
+  selectedForTransfer: boolean;
+  onToggleTransferSelect: () => void;
   onTransferred: (r: ProblemTransferSuccessPayload) => void;
   onTransferredToUnit: (r: ProblemToUnitTransferPayload) => void;
 }) {
@@ -83,9 +91,21 @@ function CenterProblemCard({
   return (
     <article
       data-testid={`center-problem-card-${problem.id}`}
-      className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2"
+      className={`rounded-xl border p-3 space-y-2 transition-colors ${
+        selectedForTransfer
+          ? "border-violet-400/60 bg-violet-500/[0.08]"
+          : "border-white/10 bg-white/[0.03]"
+      }`}
     >
       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <input
+          type="checkbox"
+          data-testid={`select-transfer-example-${problem.id}`}
+          aria-label={`예제 #${problem.externalId} 일괄 전이 선택`}
+          checked={selectedForTransfer}
+          onChange={onToggleTransferSelect}
+          className="h-3.5 w-3.5 rounded accent-violet-500 cursor-pointer shrink-0"
+        />
         <span className="px-1.5 rounded bg-sky-500/20 border border-sky-500/40 font-bold text-sky-200">#{index + 1}</span>
         <span className="font-mono text-gray-400">{problem.externalId}</span>
         <span className="text-gray-300">{getSectionLabel(problem.sectionType, problem.sectionLabel)}</span>
@@ -198,12 +218,32 @@ export default function ConceptExamplesClient() {
   const [examplesReload, setExamplesReload] = useState(0);
   const [candidatesReload, setCandidatesReload] = useState(0);
   const [candidateTransfer, setCandidateTransfer] = useState<{ conceptId: number; problemId: number } | null>(null);
+  const [batchTransfer, setBatchTransfer] = useState<{
+    conceptId: number;
+    exampleIds: number[];
+    candidateIds: number[];
+    open: boolean;
+  } | null>(null);
   const [editing, setEditing] = useState<{
     problem: OntologyProblemDTO;
     conceptId: number;
     local?: boolean;
   } | null>(null);
   const [editingConcept, setEditingConcept] = useState<{ conceptId: number; unitId: string } | null>(null);
+  const [renamingUnit, setRenamingUnit] = useState<{
+    unitId: string;
+    name: string;
+    previousName: string;
+    busy?: boolean;
+    error?: string | null;
+  } | null>(null);
+  const [deletingConcept, setDeletingConcept] = useState<{
+    conceptId: number;
+    unitId: string;
+    reason: string;
+    busy?: boolean;
+    error?: string | null;
+  } | null>(null);
   const [pickedFixStates, setPickedFixStates] = useState<Record<number, { busy?: boolean; done?: boolean }>>({});
 
   const showToast = useCallback((text: string, isError = false) => {
@@ -428,6 +468,7 @@ export default function ConceptExamplesClient() {
         chapterName,
         chapterUnitId,
       });
+      setBatchTransfer(null);
       setImportedCandidates({
         conceptId: resolvedConcept.id,
         fileName,
@@ -670,6 +711,159 @@ export default function ConceptExamplesClient() {
           }
         : cur
     );
+  };
+
+  const submitUnitRename = async () => {
+    if (!renamingUnit || renamingUnit.busy) return;
+    const { unitId, previousName } = renamingUnit;
+    const trimmed = renamingUnit.name.trim();
+    if (!trimmed) {
+      setRenamingUnit((cur) => (cur ? { ...cur, error: "단원명을 입력하세요." } : null));
+      return;
+    }
+    if (trimmed === previousName) {
+      setRenamingUnit(null);
+      return;
+    }
+    setRenamingUnit((cur) => (cur ? { ...cur, busy: true, error: null } : null));
+    try {
+      const res = await api("/api/math-ontology/unit", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ unitId, name: trimmed }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Partial<RenameUnitResult> & {
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setRenamingUnit((cur) =>
+          cur ? { ...cur, busy: false, error: data.error || `단원명 변경 실패 (HTTP ${res.status})` } : null
+        );
+        return;
+      }
+      const nextName = data.name ?? trimmed;
+      setTree((prev) =>
+        prev
+          ? {
+              ...prev,
+              tracks: prev.tracks.map((track) => ({
+                ...track,
+                subjects: track.subjects.map((subject) => ({
+                  ...subject,
+                  chapters: subject.chapters.map((ch) =>
+                    ch.unitId === unitId ? { ...ch, name: nextName } : ch
+                  ),
+                })),
+              })),
+            }
+          : prev
+      );
+      invalidateCachedOntologyTree();
+      setSelected((cur) =>
+        cur && cur.chapterUnitId === unitId ? { ...cur, chapterName: nextName } : cur
+      );
+      setRenamingUnit(null);
+      const notice = data.cacheStatus ? cacheNotice({ cacheStatus: data.cacheStatus }) : "";
+      showToast(
+        `단원명을 '${data.previousName ?? previousName}' → '${nextName}'(으)로 변경했습니다.${notice}`
+      );
+    } catch {
+      setRenamingUnit((cur) =>
+        cur ? { ...cur, busy: false, error: "단원명 변경 실패 (네트워크 오류)" } : null
+      );
+    }
+  };
+
+  const confirmDeleteConcept = async (concept: OntologyConceptDTO) => {
+    if (!deletingConcept || deletingConcept.conceptId !== concept.id || deletingConcept.busy) return;
+    if (concept.exampleCount > 0) {
+      setDeletingConcept((cur) =>
+        cur
+          ? {
+              ...cur,
+              error: `연결된 예제 문제가 ${concept.exampleCount}개 있어 먼저 전이한 뒤 제거하세요.`,
+            }
+          : null
+      );
+      return;
+    }
+    const reason = deletingConcept.reason.trim();
+    setDeletingConcept((cur) => (cur ? { ...cur, busy: true, error: null } : null));
+    try {
+      const res = await api("/api/math-ontology/concept", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          conceptId: concept.id,
+          ...(reason ? { reason } : {}),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Partial<ConceptDeleteResponse> & {
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setDeletingConcept((cur) =>
+          cur ? { ...cur, busy: false, error: data.error || `개념 제거 실패 (HTTP ${res.status})` } : null
+        );
+        return;
+      }
+
+      const removedId = concept.id;
+      const affectedUnitIds = new Set<string>([deletingConcept.unitId]);
+      for (const ch of data.affectedChapters ?? []) {
+        if (ch.unitId) affectedUnitIds.add(ch.unitId);
+      }
+
+      setConceptsMap((prev) => {
+        const next: Record<string, OntologyConceptDTO[]> = {};
+        for (const [uid, list] of Object.entries(prev)) {
+          next[uid] = list.filter((c) => c.id !== removedId);
+        }
+        return next;
+      });
+      setTree((prev) =>
+        prev
+          ? {
+              ...prev,
+              tracks: prev.tracks.map((track) => ({
+                ...track,
+                subjects: track.subjects.map((subject) => ({
+                  ...subject,
+                  chapters: subject.chapters.map((ch) =>
+                    affectedUnitIds.has(ch.unitId)
+                      ? { ...ch, conceptCount: Math.max(0, ch.conceptCount - 1) }
+                      : ch
+                  ),
+                })),
+              })),
+            }
+          : prev
+      );
+      invalidateCachedOntologyTree();
+      api("/api/math-ontology/tree")
+        .then(async (r) => {
+          const t = (await r.json().catch(() => ({}))) as OntologyTreeResponse & { error?: string };
+          if (r.ok && t.tracks) setTree(t);
+        })
+        .catch(() => {});
+
+      if (selected?.concept.id === removedId) {
+        setSelected(null);
+        setExamples(null);
+        setBatchTransfer(null);
+        setCandidateTransfer(null);
+        setImportedCandidates((cur) => (cur?.conceptId === removedId ? null : cur));
+      }
+      if (transferOpenId === removedId) setTransferOpenId(null);
+      setDeletingConcept(null);
+
+      const notice = data.cacheStatus ? cacheNotice({ cacheStatus: data.cacheStatus }) : "";
+      showToast(`개념 #${removedId} "${concept.title}"을(를) 제거했습니다.${notice}`);
+    } catch {
+      setDeletingConcept((cur) =>
+        cur ? { ...cur, busy: false, error: "개념 제거 실패 (네트워크 오류)" } : null
+      );
+    }
   };
 
   const requestFix = async (concept: OntologyConceptDTO) => {
@@ -1102,6 +1296,110 @@ export default function ConceptExamplesClient() {
     );
   };
 
+  const handleBatchTransferred = (r: BatchProblemTransferPayload) => {
+    setBatchTransfer(null);
+    setCandidateTransfer(null);
+
+    const movedExampleSet = new Set(r.transferredExampleIds);
+    const movedCandidateSet = new Set(r.transferredCandidateIds);
+
+    if (movedExampleSet.size > 0) {
+      setExamples((cur) =>
+        cur ? { ...cur, problems: cur.problems.filter((p) => !movedExampleSet.has(p.id)) } : cur
+      );
+      setExamplesReload((n) => n + 1);
+    }
+
+    if (movedCandidateSet.size > 0) {
+      setCandidates((cur) =>
+        cur ? { ...cur, problems: cur.problems.filter((p) => !movedCandidateSet.has(p.id)) } : cur
+      );
+      setPickedMap((m) => {
+        const next: Record<number, OntologyProblemDTO[]> = {};
+        for (const [k, list] of Object.entries(m)) {
+          next[Number(k)] = list.filter((p) => !movedCandidateSet.has(p.id));
+        }
+        return next;
+      });
+      setCandidatesReload((n) => n + 1);
+    }
+
+    if (r.target.kind === "concept") {
+      const targetConceptId = r.target.conceptId;
+      const targetExampleCount = r.target.exampleCount;
+      setConceptsMap((m) => {
+        const next: Record<string, OntologyConceptDTO[]> = {};
+        for (const [unitId, list] of Object.entries(m)) {
+          next[unitId] = list.map((c) => {
+            if (r.fromConceptId != null && r.fromConceptExampleCount != null && c.id === r.fromConceptId) {
+              return { ...c, exampleCount: r.fromConceptExampleCount };
+            }
+            if (c.id === targetConceptId) {
+              return { ...c, exampleCount: targetExampleCount };
+            }
+            return c;
+          });
+        }
+        return next;
+      });
+      setSelected((cur) => {
+        if (!cur) return cur;
+        if (r.fromConceptId != null && r.fromConceptExampleCount != null && cur.concept.id === r.fromConceptId) {
+          return { ...cur, concept: { ...cur.concept, exampleCount: r.fromConceptExampleCount } };
+        }
+        if (cur.concept.id === targetConceptId) {
+          return { ...cur, concept: { ...cur.concept, exampleCount: targetExampleCount } };
+        }
+        return cur;
+      });
+      if (selected && selected.concept.id === targetConceptId && movedExampleSet.size === 0) {
+        setExamplesReload((n) => n + 1);
+      }
+      const exLen = r.transferredExampleIds.length;
+      const candLen = r.transferredCandidateIds.length;
+      const mergeNote = r.mergedCount > 0 ? ` (병합 ${r.mergedCount}건 포함)` : "";
+      if (exLen > 0 && candLen > 0) {
+        showToast(
+          `문제 ${r.totalCount}개(예제 ${exLen} · 후보 ${candLen})를 '${r.target.conceptTitle}' 개념으로 전이했습니다.${mergeNote}`
+        );
+      } else if (exLen > 0) {
+        showToast(`예제 ${exLen}개를 '${r.target.conceptTitle}' 개념으로 전이했습니다.${mergeNote}`);
+      } else {
+        showToast(`후보 문제 ${candLen}개를 '${r.target.conceptTitle}' 개념의 예제로 등록했습니다.${mergeNote}`);
+      }
+    } else {
+      if (r.fromConceptId != null && r.fromConceptExampleCount != null) {
+        const fromId = r.fromConceptId;
+        const count = r.fromConceptExampleCount;
+        setConceptsMap((m) => {
+          const next: Record<string, OntologyConceptDTO[]> = {};
+          for (const [unitId, list] of Object.entries(m)) {
+            next[unitId] = list.map((c) => (c.id === fromId ? { ...c, exampleCount: count } : c));
+          }
+          return next;
+        });
+        setSelected((cur) =>
+          cur && cur.concept.id === fromId ? { ...cur, concept: { ...cur.concept, exampleCount: count } } : cur
+        );
+      }
+      if (movedCandidateSet.size === 0) {
+        setCandidatesReload((n) => n + 1);
+      }
+      const exLen = r.transferredExampleIds.length;
+      const candLen = r.transferredCandidateIds.length;
+      const mergeNote = r.mergedCount > 0 ? ` (병합 ${r.mergedCount}건 포함)` : "";
+      const countLabel =
+        exLen > 0 && candLen > 0
+          ? `문제 ${r.totalCount}개(예제 ${exLen} · 후보 ${candLen})`
+          : exLen > 0
+            ? `예제 ${exLen}개`
+            : `후보 문제 ${candLen}개`;
+      showToast(
+        `${countLabel}를 ${r.target.subjectName} ${r.target.unitName} 단원으로 전이했습니다.${mergeNote}`
+      );
+    }
+  };
+
   const exState = selected && examples?.conceptId === selected.concept.id ? examples : null;
   const exLoading = selected != null && exState == null;
   const candState = selected && candidates?.unitId === selected.chapterUnitId ? candidates : null;
@@ -1110,15 +1408,144 @@ export default function ConceptExamplesClient() {
       ? importedCandidates
       : null;
   const candLoading = selected != null && !activeImported && candState == null;
-  const displayedCandidates = activeImported
-    ? activeImported.problems
-    : candState?.problems ?? [];
+  const displayedCandidates = useMemo(
+    () => (activeImported ? activeImported.problems : candState?.problems ?? []),
+    [activeImported, candState]
+  );
+  const transferableCandidates = useMemo(
+    () => displayedCandidates.filter((p) => p.id > 0 && p.relationKind !== "imported"),
+    [displayedCandidates]
+  );
   const picked = selected ? pickedMap[selected.concept.id] ?? [] : [];
   const exampleIds = new Set((exState?.problems ?? []).map((p) => p.id));
   const pickedIds = new Set(picked.map((p) => p.id));
   // 다른 개념을 선택하면 열린 후보 전이 패널은 자동으로 닫힌다.
   const candidateTransferOpenId =
     candidateTransfer && candidateTransfer.conceptId === selectedId ? candidateTransfer.problemId : null;
+
+  const activeBatchExampleIds = useMemo(() => {
+    if (!selected || !batchTransfer || batchTransfer.conceptId !== selected.concept.id) return [];
+    const valid = new Set((exState?.problems ?? []).map((p) => p.id));
+    return batchTransfer.exampleIds.filter((id) => valid.has(id));
+  }, [selected, batchTransfer, exState]);
+
+  const activeBatchCandidateIds = useMemo(() => {
+    if (!selected || !batchTransfer || batchTransfer.conceptId !== selected.concept.id) return [];
+    const valid = new Set(transferableCandidates.map((p) => p.id));
+    return batchTransfer.candidateIds.filter((id) => valid.has(id));
+  }, [selected, batchTransfer, transferableCandidates]);
+
+  const batchExampleSet = useMemo(() => new Set(activeBatchExampleIds), [activeBatchExampleIds]);
+  const batchCandidateSet = useMemo(() => new Set(activeBatchCandidateIds), [activeBatchCandidateIds]);
+  const selectedDockExamples = useMemo(
+    () =>
+      (exState?.problems ?? [])
+        .filter((p) => batchExampleSet.has(p.id))
+        .map((p) => ({ id: p.id, externalId: p.externalId })),
+    [exState, batchExampleSet]
+  );
+  const selectedDockCandidates = useMemo(
+    () =>
+      transferableCandidates
+        .filter((p) => batchCandidateSet.has(p.id))
+        .map((p) => ({ id: p.id, externalId: p.externalId })),
+    [transferableCandidates, batchCandidateSet]
+  );
+  const batchPanelOpen = Boolean(
+    selected &&
+      batchTransfer &&
+      batchTransfer.conceptId === selected.concept.id &&
+      batchTransfer.open
+  );
+  const allExamplesSelected =
+    (exState?.problems.length ?? 0) > 0 &&
+    (exState?.problems ?? []).every((p) => batchExampleSet.has(p.id));
+  const allCandidatesSelected =
+    transferableCandidates.length > 0 &&
+    transferableCandidates.every((p) => batchCandidateSet.has(p.id));
+
+  const toggleBatchExample = (problemId: number) => {
+    if (!selected) return;
+    const conceptId = selected.concept.id;
+    setBatchTransfer((cur) => {
+      const base =
+        cur && cur.conceptId === conceptId
+          ? cur
+          : { conceptId, exampleIds: [], candidateIds: [], open: false };
+      const exists = base.exampleIds.includes(problemId);
+      const nextExampleIds = exists
+        ? base.exampleIds.filter((id) => id !== problemId)
+        : [...base.exampleIds, problemId];
+      if (!base.open && nextExampleIds.length === 0 && base.candidateIds.length === 0) return null;
+      return { ...base, exampleIds: nextExampleIds };
+    });
+  };
+
+  const toggleBatchCandidate = (problemId: number) => {
+    if (!selected) return;
+    const conceptId = selected.concept.id;
+    setBatchTransfer((cur) => {
+      const base =
+        cur && cur.conceptId === conceptId
+          ? cur
+          : { conceptId, exampleIds: [], candidateIds: [], open: false };
+      const exists = base.candidateIds.includes(problemId);
+      const nextCandidateIds = exists
+        ? base.candidateIds.filter((id) => id !== problemId)
+        : [...base.candidateIds, problemId];
+      if (!base.open && base.exampleIds.length === 0 && nextCandidateIds.length === 0) return null;
+      return { ...base, candidateIds: nextCandidateIds };
+    });
+  };
+
+  const toggleAllBatchExamples = () => {
+    if (!selected || !exState) return;
+    const conceptId = selected.concept.id;
+    const allIds = exState.problems.map((p) => p.id);
+    setBatchTransfer((cur) => {
+      const base =
+        cur && cur.conceptId === conceptId
+          ? cur
+          : { conceptId, exampleIds: [], candidateIds: [], open: false };
+      const nextExampleIds = allExamplesSelected ? [] : allIds;
+      if (!base.open && nextExampleIds.length === 0 && base.candidateIds.length === 0) return null;
+      return { ...base, exampleIds: nextExampleIds };
+    });
+  };
+
+  const toggleAllBatchCandidates = () => {
+    if (!selected) return;
+    const conceptId = selected.concept.id;
+    const allIds = transferableCandidates.map((p) => p.id);
+    setBatchTransfer((cur) => {
+      const base =
+        cur && cur.conceptId === conceptId
+          ? cur
+          : { conceptId, exampleIds: [], candidateIds: [], open: false };
+      const nextCandidateIds = allCandidatesSelected ? [] : allIds;
+      if (!base.open && base.exampleIds.length === 0 && nextCandidateIds.length === 0) return null;
+      return { ...base, candidateIds: nextCandidateIds };
+    });
+  };
+
+  const toggleDockOpen = useCallback(() => {
+    if (!selected) return;
+    const conceptId = selected.concept.id;
+    setBatchTransfer((cur) => {
+      if (cur && cur.conceptId === conceptId) {
+        return { ...cur, open: !cur.open };
+      }
+      return { conceptId, exampleIds: [], candidateIds: [], open: true };
+    });
+  }, [selected]);
+
+  const closeDock = useCallback(() => {
+    setBatchTransfer((cur) => {
+      if (!cur) return null;
+      if (cur.exampleIds.length === 0 && cur.candidateIds.length === 0) return null;
+      return { ...cur, open: false };
+    });
+  }, []);
 
   const renderConcept = (
     concept: OntologyConceptDTO,
@@ -1184,6 +1611,32 @@ export default function ConceptExamplesClient() {
             >
               #{concept.id}
             </button>
+            <button
+              type="button"
+              data-testid={`concept-delete-${concept.id}`}
+              aria-expanded={deletingConcept?.conceptId === concept.id}
+              title={
+                concept.exampleCount > 0
+                  ? `연결된 예제 ${concept.exampleCount}개를 먼저 전이한 뒤 제거할 수 있습니다`
+                  : `개념 #${concept.id} 중복 제거`
+              }
+              aria-label={`개념 #${concept.id} 제거`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setDeletingConcept((cur) =>
+                  cur?.conceptId === concept.id
+                    ? null
+                    : { conceptId: concept.id, unitId: chapter.unitId, reason: "" }
+                );
+              }}
+              className={`p-1 rounded-md border transition-colors ${
+                deletingConcept?.conceptId === concept.id
+                  ? "border-red-400/70 bg-red-500/20 text-red-200"
+                  : "border-red-500/35 text-red-300 hover:bg-red-500/10"
+              }`}
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
           </div>
         </div>
         {concept.statementHtml?.trim() && (
@@ -1235,15 +1688,16 @@ export default function ConceptExamplesClient() {
               type="button"
               data-testid={`concept-select-${concept.id}`}
               aria-pressed={isSel}
-              onClick={() =>
+              onClick={() => {
+                if (selectedId !== concept.id) setBatchTransfer(null);
                 setSelected({
                   concept,
                   trackId: track.id,
                   subjectName: subject.name,
                   chapterName: chapter.name,
                   chapterUnitId: chapter.unitId,
-                })
-              }
+                });
+              }}
               className={`px-2 py-1 rounded-lg border text-[11px] font-semibold ${
                 isSel
                   ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
@@ -1263,6 +1717,79 @@ export default function ConceptExamplesClient() {
             onCancel={() => setTransferOpenId(null)}
             onTransferred={(r) => handleTransferred(concept, r)}
           />
+        )}
+        {deletingConcept?.conceptId === concept.id && (
+          <div
+            data-testid={`concept-delete-panel-${concept.id}`}
+            className="rounded-lg border border-red-500/40 bg-red-950/35 p-2.5 space-y-2 text-[11px]"
+          >
+            <div className="font-semibold text-red-200">
+              중복 개념 제거 (#{concept.id})
+            </div>
+            {concept.exampleCount > 0 ? (
+              <>
+                <p className="text-red-200/90 leading-relaxed">
+                  연결된 예제 문제가 {concept.exampleCount}개 있어 바로 제거할 수 없습니다. 먼저 예제를 다른 개념이나 단원으로 전이한 뒤 다시 시도하세요.
+                </p>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    data-testid={`concept-delete-cancel-${concept.id}`}
+                    onClick={() => setDeletingConcept(null)}
+                    className="px-2 py-0.5 rounded-lg border border-white/15 text-gray-300 hover:text-white"
+                  >
+                    닫기
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-gray-300 leading-relaxed">
+                  MariaDB 원본 비활성화(`is_on=0`), KG 단원 연결 해제·숨김 처리, 캐시 전파를 진행합니다.
+                </p>
+                <input
+                  type="text"
+                  data-testid={`concept-delete-reason-${concept.id}`}
+                  value={deletingConcept.reason}
+                  disabled={deletingConcept.busy}
+                  onChange={(e) =>
+                    setDeletingConcept((cur) => (cur ? { ...cur, reason: e.target.value } : null))
+                  }
+                  placeholder="제거 사유 (선택) — 예: 중복 등록"
+                  maxLength={500}
+                  className="w-full rounded-lg border border-white/15 bg-black/45 px-2 py-1 text-[11px] text-gray-100 placeholder:text-gray-500 focus:border-red-400/60 focus:outline-none"
+                />
+                {deletingConcept.error && (
+                  <p
+                    data-testid={`concept-delete-error-${concept.id}`}
+                    className="text-red-300"
+                  >
+                    {deletingConcept.error}
+                  </p>
+                )}
+                <div className="flex items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    data-testid={`concept-delete-cancel-${concept.id}`}
+                    disabled={deletingConcept.busy}
+                    onClick={() => setDeletingConcept(null)}
+                    className="px-2 py-0.5 rounded-lg border border-white/15 text-gray-300 hover:text-white disabled:opacity-50"
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`concept-delete-submit-${concept.id}`}
+                    disabled={deletingConcept.busy}
+                    onClick={() => void confirmDeleteConcept(concept)}
+                    className="px-2.5 py-0.5 rounded-lg bg-red-600 text-white font-semibold hover:bg-red-500 disabled:opacity-50"
+                  >
+                    {deletingConcept.busy ? "제거 중…" : "제거 확인"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         )}
       </div>
     );
@@ -1353,20 +1880,107 @@ export default function ConceptExamplesClient() {
                                 const concepts = conceptsMap[chapter.unitId];
                                 const visible = concepts ? filterConceptsByOwner(concepts, filter) : [];
                                 return (
-                                  <div key={chapter.unitId}>
-                                    <button
-                                      type="button"
-                                      data-testid={`chapter-node-${chapter.unitId}`}
-                                      onClick={() => toggleChapter(chapter, track)}
-                                      className="flex items-center gap-1 text-xs text-gray-300 hover:text-white"
-                                    >
-                                      {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                                      <span>{chapter.name}</span>
-                                      <span className="text-[10px] text-gray-500">({chapter.conceptCount})</span>
-                                      {loadingUnits.has(chapter.unitId) && (
-                                        <Loader2 className="w-3 h-3 animate-spin" data-testid={`chapter-spinner-${chapter.unitId}`} />
+                                  <div key={chapter.unitId} className="space-y-1">
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        data-testid={`chapter-node-${chapter.unitId}`}
+                                        onClick={() => toggleChapter(chapter, track)}
+                                        className="flex items-center gap-1 text-xs text-gray-300 hover:text-white min-w-0"
+                                      >
+                                        {open ? <ChevronDown className="w-3.5 h-3.5 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 shrink-0" />}
+                                        <span className="truncate">{chapter.name}</span>
+                                        <span className="text-[10px] text-gray-500 shrink-0">({chapter.conceptCount})</span>
+                                        {loadingUnits.has(chapter.unitId) && (
+                                          <Loader2 className="w-3 h-3 animate-spin shrink-0" data-testid={`chapter-spinner-${chapter.unitId}`} />
+                                        )}
+                                      </button>
+                                      {!chapter.isExtra && (
+                                        <button
+                                          type="button"
+                                          data-testid={`chapter-rename-${chapter.unitId}`}
+                                          title="단원명 변경"
+                                          aria-label={`${chapter.name} 단원명 변경`}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setRenamingUnit((cur) =>
+                                              cur?.unitId === chapter.unitId
+                                                ? null
+                                                : {
+                                                    unitId: chapter.unitId,
+                                                    name: chapter.name,
+                                                    previousName: chapter.name,
+                                                    error: null,
+                                                  }
+                                            );
+                                          }}
+                                          className="p-0.5 rounded text-gray-500 hover:text-amber-300 hover:bg-white/10 shrink-0"
+                                        >
+                                          <Pencil className="w-3 h-3" />
+                                        </button>
                                       )}
-                                    </button>
+                                    </div>
+                                    {renamingUnit?.unitId === chapter.unitId && (
+                                      <div
+                                        data-testid={`chapter-rename-form-${chapter.unitId}`}
+                                        className="ml-4 rounded-lg border border-amber-500/35 bg-amber-950/25 p-2 space-y-1.5"
+                                      >
+                                        <div className="flex items-center gap-1">
+                                          <input
+                                            type="text"
+                                            data-testid={`chapter-rename-input-${chapter.unitId}`}
+                                            value={renamingUnit.name}
+                                            disabled={renamingUnit.busy}
+                                            maxLength={127}
+                                            onChange={(e) =>
+                                              setRenamingUnit((cur) =>
+                                                cur ? { ...cur, name: e.target.value, error: null } : null
+                                              )
+                                            }
+                                            onKeyDown={(e) => {
+                                              if (e.key === "Enter") {
+                                                e.preventDefault();
+                                                void submitUnitRename();
+                                              } else if (e.key === "Escape") {
+                                                e.preventDefault();
+                                                setRenamingUnit(null);
+                                              }
+                                            }}
+                                            className="flex-1 min-w-0 rounded border border-white/15 bg-black/50 px-2 py-1 text-[11px] text-white focus:border-amber-400/60 focus:outline-none"
+                                          />
+                                          <button
+                                            type="button"
+                                            data-testid={`chapter-rename-submit-${chapter.unitId}`}
+                                            disabled={
+                                              renamingUnit.busy ||
+                                              !renamingUnit.name.trim() ||
+                                              renamingUnit.name.trim() === renamingUnit.previousName
+                                            }
+                                            onClick={() => void submitUnitRename()}
+                                            className="px-2 py-1 rounded bg-amber-500 text-[10px] font-semibold text-black hover:bg-amber-400 disabled:opacity-45 shrink-0"
+                                          >
+                                            {renamingUnit.busy ? "저장 중…" : "저장"}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            data-testid={`chapter-rename-cancel-${chapter.unitId}`}
+                                            disabled={renamingUnit.busy}
+                                            onClick={() => setRenamingUnit(null)}
+                                            className="px-1.5 py-1 rounded border border-white/15 text-[10px] text-gray-300 hover:text-white shrink-0"
+                                          >
+                                            취소
+                                          </button>
+                                        </div>
+                                        {renamingUnit.error && (
+                                          <p
+                                            data-testid={`chapter-rename-error-${chapter.unitId}`}
+                                            className="text-[10px] text-red-300"
+                                          >
+                                            {renamingUnit.error}
+                                          </p>
+                                        )}
+                                      </div>
+                                    )}
                                     {open && (
                                       <div className="ml-4 mt-1.5 space-y-2">
                                         {unitErrors[chapter.unitId] && (
@@ -1413,6 +2027,16 @@ export default function ConceptExamplesClient() {
                       예제 {exState.problems.length}개
                     </span>
                   )}
+                  {exState && !exState.error && exState.problems.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="center-select-all-transfer"
+                      onClick={toggleAllBatchExamples}
+                      className="ml-auto px-2 py-0.5 rounded-lg border border-violet-500/35 text-[10px] font-semibold text-violet-200 hover:bg-violet-500/15"
+                    >
+                      {allExamplesSelected ? "선택 해제" : "전체 선택"}
+                    </button>
+                  )}
                 </div>
               </header>
               {exLoading && <p className="text-xs text-gray-400">문제 목록을 불러오는 중입니다…</p>}
@@ -1426,6 +2050,8 @@ export default function ConceptExamplesClient() {
                   problem={p}
                   index={i}
                   conceptId={selected.concept.id}
+                  selectedForTransfer={batchExampleSet.has(p.id)}
+                  onToggleTransferSelect={() => toggleBatchExample(p.id)}
                   onTransferred={handleProblemTransferred}
                   onTransferredToUnit={handleProblemTransferredToUnit}
                 />
@@ -1449,16 +2075,28 @@ export default function ConceptExamplesClient() {
                   </span>
                 )}
               </div>
-              {activeImported && (
-                <button
-                  type="button"
-                  data-testid="clear-imported-candidates"
-                  onClick={() => setImportedCandidates(null)}
-                  className="shrink-0 px-2 py-0.5 rounded-lg border border-white/10 text-[10px] text-gray-300 hover:text-white"
-                >
-                  단원 문제 보기
-                </button>
-              )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {selected && transferableCandidates.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="candidates-select-all-transfer"
+                    onClick={toggleAllBatchCandidates}
+                    className="px-2 py-0.5 rounded-lg border border-violet-500/35 text-[10px] font-semibold text-violet-200 hover:bg-violet-500/15"
+                  >
+                    {allCandidatesSelected ? "선택 해제" : "전체 선택"}
+                  </button>
+                )}
+                {activeImported && (
+                  <button
+                    type="button"
+                    data-testid="clear-imported-candidates"
+                    onClick={() => setImportedCandidates(null)}
+                    className="px-2 py-0.5 rounded-lg border border-white/10 text-[10px] text-gray-300 hover:text-white"
+                  >
+                    단원 문제 보기
+                  </button>
+                )}
+              </div>
             </div>
             {!selected && <p className="text-xs text-gray-400">개념을 선택하면 후보 문제가 표시됩니다</p>}
             {candLoading && <p className="text-xs text-gray-400">후보 문제를 불러오는 중입니다…</p>}
@@ -1470,17 +2108,32 @@ export default function ConceptExamplesClient() {
                 const hasSol = Boolean(p.solutionHtml?.trim() || p.answerHtml?.trim());
                 const solOpen = openCandidateSolutions.has(p.id);
                 const mathWarnings = activeImported?.warningsByProblemId[p.id];
+                const isTransferableCandidate = p.id > 0 && p.relationKind !== "imported";
+                const isCandSelectedForTransfer =
+                  isTransferableCandidate && batchCandidateSet.has(p.id);
                 return (
                   <div
                     key={p.id}
                     data-testid={`candidate-problem-${p.id}`}
-                    className={`rounded-lg border p-2 space-y-1.5 ${
-                      activeImported
-                        ? "border-emerald-500/25 bg-emerald-500/[0.04]"
-                        : "border-white/10 bg-white/[0.03]"
+                    className={`rounded-lg border p-2 space-y-1.5 transition-colors ${
+                      isCandSelectedForTransfer
+                        ? "border-violet-400/60 bg-violet-500/[0.08]"
+                        : activeImported
+                          ? "border-emerald-500/25 bg-emerald-500/[0.04]"
+                          : "border-white/10 bg-white/[0.03]"
                     }`}
                   >
                     <div className="flex items-center gap-1.5 text-[11px]">
+                      {isTransferableCandidate && (
+                        <input
+                          type="checkbox"
+                          data-testid={`select-transfer-candidate-${p.id}`}
+                          aria-label={`후보 #${p.externalId} 일괄 전이 선택`}
+                          checked={isCandSelectedForTransfer}
+                          onChange={() => toggleBatchCandidate(p.id)}
+                          className="h-3.5 w-3.5 rounded accent-violet-500 cursor-pointer shrink-0"
+                        />
+                      )}
                       <span className="font-mono text-gray-400">{p.externalId}</span>
                       <span className="text-gray-300">{getSectionLabel(p.sectionType, p.sectionLabel)}</span>
                       {mathWarnings && mathWarnings.length > 0 && (
@@ -1673,6 +2326,26 @@ export default function ConceptExamplesClient() {
           </div>
         </section>
       </div>
+
+      {selected && (
+        <ConceptTransferDock
+          open={batchPanelOpen}
+          fromConceptId={selected.concept.id}
+          fromUnitId={selected.chapterUnitId}
+          selectedExamples={selectedDockExamples}
+          selectedCandidates={selectedDockCandidates}
+          onToggleOpen={toggleDockOpen}
+          onClose={closeDock}
+          onRemoveExample={toggleBatchExample}
+          onRemoveCandidate={toggleBatchCandidate}
+          onClearAll={() =>
+            setBatchTransfer((cur) =>
+              cur ? { ...cur, exampleIds: [], candidateIds: [] } : null
+            )
+          }
+          onBatchTransferred={handleBatchTransferred}
+        />
+      )}
 
       {editingConcept && (
         <ConceptFormModal

@@ -18,7 +18,7 @@ interface Props {
 }
 
 /** 저장은 됐지만 Redis 캐시에 반영되지 않았을 때 덧붙일 안내. 정상이면 빈 문자열. */
-export function cacheNotice({ cacheStatus }: ConceptSaveResponse): string {
+export function cacheNotice({ cacheStatus }: Pick<ConceptSaveResponse, "cacheStatus">): string {
   if (cacheStatus === "memory") return " Redis에 연결되지 않아 이 서버의 메모리에만 캐시했습니다. Redis 연결 뒤 Cache KG를 눌러 주세요.";
   if (cacheStatus === "failed") return " 캐시에는 저장하지 못했습니다. Cache KG를 눌러 주세요.";
   return "";

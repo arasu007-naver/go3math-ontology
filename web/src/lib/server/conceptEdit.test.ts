@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type pg from "pg";
+import type { MariaDbWritePool } from "./legacyWriteDb.ts";
 import { TEXTBOOK_WRITER } from "../textbookSource.ts";
-import { ConceptEditError, createConcept, getConceptSource, updateConcept, type ConceptEditDeps } from "./conceptEdit.ts";
+import {
+  ConceptEditError,
+  createConcept,
+  deleteConcept,
+  getConceptSource,
+  updateConcept,
+  type ConceptDeleteDeps,
+  type ConceptEditDeps,
+} from "./conceptEdit.ts";
 
 type Opts = { kgFail?: string; row?: Record<string, unknown> | null; affected?: number; syncError?: string; moveError?: string; cacheError?: string };
 
@@ -153,4 +163,168 @@ test("캐시 갱신이 실패해도 저장은 유지하고 failed 로 알린다"
   const r = await createConcept(draft, setup({ cacheError: "x" }).deps);
   assert.deepEqual([r.ok, r.cacheStatus], [true, "failed"]);
   assert.equal((await createConcept(draft, setup().deps)).cacheStatus, "redis");
+});
+
+function setupDelete(o: {
+  conceptRow?: Record<string, unknown> | null;
+  activeExamples?: number;
+  activeEdgeIds?: number[];
+  collision?: boolean;
+  mariaRow?: Record<string, unknown> | null;
+  mariaError?: string;
+} = {}) {
+  const order: string[] = [];
+  const pgQueries: { sql: string; params?: unknown[] }[] = [];
+  const mariaQueries: { sql: string; params?: unknown[] }[] = [];
+  const logs: unknown[] = [];
+  const cacheCalls: { conceptId: number; chapters: unknown[] }[] = [];
+
+  const conceptRow =
+    o.conceptRow === undefined
+      ? { id: 3054, source_id: 1706, title: "다항식의 유클리드 호제법", written_by: "concept-form:u" }
+      : o.conceptRow;
+
+  const db = {
+    async connect() {
+      return {
+        release() {},
+        async query(sql: string, params?: unknown[]) {
+          const q = sql.trim();
+          pgQueries.push({ sql: q, params });
+          if (q === "BEGIN" || q === "COMMIT" || q === "ROLLBACK") {
+            order.push(`pg:${q}`);
+            return { rows: [] };
+          }
+          if (q.startsWith("SELECT * FROM kg.math_concepts")) {
+            return { rows: conceptRow ? [conceptRow] : [] };
+          }
+          if (q.includes("FROM kg.problem_concept_edges")) {
+            return { rows: [{ n: o.activeExamples ?? 0 }] };
+          }
+          if (q.includes("FROM kg.concept_unit_edges")) {
+            return { rows: (o.activeEdgeIds ?? [701]).map((id) => ({ id })) };
+          }
+          if (q.includes("SELECT 1 FROM kg.math_concepts WHERE source_id")) {
+            return { rows: o.collision ? [{ "?column?": 1 }] : [] };
+          }
+          if (q.includes("MIN(source_id)")) {
+            return { rows: [{ min_id: -150000 }] };
+          }
+          if (q.startsWith("UPDATE kg.concept_unit_edges")) {
+            order.push("pg:edges");
+            return { rows: [] };
+          }
+          if (q.startsWith("UPDATE kg.concept_unit_orders")) {
+            order.push("pg:orders");
+            return { rows: [] };
+          }
+          if (q.startsWith("UPDATE kg.math_concepts")) {
+            order.push("pg:hide");
+            return { rows: [] };
+          }
+          return { rows: [] };
+        },
+      };
+    },
+  } as unknown as pg.Pool;
+
+  const maria: MariaDbWritePool = {
+    async getConnection() {
+      return {
+        release() {},
+        async query(sql: string, params?: unknown[]): Promise<[unknown, unknown?]> {
+          const q = sql.trim();
+          mariaQueries.push({ sql: q, params });
+          if (q === "BEGIN" || q === "COMMIT" || q === "ROLLBACK") {
+            order.push(`maria:${q}`);
+            return [[], undefined];
+          }
+          if (q.startsWith("SELECT id, raw_title, is_on")) {
+            return [o.mariaRow === undefined ? [{ id: 1706, raw_title: "유클리드", is_on: 1 }] : o.mariaRow ? [o.mariaRow] : [], undefined];
+          }
+          if (q.startsWith("UPDATE math_concepts")) {
+            if (o.mariaError) throw new Error(o.mariaError);
+            order.push("maria:is_on=0");
+            return [{ affectedRows: 1 }, undefined];
+          }
+          return [[], undefined];
+        },
+      };
+    },
+  };
+
+  const deps: ConceptDeleteDeps = {
+    db,
+    maria,
+    fetchAffectedChapters: async () => [{ track: "high", unitId: "L4-HCM1-02" }],
+    refreshDeleteCache: async (conceptId, chapters) => {
+      order.push("cache");
+      cacheCalls.push({ conceptId, chapters });
+      return "redis";
+    },
+    writeLog: async (e) => {
+      order.push("log");
+      logs.push(e);
+    },
+  };
+
+  return { deps, order, pgQueries, mariaQueries, logs, cacheCalls };
+}
+
+test("중복 개념 제거: MariaDB is_on=0 선반영 → PG 단원엣지 해제·순서 정리·source_id 숨김 → 캐시 전파 → 백업 로그", async () => {
+  const ctx = setupDelete();
+  const res = await deleteConcept(
+    { conceptId: 3054, reason: "중복 등록", actor: "op@qoolla.com" },
+    ctx.deps
+  );
+
+  assert.equal(res.ok, true);
+  assert.equal(res.conceptId, 3054);
+  assert.equal(res.legacyConceptId, 1706);
+  assert.equal(res.previousSourceId, 1706);
+  assert.equal(res.hiddenSourceId, -1706);
+  assert.equal(res.cacheStatus, "redis");
+  assert.deepEqual(res.affectedChapters, [{ track: "high", unitId: "L4-HCM1-02" }]);
+
+  assert.ok(ctx.order.indexOf("maria:is_on=0") < ctx.order.indexOf("pg:hide"));
+  assert.ok(ctx.order.indexOf("maria:COMMIT") < ctx.order.indexOf("pg:COMMIT"));
+  assert.ok(ctx.order.indexOf("pg:COMMIT") < ctx.order.indexOf("cache"));
+  assert.equal(ctx.cacheCalls.length, 1);
+  assert.deepEqual(ctx.cacheCalls[0].chapters, [{ track: "high", unitId: "L4-HCM1-02" }]);
+  assert.equal(ctx.logs.length, 1);
+});
+
+test("중복 개념 제거: -source_id 충돌 시 빈 음수 대역(-150001) 할당", async () => {
+  const ctx = setupDelete({ collision: true });
+  const res = await deleteConcept({ conceptId: 3054, actor: "op" }, ctx.deps);
+  assert.equal(res.hiddenSourceId, -150001);
+});
+
+test("중복 개념 제거 차단: 예제 연결 있으면 409, 없는 개념 404, 이미 숨김 409, MariaDB 오류 시 롤백", async () => {
+  const hasEx = setupDelete({ activeExamples: 2 });
+  await assert.rejects(
+    deleteConcept({ conceptId: 3053, actor: "op" }, hasEx.deps),
+    (e: unknown) => status(409)(e) && /2개/.test((e as Error).message)
+  );
+  assert.equal(hasEx.mariaQueries.length, 0);
+  assert.ok(hasEx.order.includes("pg:ROLLBACK"));
+
+  await assert.rejects(
+    deleteConcept({ conceptId: 9999, actor: "op" }, setupDelete({ conceptRow: null }).deps),
+    status(404)
+  );
+
+  await assert.rejects(
+    deleteConcept({ conceptId: 3052, actor: "op" }, setupDelete({ conceptRow: { id: 3052, source_id: -1704, title: "숨김" } }).deps),
+    status(409)
+  );
+
+  const mFail = setupDelete({ mariaError: "MariaDB write failed" });
+  await assert.rejects(
+    deleteConcept({ conceptId: 3054, actor: "op" }, mFail.deps),
+    /MariaDB write failed/
+  );
+  assert.ok(mFail.order.includes("maria:ROLLBACK"));
+  assert.ok(mFail.order.includes("pg:ROLLBACK"));
+  assert.ok(!mFail.order.includes("pg:COMMIT"));
 });

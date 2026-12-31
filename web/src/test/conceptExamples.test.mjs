@@ -189,7 +189,7 @@ test("개념 이전: 버튼 순서, 패널 토글, 기타 단원 제외, 제출/
   };
   await open();
   const btns = [...q("concept-card-1").querySelectorAll("button")].map((b) => b.getAttribute("data-testid"));
-  assert.deepEqual(btns, ["concept-up-1", "concept-sync-1", "concept-id-copy-1", "concept-edit-1", "concept-transfer-1", "concept-fix-1", "concept-select-1"]);
+  assert.deepEqual(btns, ["concept-up-1", "concept-sync-1", "concept-id-copy-1", "concept-delete-1", "concept-edit-1", "concept-transfer-1", "concept-fix-1", "concept-select-1"]);
   await click("concept-transfer-1");
   assert.ok(q("concept-transfer-panel-1"));
   assert.equal(q("concept-transfer-1").getAttribute("aria-expanded"), "true");
@@ -1616,6 +1616,341 @@ test("개념 수정: 불러온 값 표시, 바뀐 칸만 전송, KG 실패 시 �
   } finally {
     globalThis.fetch = savedFetch;
     concepts = savedConcepts;
+    await unmount();
+  }
+});
+
+test("일괄 개념 전이 Dock: 오른쪽 중앙 핸들바 표시, 예제 + 후보 혼합 선택 후 하나의 대상 개념으로 일괄 전이", async () => {
+  const savedFetch = globalThis.fetch;
+  const savedExHandler = exHandler;
+  const batchPosts = [];
+  let movedDone = false;
+  exHandler = async (id) => ({
+    problems: id === 2 ? (movedDone ? [] : [prob(100)]) : [],
+  });
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/chapter-questions") && movedDone) {
+      return new Response(JSON.stringify({ problems: [prob(100)] }));
+    }
+    if (url === "/api/math-ontology/problem-batch-transfer") {
+      const body = JSON.parse(init.body);
+      batchPosts.push(body);
+      movedDone = true;
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          totalCount: 3,
+          movedCount: 3,
+          mergedCount: 0,
+          transferredExampleIds: [100],
+          transferredCandidateIds: [101, 102],
+          target: { kind: "concept", conceptId: 1, conceptTitle: "개념1", exampleCount: 3 },
+          fromConceptId: 2,
+          fromConceptExampleCount: 0,
+          fromUnitId: "u1",
+        })
+      );
+    }
+    return savedFetch(url, init);
+  };
+  try {
+    await open();
+    // 개념 미선택 시 Dock 미표시
+    assert.equal(q("concept-transfer-dock"), null);
+
+    await click("concept-select-2");
+    // 옵션 1: 개념 선택 후 0개여도 오른쪽 중앙 핸들바는 항상 표시, 배지는 없음
+    assert.ok(q("concept-transfer-dock-handle"));
+    assert.equal(q("concept-transfer-dock-badge"), null);
+    assert.equal(q("concept-transfer-dock-panel"), null);
+
+    // 0개 상태에서 핸들바 클릭 시 안내 표시, Esc로 닫힘
+    await click("concept-transfer-dock-handle");
+    assert.ok(q("concept-transfer-dock-empty"));
+    await act(async () => {
+      dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    await settle();
+    assert.equal(q("concept-transfer-dock-panel"), null);
+
+    // 후보 101을 먼저 골라낸 뒤, 예제 100 + 후보 101·102를 함께 일괄 전이 선택
+    await click("pick-problem-101");
+    assert.equal(q("picked-count").textContent, "골라낸 문제 1개");
+
+    await click("select-transfer-example-100");
+    await click("select-transfer-candidate-101");
+    await click("select-transfer-candidate-102");
+    assert.equal(q("concept-transfer-dock-badge").textContent, "3");
+
+    // 핸들바로 Dock 열기 -> 칩 표시 + 배치 전이 패널 표시
+    await click("concept-transfer-dock-handle");
+    assert.ok(q("concept-transfer-dock-panel"));
+    assert.ok(q("dock-chip-example-100"));
+    assert.ok(q("dock-chip-candidate-101"));
+    assert.ok(q("dock-chip-candidate-102"));
+    assert.match(q("batch-transfer-count").textContent, /3개/);
+    assert.ok(q("transfer-panel-batch"));
+
+    // 예제 100이 포함되어 있으므로 현재 개념 #2는 선택 불가, 대상 개념 #1은 선택 가능
+    assert.equal(q("transfer-target-concept-2").disabled, true);
+    assert.equal(q("transfer-target-concept-1").disabled, false);
+
+    await click("transfer-target-concept-1");
+    await setVal(
+      q("transfer-reason-input-batch"),
+      "동일 유형 일괄 이동",
+      dom.window.HTMLInputElement.prototype,
+      "input"
+    );
+    assert.match(q("transfer-submit-batch").textContent, /3개 개념 전이/);
+
+    await click("transfer-submit-batch");
+    assert.equal(batchPosts.length, 1);
+    assert.deepEqual(batchPosts[0], {
+      exampleProblemIds: [100],
+      candidateProblemIds: [101, 102],
+      fromConceptId: 2,
+      fromUnitId: "u1",
+      target: { kind: "concept", conceptId: 1 },
+      reason: "동일 유형 일괄 이동",
+    });
+
+    assert.equal(q("concept-transfer-dock-panel"), null, "전이 완료 후 Dock이 자동으로 접힌다");
+    assert.equal(q("concept-transfer-dock-badge"), null, "선택 개수 배지가 초기화된다");
+    assert.equal(q("center-problem-card-100"), null, "전이된 예제가 가운데 목록에서 빠진다");
+    assert.equal(q("candidate-problem-101"), null, "전이된 후보 101이 후보 목록에서 빠진다");
+    assert.equal(q("candidate-problem-102"), null, "전이된 후보 102가 후보 목록에서 빠진다");
+    assert.equal(q("picked-count").textContent, "골라낸 문제 0개", "골라낸 목록에서도 전이된 후보가 빠진다");
+    assert.match(q("concept-card-1").textContent, /예제 3/);
+    assert.match(q("concept-card-2").textContent, /예제 0/);
+    assert.match(
+      q("concept-examples-toast").textContent,
+      /문제 3개\(예제 1 · 후보 2\)를 '개념1' 개념으로 전이했습니다\./
+    );
+  } finally {
+    exHandler = savedExHandler;
+    globalThis.fetch = savedFetch;
+    await unmount();
+  }
+});
+
+test("일괄 개념 전이 Dock: 전체 선택·칩 개별 해제·개념 전환 시 초기화·단원 일괄 할당", async () => {
+  const savedFetch = globalThis.fetch;
+  const savedExHandler = exHandler;
+  const batchPosts = [];
+  let movedUnit = false;
+  exHandler = async (id) => ({
+    problems: id === 2 ? (movedUnit ? [] : [prob(100)]) : [],
+  });
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/chapter-questions") && movedUnit) {
+      return new Response(JSON.stringify({ problems: [] }));
+    }
+    if (url === "/api/math-ontology/problem-batch-transfer") {
+      batchPosts.push(JSON.parse(init.body));
+      movedUnit = true;
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          totalCount: 2,
+          movedCount: 1,
+          mergedCount: 1,
+          transferredExampleIds: [100],
+          transferredCandidateIds: [101],
+          target: { kind: "unit", unitId: "hu1", unitName: "고등단원1", subjectName: "수학 I", problemCount: 5 },
+          fromConceptId: 2,
+          fromConceptExampleCount: 0,
+          fromUnitId: "u1",
+        })
+      );
+    }
+    return savedFetch(url, init);
+  };
+  try {
+    await open();
+    await click("concept-select-2");
+
+    // 전체 선택 버튼으로 예제 전체(100) + 후보 전체(100,101,102) 선택 -> 고유 3개
+    await click("center-select-all-transfer");
+    await click("candidates-select-all-transfer");
+    assert.equal(q("concept-transfer-dock-badge").textContent, "3");
+
+    // 다른 개념으로 바꾸면 이전 선택이 초기화된다
+    await click("concept-select-1");
+    assert.equal(q("concept-transfer-dock-badge"), null);
+    assert.equal(q("concept-transfer-dock-panel"), null);
+
+    // 다시 개념 2로 돌아와 예제 100 + 후보 101·102 선택 후 Dock에서 후보 102만 칩으로 해제
+    await click("concept-select-2");
+    await click("select-transfer-example-100");
+    await click("select-transfer-candidate-101");
+    await click("select-transfer-candidate-102");
+    await click("concept-transfer-dock-handle");
+    await click("dock-chip-remove-candidate-102");
+    assert.equal(q("concept-transfer-dock-badge").textContent, "2");
+
+    await click("transfer-tab-unit-batch");
+
+    // 기본 과정 u1은 후보 101이 포함되어 있으므로 현재 단원 disabled
+    await setSelect(q("transfer-unit-track-batch"), "basic");
+    await settle();
+    assert.equal(q("transfer-target-unit-u1").disabled, true);
+
+    // 고등학교 과정 hu1 선택 후 일괄 단원 할당
+    await setSelect(q("transfer-unit-track-batch"), "high");
+    await settle();
+    await click("transfer-target-unit-hu1");
+    assert.match(q("transfer-submit-batch").textContent, /2개 단원에 할당/);
+    await click("transfer-submit-batch");
+
+    assert.equal(batchPosts.length, 1);
+    assert.deepEqual(batchPosts[0], {
+      exampleProblemIds: [100],
+      candidateProblemIds: [101],
+      fromConceptId: 2,
+      fromUnitId: "u1",
+      target: { kind: "unit", unitId: "hu1" },
+    });
+    assert.equal(q("concept-transfer-dock-panel"), null);
+    assert.equal(q("concept-transfer-dock-badge"), null);
+    assert.match(
+      q("concept-examples-toast").textContent,
+      /문제 2개\(예제 1 · 후보 1\)를 수학 I 고등단원1 단원으로 전이했습니다\. \(병합 1건 포함\)/
+    );
+  } finally {
+    exHandler = savedExHandler;
+    globalThis.fetch = savedFetch;
+    await unmount();
+  }
+});
+
+test("단원명 변경: 인라인 편집·PATCH 전송·트리/선택 헤더 즉시 갱신, 오류 시 폼 유지, 기타(:extra) 단원은 버튼 없음", async () => {
+  const savedFetch = globalThis.fetch;
+  const patches = [];
+  let failNext = true;
+  const TREE_EXTRA = {
+    tracks: [{
+      id: "basic", name: "기본 과정", subtitle: "", subjects: [{
+        id: "s1", name: "식과 계산", order: 1, chapters: [
+          { id: "c1", unitId: "u1", trackId: "basic", name: "다항식의 곱셈과 인수분해", order: 1, conceptCount: 2, chapterProblemCount: 3 },
+          { id: "c2", unitId: "s1:extra", trackId: "basic", name: "기타", order: 99, conceptCount: 0, chapterProblemCount: 0, isExtra: true },
+        ],
+      }],
+    }],
+  };
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/tree")) return new Response(JSON.stringify(TREE_EXTRA));
+    if (url === "/api/math-ontology/unit" && init?.method === "PATCH") {
+      const body = JSON.parse(init.body);
+      patches.push(body);
+      if (failNext) {
+        failNext = false;
+        return new Response(JSON.stringify({ error: "단원명 변경 실패 테스트" }), { status: 500 });
+      }
+      return new Response(JSON.stringify({
+        ok: true,
+        unitId: body.unitId,
+        previousName: "다항식의 곱셈과 인수분해",
+        name: body.name,
+        changed: true,
+        mariaChapterIds: [],
+        cacheStatus: "redis",
+      }));
+    }
+    return savedFetch(url, init);
+  };
+  try {
+    await mount();
+    await clickEl([...document.querySelectorAll("button")].find((b) => b.textContent === "기본 과정"));
+    await clickEl([...document.querySelectorAll("button")].find((b) => b.textContent === "식과 계산"));
+    await click("chapter-node-u1");
+    await click("concept-select-1");
+
+    assert.ok(q("chapter-rename-u1"));
+    assert.equal(q("chapter-rename-s1:extra"), null, "기타(:extra) 단원은 이름 변경 버튼이 없다");
+
+    await click("chapter-rename-u1");
+    assert.equal(q("chapter-rename-input-u1").value, "다항식의 곱셈과 인수분해");
+    assert.equal(q("chapter-rename-submit-u1").disabled, true, "변경 전에는 저장 비활성");
+
+    await setVal(
+      q("chapter-rename-input-u1"),
+      "곱셈공식과 인수분해",
+      dom.window.HTMLInputElement.prototype,
+      "input"
+    );
+    assert.equal(q("chapter-rename-submit-u1").disabled, false);
+
+    // 1차 실패: 인라인 에러 표시, 폼 유지
+    await click("chapter-rename-submit-u1");
+    assert.match(q("chapter-rename-error-u1").textContent, /단원명 변경 실패 테스트/);
+    assert.ok(q("chapter-rename-form-u1"));
+
+    // 2차 성공: 트리 라벨 + 선택 개념 헤더 + 토스트 반영
+    await click("chapter-rename-submit-u1");
+    assert.deepEqual(patches[1], { unitId: "u1", name: "곱셈공식과 인수분해" });
+    assert.equal(q("chapter-rename-form-u1"), null);
+    assert.match(q("chapter-node-u1").textContent, /곱셈공식과 인수분해/);
+    assert.match(q("concept-examples-center").textContent, /곱셈공식과 인수분해/);
+    assert.match(
+      q("concept-examples-toast").textContent,
+      /단원명을 '다항식의 곱셈과 인수분해' → '곱셈공식과 인수분해'\(으\)로 변경했습니다\./
+    );
+  } finally {
+    globalThis.fetch = savedFetch;
+    await unmount();
+  }
+});
+
+test("중복 개념 제거: 예제 있는 개념은 차단 안내, 예제 0개 개념은 확인 후 DELETE·목록/선택 해제·토스트", async () => {
+  const savedFetch = globalThis.fetch;
+  const deletes = [];
+  globalThis.fetch = async (url, init) => {
+    if (url === "/api/math-ontology/concept" && init?.method === "DELETE") {
+      const body = JSON.parse(init.body);
+      deletes.push(body);
+      return new Response(JSON.stringify({
+        ok: true,
+        conceptId: body.conceptId,
+        legacyConceptId: 1,
+        previousSourceId: 1,
+        hiddenSourceId: -1,
+        title: "개념1",
+        affectedChapters: [{ track: "basic", unitId: "u1" }],
+        cacheStatus: "redis",
+      }));
+    }
+    return savedFetch(url, init);
+  };
+  try {
+    await open();
+
+    // 개념 2는 exampleCount = 1 이므로 제거 확인 버튼이 없고 안내만 표시
+    await click("concept-delete-2");
+    assert.ok(q("concept-delete-panel-2"));
+    assert.match(q("concept-delete-panel-2").textContent, /연결된 예제 문제가 1개/);
+    assert.equal(q("concept-delete-submit-2"), null);
+    await click("concept-delete-cancel-2");
+    assert.equal(q("concept-delete-panel-2"), null);
+
+    // 개념 1(exampleCount = 0) 선택 후 제거 진행
+    await click("concept-select-1");
+    await click("concept-delete-1");
+    assert.ok(q("concept-delete-panel-1"));
+    await setVal(
+      q("concept-delete-reason-1"),
+      "중복 등록",
+      dom.window.HTMLInputElement.prototype,
+      "input"
+    );
+    await click("concept-delete-submit-1");
+
+    assert.deepEqual(deletes, [{ conceptId: 1, reason: "중복 등록" }]);
+    assert.equal(q("concept-card-1"), null, "제거된 개념 카드가 목록에서 사라진다");
+    assert.match(q("concept-examples-center").textContent, /왼쪽에서 개념을 선택하세요/, "선택된 개념이 제거되면 선택 해제된다");
+    assert.match(q("concept-examples-toast").textContent, /개념 #1 "개념1"을\(를\) 제거했습니다\./);
+  } finally {
+    globalThis.fetch = savedFetch;
     await unmount();
   }
 });

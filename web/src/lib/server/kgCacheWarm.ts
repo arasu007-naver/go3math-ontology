@@ -12,6 +12,7 @@ import {
 import {
   basicConceptExclusionSql,
   getChapterConcepts,
+  getChapterQuestions,
   getMathOntologyTree,
   normalizeConceptRow,
   normalizeProblemRow,
@@ -540,7 +541,7 @@ async function fetchConceptProblemsForCache(
   });
 }
 
-async function fetchAffectedChaptersForConcepts(
+export async function fetchAffectedChaptersForConcepts(
   conceptIds: number[]
 ): Promise<AffectedChapterRef[]> {
   if (conceptIds.length === 0) return [];
@@ -833,6 +834,184 @@ export async function propagateConceptSyncToCache(
       clearedSearchKeys: 0,
       affectedChapters: [],
       concept: null,
+    };
+  }
+}
+
+export interface UnitRenameCacheResult {
+  mode: "targeted" | "invalidated";
+  backend: KgCacheBackend;
+  version: number;
+  updatedKeys: number;
+  clearedSearchKeys: number;
+}
+
+export interface UnitRenameCacheDeps {
+  cache?: KgCacheInstance;
+  fetchTree?: () => Promise<OntologyTreeResponse>;
+  fetchChapterQuestions?: (unitId: string) => Promise<ChapterQuestionsResponse | null>;
+}
+
+// 단원명 변경 후 ontology:tree 및 해당 단원의 ontology:chapter-questions:{unitId}를 현재 버전에 즉시 전파하고
+// 검색 캐시(ontology:search:*)를 비운다. 실패 시 전체 무효화로 폴백한다.
+export async function propagateUnitRenameToCache(
+  input: { unitId: string },
+  deps?: UnitRenameCacheDeps
+): Promise<UnitRenameCacheResult> {
+  const cache = deps?.cache ?? getKgCache();
+  const loadTree = deps?.fetchTree ?? getMathOntologyTree;
+  const loadQuestions =
+    deps?.fetchChapterQuestions ?? ((uid: string) => getChapterQuestions(uid, 0));
+
+  try {
+    const version = await cache.getVersion();
+    const [tree, chapterQuestions] = await Promise.all([
+      loadTree(),
+      loadQuestions(input.unitId),
+    ]);
+
+    const entries: { logicalKey: string; value: unknown; ttlSec: number }[] = [
+      { logicalKey: kgCacheKeys.tree(), value: tree, ttlSec: NO_TTL_SEC },
+    ];
+    if (chapterQuestions) {
+      entries.push({
+        logicalKey: kgCacheKeys.chapterQuestions(input.unitId),
+        value: chapterQuestions,
+        ttlSec: NO_TTL_SEC,
+      });
+    }
+
+    const { written, backend } = await cache.setBatchAtVersion(version, entries);
+    const clearedSearchKeys = await cache.deleteByLogicalPattern(
+      version,
+      "ontology:search:*"
+    );
+
+    return {
+      mode: "targeted",
+      backend,
+      version,
+      updatedKeys: written,
+      clearedSearchKeys,
+    };
+  } catch (err) {
+    if (process.env.NODE_ENV !== "test") {
+      console.warn(
+        "[kgCache] Targeted unit rename propagation failed, falling back to full invalidation:",
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+    const nextVer = await cache.invalidate().catch(() => 0);
+    return {
+      mode: "invalidated",
+      backend: cache.backend,
+      version: nextVer,
+      updatedKeys: 0,
+      clearedSearchKeys: 0,
+    };
+  }
+}
+
+export interface ConceptDeleteCacheInput {
+  conceptId: number;
+  affectedChapters: AffectedChapterRef[];
+}
+
+export interface ConceptDeleteCacheResult {
+  mode: "targeted" | "invalidated";
+  backend: KgCacheBackend;
+  version: number;
+  updatedKeys: number;
+  clearedSearchKeys: number;
+  affectedChapters: AffectedChapterRef[];
+}
+
+export interface ConceptDeleteCacheDeps {
+  cache?: KgCacheInstance;
+  fetchTree?: () => Promise<OntologyTreeResponse>;
+  fetchChapterConcepts?: (
+    unitId: string,
+    track: "basic" | "high"
+  ) => Promise<OntologyConceptDTO[]>;
+}
+
+// 중복 개념 제거 후 사전 수집한 단원의 chapter-concepts 와 ontology:tree 를 현재 버전에 즉시 전파하고
+// 해당 개념의 concept-problems 및 검색 캐시를 정리한다.
+export async function propagateConceptDeleteToCache(
+  input: ConceptDeleteCacheInput,
+  deps?: ConceptDeleteCacheDeps
+): Promise<ConceptDeleteCacheResult> {
+  const cache = deps?.cache ?? getKgCache();
+  const loadTree = deps?.fetchTree ?? getMathOntologyTree;
+  const loadChapterConcepts = deps?.fetchChapterConcepts ?? getChapterConcepts;
+
+  try {
+    const version = await cache.getVersion();
+    const seen = new Set<string>();
+    const affectedChapters: AffectedChapterRef[] = [];
+    for (const ch of input.affectedChapters) {
+      const key = `${ch.track}:${ch.unitId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      affectedChapters.push(ch);
+    }
+
+    const [tree, chapterPayloads] = await Promise.all([
+      loadTree(),
+      Promise.all(
+        affectedChapters.map(async (ch) => ({
+          ...ch,
+          concepts: await loadChapterConcepts(ch.unitId, ch.track),
+        }))
+      ),
+    ]);
+
+    const entries: { logicalKey: string; value: unknown; ttlSec: number }[] = [
+      { logicalKey: kgCacheKeys.tree(), value: tree, ttlSec: NO_TTL_SEC },
+      ...chapterPayloads.map((ch) => ({
+        logicalKey: kgCacheKeys.chapterConcepts(ch.track, ch.unitId),
+        value: {
+          unitId: ch.unitId,
+          track: ch.track,
+          total: ch.concepts.length,
+          concepts: ch.concepts,
+        },
+        ttlSec: NO_TTL_SEC,
+      })),
+    ];
+
+    const { written, backend } = await cache.setBatchAtVersion(version, entries);
+    const clearedSearchKeys = await cache.deleteByLogicalPattern(
+      version,
+      "ontology:search:*"
+    );
+    await cache
+      .deleteByLogicalPattern(version, kgCacheKeys.conceptProblems(input.conceptId))
+      .catch(() => 0);
+
+    return {
+      mode: "targeted",
+      backend,
+      version,
+      updatedKeys: written,
+      clearedSearchKeys,
+      affectedChapters,
+    };
+  } catch (err) {
+    if (process.env.NODE_ENV !== "test") {
+      console.warn(
+        "[kgCache] Targeted concept delete propagation failed, falling back to full invalidation:",
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+    const nextVer = await cache.invalidate().catch(() => 0);
+    return {
+      mode: "invalidated",
+      backend: cache.backend,
+      version: nextVer,
+      updatedKeys: 0,
+      clearedSearchKeys: 0,
+      affectedChapters: [],
     };
   }
 }

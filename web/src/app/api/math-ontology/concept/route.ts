@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { requireSession } from "@/lib/server/auth";
-import { ConceptEditError, createConcept, getConceptSource, updateConcept } from "@/lib/server/conceptEdit";
+import {
+  ConceptEditError,
+  createConcept,
+  deleteConcept,
+  getConceptSource,
+  updateConcept,
+} from "@/lib/server/conceptEdit";
 
 const Title = z.string().trim().min(1, "제목을 입력하세요.").max(255, "제목은 255자까지 입력할 수 있습니다.");
 const Statement = z.string().trim().min(1, "본문을 입력하세요.").max(200000, "본문이 너무 깁니다.");
@@ -55,6 +61,11 @@ export async function POST(request: Request) {
   }
 }
 
+const DeleteBody = z.object({
+  conceptId: z.number().int().positive(),
+  reason: z.string().trim().max(500).optional(),
+});
+
 // PUT /api/math-ontology/concept {conceptId, title?, statement?, unitId?}  개념 수정: MariaDB → KG → 캐시
 export async function PUT(request: Request) {
   const s = await requireSession();
@@ -65,5 +76,25 @@ export async function PUT(request: Request) {
     return Response.json(await updateConcept({ ...body.data, actor: s.user.email || s.user.name || s.user.id }));
   } catch (e) {
     return failed("개념 수정", e);
+  }
+}
+
+// DELETE /api/math-ontology/concept {conceptId, reason?}  중복 개념 제거: MariaDB(is_on=0) → KG 숨김 → 캐시 전파
+export async function DELETE(request: Request) {
+  const s = await requireSession();
+  if (s instanceof Response) return s;
+  const raw = await request.json().catch(() => null);
+  const body = DeleteBody.safeParse(raw);
+  if (!body.success) return badRequest(body.error);
+  try {
+    return Response.json(
+      await deleteConcept({
+        conceptId: body.data.conceptId,
+        reason: body.data.reason ?? null,
+        actor: s.user.email || s.user.name || s.user.id,
+      })
+    );
+  } catch (e) {
+    return failed("개념 제거", e);
   }
 }

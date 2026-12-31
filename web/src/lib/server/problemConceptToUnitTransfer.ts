@@ -49,6 +49,145 @@ export interface TransferProblemConceptToUnitDeps {
   writeLog?: (entry: UnitTransferWorkLogPayload) => Promise<void>;
 }
 
+export interface ProblemConceptToUnitEdgeInput {
+  problemId: number;
+  fromConceptId: number;
+  to: NonNullable<ReturnType<typeof parseTransferUnitId>>;
+  reason?: string | null;
+  actor: string;
+}
+
+export interface ProblemConceptToUnitEdgeResult {
+  edgeAction: "moved" | "merged";
+  newUnitEdgeId: number;
+  retiredConceptEdgeId: number;
+  retiredUnitEdgeIds: number[];
+}
+
+// 개념 엣지 soft-supersede + 단원 엣지 이동/병합 핵심 SQL (트랜잭션 안에서 호출).
+export async function transferProblemConceptToUnitEdge(
+  client: import("./problemUnitTransfer.ts").Queryable,
+  input: ProblemConceptToUnitEdgeInput
+): Promise<ProblemConceptToUnitEdgeResult> {
+  const { problemId, fromConceptId, to, actor } = input;
+  const normalizedReason = input.reason && input.reason.trim() ? input.reason.trim() : null;
+  const judgedBy = `human:${actor}`;
+
+  // 개념 엣지 정리
+  const conceptEdgeRes = await client.query(
+    `SELECT id::int AS id
+       FROM kg.problem_concept_edges
+      WHERE problem_id = $1 AND concept_id = $2 AND is_active = true
+      ORDER BY id
+      FOR UPDATE`,
+    [problemId, fromConceptId]
+  );
+  const conceptEdge = conceptEdgeRes.rows[0];
+  if (!conceptEdge) {
+    throw new ProblemConceptToUnitTransferError("현재 개념에 연결된 예제를 찾을 수 없습니다.", 404);
+  }
+  const retiredConceptEdgeId = Number(conceptEdge.id);
+  await client.query(
+    `UPDATE kg.problem_concept_edges
+        SET is_active = false,
+            superseded_at = now(),
+            updated_at = now()
+      WHERE problem_id = $1 AND concept_id = $2 AND is_active = true`,
+    [problemId, fromConceptId]
+  );
+
+  // 단원 엣지 정리
+  const active = await client.query(
+    `SELECT id, unit_id, relation_kind, display_order
+       FROM kg.problem_unit_edges
+      WHERE problem_id = $1 AND is_active = true
+      ORDER BY id
+      FOR UPDATE`,
+    [problemId]
+  );
+  const toDbUnitId = to.dbUnitId;
+  const retireIds: number[] = [];
+  for (const row of active.rows) {
+    const uid = String(row.unit_id);
+    let retire = false;
+    if ((uid.startsWith("L3-MID") || uid.startsWith("L4-H")) && uid !== toDbUnitId) retire = true;
+    else if (to.kind === "high-chapter" && uid.startsWith("L1-")) retire = true;
+    else if (to.kind === "extra" && uid.startsWith("L1-") && uid !== toDbUnitId) retire = true;
+    if (retire) retireIds.push(Number(row.id));
+  }
+  const existingTarget = active.rows.find(
+    (r) => String(r.unit_id) === toDbUnitId && !retireIds.includes(Number(r.id))
+  );
+
+  if (retireIds.length > 0) {
+    await client.query(
+      `UPDATE kg.problem_unit_edges
+          SET is_active = false,
+              superseded_at = now(),
+              updated_at = now()
+        WHERE id = ANY($1::bigint[])`,
+      [retireIds]
+    );
+  }
+
+  let newUnitEdgeId: number;
+  let edgeAction: "moved" | "merged";
+  if (existingTarget) {
+    newUnitEdgeId = Number(existingTarget.id);
+    edgeAction = "merged";
+    await client.query(
+      `UPDATE kg.problem_unit_edges
+          SET judged_by = $2,
+              rationale = COALESCE($3, rationale),
+              source = 'concept-to-unit-transfer',
+              updated_at = now()
+        WHERE id = $1`,
+      [newUnitEdgeId, judgedBy, normalizedReason]
+    );
+  } else {
+    const orderRes = await client.query(
+      `SELECT COALESCE(MAX(display_order), 0)::int + 1 AS next_order
+         FROM kg.problem_unit_edges
+        WHERE unit_id = $1 AND is_active = true`,
+      [toDbUnitId]
+    );
+    const nextOrder = Number(orderRes.rows[0]?.next_order ?? 1);
+    const ins = await client.query(
+      `INSERT INTO kg.problem_unit_edges (
+         problem_id, unit_id, relation_kind, display_order, judged_by, rationale, source
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, 'concept-to-unit-transfer')
+       RETURNING id::int AS id`,
+      [
+        problemId,
+        toDbUnitId,
+        to.extraL1 ? "essential_type" : "chapter_problem",
+        nextOrder,
+        judgedBy,
+        normalizedReason,
+      ]
+    );
+    newUnitEdgeId = Number(ins.rows[0].id);
+    edgeAction = "moved";
+  }
+
+  if (retireIds.length > 0) {
+    await client.query(
+      `UPDATE kg.problem_unit_edges
+          SET superseded_by = $2
+        WHERE id = ANY($1::bigint[])`,
+      [retireIds, newUnitEdgeId]
+    );
+  }
+
+  return {
+    edgeAction,
+    newUnitEdgeId,
+    retiredConceptEdgeId,
+    retiredUnitEdgeIds: retireIds,
+  };
+}
+
 // 개념 예제를 단원 문제로 옮긴다 (개념 엣지 soft-supersede + 단원 엣지 이동/병합).
 export async function transferProblemConceptToUnit(
   input: ProblemConceptToUnitTransferInput,
@@ -56,7 +195,6 @@ export async function transferProblemConceptToUnit(
 ): Promise<ProblemConceptToUnitTransferResult> {
   const { problemId, fromConceptId, actor } = input;
   const normalizedReason = input.reason && input.reason.trim() ? input.reason.trim() : null;
-  const judgedBy = `human:${actor}`;
   const db: TransactionalPool = deps?.db ?? (pool as unknown as TransactionalPool);
   const client = await db.connect();
 
@@ -105,112 +243,14 @@ export async function transferProblemConceptToUnit(
     }
     const toMeta = buildResolvedUnitMeta(to, toNodeRow);
 
-    // 개념 엣지 정리
-    const conceptEdgeRes = await client.query(
-      `SELECT id::int AS id
-         FROM kg.problem_concept_edges
-        WHERE problem_id = $1 AND concept_id = $2 AND is_active = true
-        ORDER BY id
-        FOR UPDATE`,
-      [problemId, fromConceptId]
-    );
-    const conceptEdge = conceptEdgeRes.rows[0];
-    if (!conceptEdge) {
-      throw new ProblemConceptToUnitTransferError("현재 개념에 연결된 예제를 찾을 수 없습니다.", 404);
-    }
-    const retiredConceptEdgeId = Number(conceptEdge.id);
-    await client.query(
-      `UPDATE kg.problem_concept_edges
-          SET is_active = false,
-              superseded_at = now(),
-              updated_at = now()
-        WHERE problem_id = $1 AND concept_id = $2 AND is_active = true`,
-      [problemId, fromConceptId]
-    );
-
-    // 단원 엣지 정리
-    const active = await client.query(
-      `SELECT id, unit_id, relation_kind, display_order
-         FROM kg.problem_unit_edges
-        WHERE problem_id = $1 AND is_active = true
-        ORDER BY id
-        FOR UPDATE`,
-      [problemId]
-    );
-    const toDbUnitId = to.dbUnitId;
-    const retireIds: number[] = [];
-    for (const row of active.rows) {
-      const uid = String(row.unit_id);
-      let retire = false;
-      if ((uid.startsWith("L3-MID") || uid.startsWith("L4-H")) && uid !== toDbUnitId) retire = true;
-      else if (to.kind === "high-chapter" && uid.startsWith("L1-")) retire = true;
-      else if (to.kind === "extra" && uid.startsWith("L1-") && uid !== toDbUnitId) retire = true;
-      if (retire) retireIds.push(Number(row.id));
-    }
-    const existingTarget = active.rows.find(
-      (r) => String(r.unit_id) === toDbUnitId && !retireIds.includes(Number(r.id))
-    );
-
-    if (retireIds.length > 0) {
-      await client.query(
-        `UPDATE kg.problem_unit_edges
-            SET is_active = false,
-                superseded_at = now(),
-                updated_at = now()
-          WHERE id = ANY($1::bigint[])`,
-        [retireIds]
-      );
-    }
-
-    let newUnitEdgeId: number;
-    let edgeAction: "moved" | "merged";
-    if (existingTarget) {
-      newUnitEdgeId = Number(existingTarget.id);
-      edgeAction = "merged";
-      await client.query(
-        `UPDATE kg.problem_unit_edges
-            SET judged_by = $2,
-                rationale = COALESCE($3, rationale),
-                source = 'concept-to-unit-transfer',
-                updated_at = now()
-          WHERE id = $1`,
-        [newUnitEdgeId, judgedBy, normalizedReason]
-      );
-    } else {
-      const orderRes = await client.query(
-        `SELECT COALESCE(MAX(display_order), 0)::int + 1 AS next_order
-           FROM kg.problem_unit_edges
-          WHERE unit_id = $1 AND is_active = true`,
-        [toDbUnitId]
-      );
-      const nextOrder = Number(orderRes.rows[0]?.next_order ?? 1);
-      const ins = await client.query(
-        `INSERT INTO kg.problem_unit_edges (
-           problem_id, unit_id, relation_kind, display_order, judged_by, rationale, source
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, 'concept-to-unit-transfer')
-         RETURNING id::int AS id`,
-        [
-          problemId,
-          toDbUnitId,
-          to.extraL1 ? "essential_type" : "chapter_problem",
-          nextOrder,
-          judgedBy,
-          normalizedReason,
-        ]
-      );
-      newUnitEdgeId = Number(ins.rows[0].id);
-      edgeAction = "moved";
-    }
-
-    if (retireIds.length > 0) {
-      await client.query(
-        `UPDATE kg.problem_unit_edges
-            SET superseded_by = $2
-          WHERE id = ANY($1::bigint[])`,
-        [retireIds, newUnitEdgeId]
-      );
-    }
+    const edgeRes = await transferProblemConceptToUnitEdge(client, {
+      problemId,
+      fromConceptId,
+      to,
+      reason: normalizedReason,
+      actor,
+    });
+    const { edgeAction, newUnitEdgeId, retiredConceptEdgeId, retiredUnitEdgeIds: retireIds } = edgeRes;
 
     const countRes = await client.query(
       `SELECT COUNT(DISTINCT pce.problem_id)::int AS example_count

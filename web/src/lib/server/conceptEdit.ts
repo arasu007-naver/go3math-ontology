@@ -4,10 +4,15 @@ import { convertImportedMarkdownToMathJaxHtml } from "../importedMarkdownHtml.ts
 import type { Unit } from "../l2o/units.ts";
 import type { OntologyConceptDTO } from "../mathOntology.ts";
 import { validateMathJaxHtml } from "../mathjaxHtml.ts";
-import { TEXTBOOK_WRITER } from "../textbookSource.ts";
+import { FIRST_SOURCE_ID, TEXTBOOK_WRITER } from "../textbookSource.ts";
 import { moveDirect } from "./conceptUnitEdges.ts";
 import { invalidateKgCache } from "./kgCache.ts";
-import { propagateConceptSyncToCache } from "./kgCacheWarm.ts";
+import {
+  fetchAffectedChaptersForConcepts,
+  propagateConceptDeleteToCache,
+  propagateConceptSyncToCache,
+  type AffectedChapterRef,
+} from "./kgCacheWarm.ts";
 import { pool } from "./l2oPool.ts";
 import { conceptStatementView, stripHtml } from "./legacyDb.ts";
 import { getWritePool, toMariaUtf8, type MariaDbConnection, type MariaDbWritePool } from "./legacyWriteDb.ts";
@@ -341,5 +346,274 @@ export async function updateConcept(
     previousUnitId,
     kgError,
     ...done,
+  };
+}
+
+export interface ConceptDeleteResponse {
+  ok: true;
+  conceptId: number;
+  legacyConceptId: number | null;
+  previousSourceId: number;
+  hiddenSourceId: number;
+  title: string;
+  affectedChapters: AffectedChapterRef[];
+  cacheStatus: ConceptCacheStatus;
+}
+
+export interface ConceptDeleteDeps {
+  db?: pg.Pool;
+  maria?: MariaDbWritePool;
+  fetchAffectedChapters?: (conceptIds: number[]) => Promise<AffectedChapterRef[]>;
+  refreshDeleteCache?: (
+    conceptId: number,
+    affectedChapters: AffectedChapterRef[]
+  ) => Promise<ConceptCacheStatus>;
+  writeLog?: (entry: WorkLogEntry) => Promise<void>;
+}
+
+async function defaultRefreshDeleteCache(
+  conceptId: number,
+  affectedChapters: AffectedChapterRef[]
+): Promise<ConceptCacheStatus> {
+  const r = await propagateConceptDeleteToCache({ conceptId, affectedChapters });
+  return r.mode === "targeted" && r.updatedKeys > 0 ? r.backend : "failed";
+}
+
+async function allocateHiddenSourceId(
+  client: pg.PoolClient,
+  previousSourceId: number
+): Promise<number> {
+  if (previousSourceId > 0) {
+    const candidate = -previousSourceId;
+    const collision = await client.query(
+      `SELECT 1 FROM kg.math_concepts WHERE source_id = $1 LIMIT 1`,
+      [candidate]
+    );
+    if (collision.rows.length === 0) return candidate;
+  }
+  const minRes = await client.query<{ min_id: number | string | null }>(
+    `SELECT COALESCE(MIN(source_id), -150000)::int AS min_id
+       FROM kg.math_concepts
+      WHERE source_id BETWEEN -199999 AND -150000`
+  );
+  const nextId = Number(minRes.rows[0]?.min_id ?? -150000) - 1;
+  if (nextId <= FIRST_SOURCE_ID) {
+    throw new ConceptEditError("숨김용 source_id 공간을 할당하지 못했습니다.", 500);
+  }
+  return nextId;
+}
+
+/**
+ * 중복 개념 제거: MariaDB `math_concepts.is_on = 0` 선반영 → PG `kg.concept_unit_edges` 비활성화 ·
+ * `kg.math_concepts.source_id` 숨김 처리 · `kg.concept_unit_orders` 정리 → Redis KG 캐시 전파.
+ * - 연결된 활성 예제 문제가 1개 이상이면 409 로 차단해 데이터 유실을 막는다.
+ * - 원본 행은 삭제하지 않고 `kg.work_log` 에 복구용 백업을 남긴다.
+ */
+export async function deleteConcept(
+  input: { conceptId: number; reason?: string | null; actor: string },
+  deps: ConceptDeleteDeps = {}
+): Promise<ConceptDeleteResponse> {
+  const { conceptId, actor } = input;
+  const reason = input.reason && input.reason.trim() ? input.reason.trim() : null;
+  const db = deps.db ?? pool;
+
+  const affectedChapters = await (
+    deps.fetchAffectedChapters ?? fetchAffectedChaptersForConcepts
+  )([conceptId]);
+
+  const client = await db.connect();
+  let previousSourceId = 0;
+  let hiddenSourceId = 0;
+  let cleanTitle = `개념 #${conceptId}`;
+  let activeEdgeIds: number[] = [];
+  let conceptBackup: Record<string, unknown> = {};
+  let mariaBackup: Record<string, unknown> | null = null;
+  let mariaCommitted = false;
+
+  try {
+    await client.query("BEGIN");
+
+    const conceptRes = await client.query<Record<string, unknown>>(
+      `SELECT * FROM kg.math_concepts WHERE id = $1 FOR UPDATE`,
+      [conceptId]
+    );
+    const row = conceptRes.rows[0];
+    if (!row) {
+      throw new ConceptEditError("개념을 찾을 수 없습니다.", 404);
+    }
+
+    previousSourceId = Number(row.source_id ?? 0);
+    if (previousSourceId <= 0 && previousSourceId > FIRST_SOURCE_ID) {
+      throw new ConceptEditError("이미 제거(숨김)된 개념입니다.", 409);
+    }
+    cleanTitle =
+      stripHtml(row.title == null ? null : String(row.title)).trim() || `개념 #${conceptId}`;
+    conceptBackup = { ...row };
+
+    // 활성 예제 연결 확인 (연결된 예제가 있으면 먼저 전이하도록 차단)
+    const exRes = await client.query<{ n: number | string }>(
+      `SELECT COUNT(DISTINCT pce.problem_id)::int AS n
+         FROM kg.problem_concept_edges pce
+         JOIN kg.problems p ON p.id = pce.problem_id AND p.is_active = true
+        WHERE pce.concept_id = $1 AND pce.is_active = true`,
+      [conceptId]
+    );
+    const activeExamples = Number(exRes.rows[0]?.n ?? 0);
+    if (activeExamples > 0) {
+      throw new ConceptEditError(
+        `연결된 예제 문제가 ${activeExamples}개 있어 제거할 수 없습니다. 먼저 예제를 다른 개념이나 단원으로 전이한 뒤 다시 시도하세요.`,
+        409
+      );
+    }
+
+    const edgesRes = await client.query<{ id: number | string }>(
+      `SELECT id::int AS id
+         FROM kg.concept_unit_edges
+        WHERE concept_id = $1 AND is_active = true
+        ORDER BY id
+        FOR UPDATE`,
+      [conceptId]
+    );
+    activeEdgeIds = edgesRes.rows.map((r) => Number(r.id));
+
+    hiddenSourceId = await allocateHiddenSourceId(client, previousSourceId);
+
+    const runPgMutations = async () => {
+      if (activeEdgeIds.length > 0) {
+        await client.query(
+          `UPDATE kg.concept_unit_edges
+              SET is_active = false,
+                  superseded_at = now(),
+                  updated_at = now()
+            WHERE id = ANY($1::bigint[])`,
+          [activeEdgeIds]
+        );
+      }
+
+      await client.query(
+        `UPDATE kg.concept_unit_orders
+            SET concept_ids = array_remove(concept_ids, $1::bigint),
+                updated_by = $2,
+                updated_at = now()
+          WHERE $1::bigint = ANY(concept_ids)`,
+        [conceptId, actor]
+      );
+
+      await client.query(
+        `UPDATE kg.math_concepts
+            SET source_id = $2,
+                updated_at = now(),
+                merge_notes = COALESCE(merge_notes, '[]'::jsonb) ||
+                  jsonb_build_array(
+                    jsonb_build_object(
+                      'deleted', true,
+                      'previous_source_id', $3::int,
+                      'at', now(),
+                      'by', $4::text,
+                      'reason', $5::text
+                    )
+                  )
+          WHERE id = $1`,
+        [conceptId, hiddenSourceId, previousSourceId, actor, reason]
+      );
+    };
+
+    if (previousSourceId > 0) {
+      const mariaConn = await (deps.maria ?? getWritePool()).getConnection();
+      try {
+        await mariaConn.query("BEGIN");
+        const [mcRowsRaw] = await mariaConn.query(
+          `SELECT id, raw_title, is_on
+             FROM math_concepts
+            WHERE id = ?
+            FOR UPDATE`,
+          [previousSourceId]
+        );
+        const mcRows = Array.isArray(mcRowsRaw) ? (mcRowsRaw as Record<string, unknown>[]) : [];
+        if (mcRows.length > 0) {
+          mariaBackup = { ...mcRows[0] };
+          await mariaConn.query(
+            `UPDATE math_concepts
+                SET is_on = 0, updated_at = NOW()
+              WHERE id = ?`,
+            [previousSourceId]
+          );
+        }
+
+        await runPgMutations();
+
+        await mariaConn.query("COMMIT");
+        mariaCommitted = true;
+        await client.query("COMMIT");
+      } catch (e) {
+        await client.query("ROLLBACK").catch(() => {});
+        if (!mariaCommitted) {
+          await mariaConn.query("ROLLBACK").catch(() => {});
+        } else {
+          throw new Error(
+            `원본(math_concepts #${previousSourceId})은 비활성화됐지만 KG 반영에 실패했습니다: ${msg(e)}`
+          );
+        }
+        throw e;
+      } finally {
+        mariaConn.release();
+      }
+    } else {
+      await runPgMutations();
+      await client.query("COMMIT");
+    }
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+
+  let cacheStatus: ConceptCacheStatus = "failed";
+  try {
+    cacheStatus = await (deps.refreshDeleteCache ?? defaultRefreshDeleteCache)(
+      conceptId,
+      affectedChapters
+    );
+  } catch (e) {
+    console.error("[concept-delete] 캐시 갱신 실패", e);
+  }
+
+  try {
+    await (deps.writeLog ?? writeWorkLog)({
+      category: "concept",
+      action: "delete",
+      summary: `개념 제거: '${cleanTitle}' (#${conceptId}${previousSourceId > 0 ? `, 원본 #${previousSourceId}` : ""})${
+        reason ? ` — ${reason.slice(0, 80)}` : ""
+      }`,
+      itemCount: 1,
+      detail: {
+        conceptId,
+        legacyConceptId: previousSourceId > 0 ? previousSourceId : null,
+        previousSourceId,
+        hiddenSourceId,
+        reason,
+        affectedChapters,
+        backup: {
+          concept: conceptBackup,
+          activeEdgeIds,
+          mariaRow: mariaBackup,
+        },
+      },
+      actor,
+    });
+  } catch (e) {
+    console.error("[concept-delete] 작업 이력 기록 실패", e);
+  }
+
+  return {
+    ok: true,
+    conceptId,
+    legacyConceptId: previousSourceId > 0 ? previousSourceId : null,
+    previousSourceId,
+    hiddenSourceId,
+    title: cleanTitle,
+    affectedChapters,
+    cacheStatus,
   };
 }

@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MemoryCacheStore, createKgCache, kgCacheKeys } from "./kgCache.ts";
 import {
+  propagateConceptDeleteToCache,
   propagateConceptSyncToCache,
   propagateProblemTransferToCache,
+  propagateUnitRenameToCache,
 } from "./kgCacheWarm.ts";
 import type { OntologyConceptDTO, OntologyProblemDTO } from "../mathOntology.ts";
 
@@ -402,4 +404,86 @@ test("propagateConceptSyncToCache falls back to full invalidate on DB error", as
   assert.equal(prop.mode, "invalidated");
   assert.equal(prop.version, 2);
   assert.equal(prop.concept, null);
+});
+
+test("propagateUnitRenameToCache updates tree and chapter-questions in place and clears search cache", async () => {
+  const store = new MemoryCacheStore();
+  const cache = createKgCache(store, { keyPrefix: "test:unit-rename", defaultTtlSec: 0 });
+  const v1 = await cache.invalidate();
+  await cache.setBatchAtVersion(v1, [
+    { logicalKey: kgCacheKeys.tree(), value: { label: "old-tree" }, ttlSec: 0 },
+    { logicalKey: kgCacheKeys.chapterQuestions("L3-MID3-03"), value: { unitName: "옛 단원명" }, ttlSec: 0 },
+    { logicalKey: kgCacheKeys.chapterConcepts("basic", "L3-MID1-01"), value: { kept: true }, ttlSec: 0 },
+    { logicalKey: kgCacheKeys.search("basic", 20, "곱셈"), value: { items: [] }, ttlSec: 0 },
+  ]);
+
+  const prop = await propagateUnitRenameToCache(
+    { unitId: "L3-MID3-03" },
+    {
+      cache,
+      fetchTree: async () => ({ label: "new-tree" }) as never,
+      fetchChapterQuestions: async () => ({ unitName: "곱셈공식과 인수분해" }) as never,
+    }
+  );
+  assert.equal(prop.mode, "targeted");
+  assert.equal(prop.version, v1);
+  assert.equal(prop.updatedKeys, 2);
+  assert.equal(prop.clearedSearchKeys, 1);
+
+  const treeHit = await cache.getOrSet<{ label: string }>(kgCacheKeys.tree(), async () => {
+    throw new Error("expected tree hit");
+  });
+  assert.equal(treeHit.data.label, "new-tree");
+
+  const cqHit = await cache.getOrSet<{ unitName: string }>(
+    kgCacheKeys.chapterQuestions("L3-MID3-03"),
+    async () => {
+      throw new Error("expected cq hit");
+    }
+  );
+  assert.equal(cqHit.data.unitName, "곱셈공식과 인수분해");
+
+  const keptHit = await cache.getOrSet<{ kept: boolean }>(
+    kgCacheKeys.chapterConcepts("basic", "L3-MID1-01"),
+    async () => {
+      throw new Error("unaffected key should remain warm");
+    }
+  );
+  assert.equal(keptHit.data.kept, true);
+});
+
+test("propagateConceptDeleteToCache updates tree and affected chapter-concepts and clears search/problems", async () => {
+  const store = new MemoryCacheStore();
+  const cache = createKgCache(store, { keyPrefix: "test:concept-delete", defaultTtlSec: 0 });
+  const v1 = await cache.invalidate();
+  await cache.setBatchAtVersion(v1, [
+    { logicalKey: kgCacheKeys.tree(), value: { count: 2 }, ttlSec: 0 },
+    { logicalKey: kgCacheKeys.chapterConcepts("high", "L4-HCM1-02"), value: { concepts: [{ id: 3053 }, { id: 3054 }] }, ttlSec: 0 },
+    { logicalKey: kgCacheKeys.conceptProblems(3054), value: { problems: [] }, ttlSec: 0 },
+    { logicalKey: kgCacheKeys.search("high", 20, "유클리드"), value: { items: [] }, ttlSec: 0 },
+  ]);
+
+  const prop = await propagateConceptDeleteToCache(
+    { conceptId: 3054, affectedChapters: [{ track: "high", unitId: "L4-HCM1-02" }] },
+    {
+      cache,
+      fetchTree: async () => ({ count: 1 }) as never,
+      fetchChapterConcepts: async () => [makeConcept(3053, "L4-HCM1-02", 2)],
+    }
+  );
+  assert.equal(prop.mode, "targeted");
+  assert.equal(prop.version, v1);
+  assert.equal(prop.updatedKeys, 2);
+  assert.equal(prop.clearedSearchKeys, 1);
+
+  const chHit = await cache.getOrSet<{ concepts: OntologyConceptDTO[] }>(
+    kgCacheKeys.chapterConcepts("high", "L4-HCM1-02"),
+    async () => {
+      throw new Error("expected updated chapter hit");
+    }
+  );
+  assert.deepEqual(chHit.data.concepts.map((c) => c.id), [3053]);
+
+  const probMiss = await cache.getOrSet(kgCacheKeys.conceptProblems(3054), async () => ({ fresh: true }));
+  assert.equal(probMiss.status, "miss");
 });
