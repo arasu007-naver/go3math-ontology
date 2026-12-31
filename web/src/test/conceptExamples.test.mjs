@@ -108,19 +108,72 @@ test("단원은 한 번만 호출하고 필터가 카드를 숨긴다", async ()
   await unmount();
 });
 
-test("수정 요청: 성공/실패/잘못된 sourceId", async () => {
+test("개념 수정 요청: 편집 모달(GET 채움), 저장 PUT, KG 오류 토스트, 실패 시 모달 유지, 잘못된 sourceId", async () => {
+  const savedFetch = globalThis.fetch;
+  const puts = [];
+  const gets = [];
+  let putRes = async () => new Response(JSON.stringify({ ok: true, conceptId: 1, sourceId: 1, kgSync: { updated: true }, cacheRefreshed: true,
+    cache: { backend: "redis", mode: "targeted", updatedKeys: 1 }, concept: concept(1, { title: "새제목", statementHtml: "<i>새본문</i>" }) }));
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/concept-source")) {
+      if (init?.method === "PUT") { puts.push(JSON.parse(init.body)); return putRes(); }
+      gets.push(url);
+      return new Response(JSON.stringify({ conceptId: 1, sourceId: 1, rawTitle: "T1", rawStatement: "S1", htmlStatement: "H1" }));
+    }
+    return savedFetch(url, init);
+  };
   await open();
+  assert.equal(q("concept-fix-1").textContent, "수정 요청");
   await click("concept-fix-1");
-  assert.deepEqual(posts, [{ legacyId: 1 }]);
-  assert.match(q("concept-examples-toast").textContent, /"개념1" \(#1\) 수정 요청을 보냈습니다\./);
-  fixStatus = 500;
-  await click("concept-fix-2");
-  assert.deepEqual(posts[1], { legacyId: 2 });
-  assert.equal(q("concept-examples-toast").textContent, "boom");
+  assert.ok(q("concept-form-modal"));
+  assert.deepEqual(gets, ["/api/math-ontology/concept-source?conceptId=1"]);
+  assert.equal(posts.length, 0);
+  assert.equal(q("concept-form-title").value, "T1");
+  assert.equal(q("concept-form-statement").value, "S1");
+  assert.equal(q("concept-form-html-statement").value, "H1");
+  assert.ok(q("concept-form-statement-preview") && q("concept-form-html-statement-preview"));
+
+  // 제목 비면 확인 disabled
+  const setVal = async (id, v) => act(async () => {
+    const el = q(id);
+    Object.getOwnPropertyDescriptor(el.constructor.prototype, "value").set.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await setVal("concept-form-title", "  ");
+  assert.equal(q("concept-form-submit").disabled, true);
+  await setVal("concept-form-title", "새제목");
+
+  // 실패: 모달 유지
+  putRes = async () => new Response(JSON.stringify({ error: "X" }), { status: 409 });
+  await click("concept-form-submit");
+  assert.equal(q("concept-form-error").textContent, "X");
+  assert.equal(q("concept-form-submit").disabled, false);
+
+  // 성공
+  putRes = async () => new Response(JSON.stringify({ ok: true, conceptId: 1, sourceId: 1, kgSync: { updated: true }, cacheRefreshed: true,
+    cache: { backend: "redis", mode: "targeted", updatedKeys: 1 }, concept: concept(1, { title: "새제목", statementHtml: "<i>새본문</i>" }) }));
+  await click("concept-form-submit");
+  assert.equal(puts.length, 2);
+  assert.deepEqual(puts[1], { conceptId: 1, rawTitle: "새제목", rawStatement: "S1", htmlStatement: "H1" });
+  assert.equal(q("concept-form-modal"), null);
+  assert.match(q("concept-examples-toast").textContent, /개념 #1를 저장했습니다\. KG DB와 Redis 캐시에 반영했습니다\./);
+  assert.match(q("concept-card-1").textContent, /새제목/);
+  assert.match(q("concept-card-1").textContent, /새본문/);
+
+  // kgSync.error
+  putRes = async () => new Response(JSON.stringify({ ok: true, kgSync: { updated: false, error: "E" }, cacheRefreshed: false, cache: null, concept: null }));
+  await click("concept-fix-1");
+  await click("concept-form-submit");
+  assert.equal(q("concept-examples-toast").textContent, "원본은 저장했지만 KG 반영에 실패했습니다: E");
+
+  // sourceId 없음
+  const before = gets.length;
   await click("concept-fix-3");
-  assert.equal(posts.length, 2);
-  assert.equal(q("concept-examples-toast").textContent, "원본 개념 ID가 없어 수정 요청을 보낼 수 없습니다.");
+  assert.equal(q("concept-form-modal"), null);
+  assert.equal(gets.length, before);
+  assert.equal(q("concept-examples-toast").textContent, "원본 개념 ID가 없어 편집할 수 없습니다.");
   await unmount();
+  globalThis.fetch = savedFetch;
 });
 
 test("선택 강조, 예제/후보 표시, 이미 예제·골라냄, 개념별 유지", async () => {
@@ -954,23 +1007,27 @@ test("예제 등록: 기존 DB 문제 + import 문제 혼합 선택 시 problemI
   exHandler = prevExHandler;
 });
 
-test("KG DB 골라낸 문제: 수정 요청 버튼(요청 중, 성공 요청됨, 실패 재시도, legacy 없음 disabled)", async () => {
+test("KG DB 골라낸 문제: 수정 요청은 원격 UnitFormModal(PUT에 problemId·conceptId), legacy 없음 disabled", async () => {
   const savedFetch = globalThis.fetch;
   const withLegacy = (id, legacy) => ({ ...prob(id), legacyQuestionUnitId: legacy });
-  const fixPosts = [];
-  const unitCalls = [];
-  let release;
-  let fixRes = () => new Promise((r) => { release = () => r(new Response(JSON.stringify({ error: "X" }), { status: 409 })); });
+  const unitGets = [];
+  const unitPuts = [];
+  let fixCalled = 0;
   globalThis.fetch = async (url, init) => {
     if (url.startsWith("/api/math-ontology/chapter-questions")) {
       calls.push(url);
       return new Response(JSON.stringify({ problems: [withLegacy(101, 7), withLegacy(102, null)] }));
     }
-    if (url.startsWith("/api/math-ontology/question-unit")) { unitCalls.push(url); return new Response("{}"); }
-    if (url === "/api/graph/problem-fix-request") {
-      fixPosts.push(JSON.parse(init.body));
-      return fixRes();
+    if (url.startsWith("/api/math-ontology/question-unit")) {
+      if (init?.method === "PUT") {
+        unitPuts.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true, kgSync: { updated: true }, cacheRefreshed: true,
+          problem: { problemHtml: "<p>바뀐본문</p>", solutionHtml: "", answerHtml: "" } }));
+      }
+      unitGets.push(url);
+      return new Response(JSON.stringify({ rawStatement: "RS", rawNoteStatement: "", rawChoiceStatement: "RC", answer: "" }));
     }
+    if (url === "/api/graph/problem-fix-request") { fixCalled++; return new Response("{}"); }
     return savedFetch(url, init);
   };
   await open();
@@ -979,32 +1036,21 @@ test("KG DB 골라낸 문제: 수정 요청 버튼(요청 중, 성공 요청됨,
   await click("pick-problem-102");
   const row = [...q("picked-problem-card-101").querySelectorAll("button")].map((b) => b.getAttribute("data-testid"));
   assert.deepEqual(row, ["fix-request-picked-problem-101", "unpick-problem-101"]);
-  assert.equal(q("edit-picked-problem-101"), null);
   assert.equal(q("fix-request-picked-problem-101").textContent, "수정 요청");
   assert.equal(q("fix-request-picked-problem-102").disabled, true);
 
-  // 409: 오류 토스트, 재시도 가능
-  await act(async () => {
-    q("fix-request-picked-problem-101").dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
-  assert.equal(q("fix-request-picked-problem-101").textContent, "요청 중…");
-  await act(async () => { release(); });
-  await settle();
-  assert.deepEqual(fixPosts, [{ problemId: 101, conceptId: 1 }]);
-  assert.equal(q("concept-examples-toast").textContent, "X");
-  assert.equal(q("fix-request-picked-problem-101").textContent, "수정 요청");
-  assert.equal(q("fix-request-picked-problem-101").disabled, false);
-
-  // 200
-  fixRes = async () => new Response(JSON.stringify({ ok: true, externalId: "E101" }), { status: 200 });
   await click("fix-request-picked-problem-101");
-  await settle();
-  assert.equal(fixPosts.length, 2);
-  assert.equal(q("concept-examples-toast").textContent, "문제 #E101 수정 요청을 보냈습니다.");
-  assert.equal(q("fix-request-picked-problem-101").textContent, "요청됨");
-  assert.equal(q("fix-request-picked-problem-101").disabled, true);
+  assert.ok(q("unit-form-modal"));
+  assert.deepEqual(unitGets, ["/api/math-ontology/question-unit?problemId=101"]);
+  assert.ok(q("unit-form-choice"));
+  assert.equal(fixCalled, 0);
+  await click("unit-form-submit");
+  assert.equal(unitPuts.length, 1);
+  assert.equal(unitPuts[0].problemId, 101);
+  assert.equal(unitPuts[0].conceptId, 1);
   assert.equal(q("unit-form-modal"), null);
-  assert.equal(unitCalls.length, 0);
+  assert.match(q("concept-examples-toast").textContent, /문제 #E101를 저장했습니다\./);
+  assert.match(q("picked-problem-card-101").textContent, /바뀐본문/);
 
   await unmount();
   globalThis.fetch = savedFetch;

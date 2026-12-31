@@ -53,6 +53,7 @@
 - **AppHeader**: `web/src/components/AppHeader.tsx`
 - **BookBars**: `web/src/components/BookBars.tsx`
 - **GraphForm**: `web/src/components/GraphForm.tsx`
+- **ConceptFormModal** (개념 원본 편집): `web/src/components/concept-examples/ConceptFormModal.tsx` (별칭: 개념 원본 편집 모달, 개념 수정 요청 모달, math_concepts 제목·본문 편집)
 - **UnitFormModal**: `web/src/components/concept-examples/UnitFormModal.tsx` (별칭: 문제 편집 모달, question_units 편집, 로컬(import) 문제 편집, 이미지 추가·삽입, 클립보드 스니펫 버튼)
 - **MathView**: `web/src/components/MathView.tsx`
 - **ConceptCrossPanel**: `web/src/components/ConceptCrossPanel.tsx` (별칭: 단원 간 개념 연결 패널, 단원 간 선수관계 실행·승인 목록)
@@ -62,7 +63,7 @@
 - **QuestionCard**: `web/src/components/math-ontology/QuestionCard.tsx` (별칭: 문제 카드, 해답 펼치기, 단계별 풀이, 문제 수정 요청, 단원 전이)
 - **DefaultPlayScriptDock**: `web/src/components/math-ontology/DefaultPlayScriptDock.tsx` (별칭: 단계별 스스로 풀이 Dock, 고정폭 가변높이 3청크 Dock, navbar 아래 배치)
 - **ChapterQuestionsClient**: `web/src/components/math-ontology/ChapterQuestionsClient.tsx` (별칭: 단원 문제 클라이언트, 단원 전이)
-- **ConceptExamplesClient**: `web/src/components/concept-examples/ConceptExamplesClient.tsx` (별칭: 개념 예제 클라이언트, 문제 편집, 3열 개념 트리·예제 목록·골라낸 문제, 개념 이전, 단원명 변경, 중복 개념 제거, 예제 등록, 일괄 개념·단원 전이, 개념 원본 동기화·Redis 전파, JSON 예제 후보 import·등록, 골라낸 문제 수정 요청, 예제 개념 전이)
+- **ConceptExamplesClient**: `web/src/components/concept-examples/ConceptExamplesClient.tsx` (별칭: 개념 예제 클라이언트, 문제 편집, 3열 개념 트리·예제 목록·골라낸 문제, 개념 이전, 단원명 변경, 중복 개념 제거, 예제 등록, 일괄 개념·단원 전이, 개념 원본 동기화·Redis 전파, JSON 예제 후보 import·등록, 골라낸 문제 원본 편집(UnitFormModal), 개념 원본 편집(ConceptFormModal), 예제 개념 전이)
 - **ConceptTransferDock**: `web/src/components/concept-examples/ConceptTransferDock.tsx` (별칭: 일괄 개념 전이 Dock, 오른쪽 중앙 오버레이·왼쪽 중앙 핸들바)
 - **ConceptUnitTransferPanel**: `web/src/components/concept-examples/ConceptUnitTransferPanel.tsx` (별칭: 개념 이전 패널, 개념 단원 이식)
 - **PlannerClient**: `web/src/components/planner/PlannerClient.tsx` (별칭: 단원별 학습 플래너, 오늘 할 일)
@@ -224,6 +225,8 @@
 - **api**: `web/src/lib/api.ts`
 - **questionUnitEdit**: `web/src/lib/server/questionUnitEdit.ts` (별칭: 문제 원본 편집 서비스, MariaDB question_units 수정 → kg.problems 전파)
 - **mathOntologyQuestionUnitRoute**: `web/src/app/api/math-ontology/question-unit/route.ts` (별칭: 문제 원본 조회·편집 API)
+- **conceptSourceEdit**: `web/src/lib/server/conceptSourceEdit.ts` (별칭: 개념 원본 편집 서비스, MariaDB math_concepts 수정 → kg.math_concepts 동기화 → 캐시 전파)
+- **mathOntologyConceptSourceRoute**: `web/src/app/api/math-ontology/concept-source/route.ts` (별칭: 개념 원본 조회·편집 API)
 - **conceptUnit**: `web/src/lib/server/conceptUnit.ts`
 - **legacySyncRoute**: `web/src/app/api/external/legacy-sync/route.ts` (별칭: 외부 동기화 API, admin-web 수정 전파)
 - **legacySyncService**: `web/src/lib/server/legacySyncService.ts` (별칭: syncLegacySource)

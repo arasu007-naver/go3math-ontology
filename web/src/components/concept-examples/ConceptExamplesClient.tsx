@@ -10,11 +10,13 @@ import ProblemConceptTransferPanel, {
   type ProblemToUnitTransferPayload,
   type ProblemTransferSuccessPayload,
 } from "@/components/math-ontology/ProblemConceptTransferPanel";
+import ConceptSourceFormModal from "@/components/concept-examples/ConceptFormModal";
 import UnitFormModal from "@/components/concept-examples/UnitFormModal";
 import ConceptFormModal, { cacheNotice } from "@/components/ConceptFormModal";
 import type { ConceptDeleteResponse, ConceptSaveResponse } from "@/lib/server/conceptEdit";
 import type { RenameUnitResult } from "@/lib/server/unitEdit";
 import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
+import type { ConceptSourceSaveResponse } from "@/lib/server/conceptSourceEdit";
 import { api } from "@/lib/api";
 import { applySavedOrder } from "@/lib/conceptUnitOrder";
 import { getSectionLabel } from "@/lib/mathOntology";
@@ -51,7 +53,6 @@ type SelectedConcept = {
   chapterUnitId: string;
 };
 
-type FixState = { busy?: boolean; ok?: boolean; err?: boolean; msg?: string };
 
 type ImportedRawMd = {
   problemMd: string;
@@ -178,7 +179,6 @@ export default function ConceptExamplesClient() {
   const [loadingUnits, setLoadingUnits] = useState<Set<string>>(() => new Set());
   const [unitErrors, setUnitErrors] = useState<Record<string, string>>({});
   const requestedUnits = useRef<Set<string>>(new Set());
-  const [fixStates, setFixStates] = useState<Record<number, FixState>>({});
   const [syncStates, setSyncStates] = useState<Record<number, boolean>>({});
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -244,7 +244,7 @@ export default function ConceptExamplesClient() {
     busy?: boolean;
     error?: string | null;
   } | null>(null);
-  const [pickedFixStates, setPickedFixStates] = useState<Record<number, { busy?: boolean; done?: boolean }>>({});
+  const [conceptSourceEditing, setConceptSourceEditing] = useState<{ concept: OntologyConceptDTO; unitId: string; trackId: string } | null>(null);
 
   const showToast = useCallback((text: string, isError = false) => {
     setToast({ text, isError });
@@ -866,54 +866,41 @@ export default function ConceptExamplesClient() {
     }
   };
 
-  const requestFix = async (concept: OntologyConceptDTO) => {
-    const legacyId = concept.sourceId;
-    if (!Number.isInteger(legacyId) || legacyId <= 0) {
-      showToast("원본 개념 ID가 없어 수정 요청을 보낼 수 없습니다.", true);
+  const openConceptSourceEdit = (concept: OntologyConceptDTO, trackId: OntologyTrackId, unitId: string) => {
+    if (!Number.isInteger(concept.sourceId) || concept.sourceId <= 0) {
+      showToast("원본 개념 ID가 없어 편집할 수 없습니다.", true);
       return;
     }
-    setFixStates((p) => ({ ...p, [concept.id]: { ...p[concept.id], busy: true } }));
-    try {
-      const res = await api("/api/l2o/fix-request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ legacyId }),
-      });
-      if (res.ok) {
-        setFixStates((p) => ({ ...p, [concept.id]: { ok: true, msg: "수정 요청을 보냈습니다" } }));
-        showToast(`"${concept.title}" (#${legacyId}) 수정 요청을 보냈습니다.`);
-      } else {
-        const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        const msg = body?.error || `수정 요청 실패 (HTTP ${res.status})`;
-        setFixStates((p) => ({ ...p, [concept.id]: { err: true, msg } }));
-        showToast(msg, true);
-      }
-    } catch {
-      const msg = "수정 요청 실패 (네트워크 오류)";
-      setFixStates((p) => ({ ...p, [concept.id]: { err: true, msg } }));
-      showToast(msg, true);
-    }
+    setConceptSourceEditing({ concept, unitId, trackId });
   };
 
-  const requestPickedFix = async (p: OntologyProblemDTO, conceptId: number) => {
-    setPickedFixStates((m) => ({ ...m, [p.id]: { busy: true } }));
-    try {
-      const res = await api("/api/graph/problem-fix-request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ problemId: p.id, conceptId }),
+  const handleConceptSourceSaved = (result: ConceptSourceSaveResponse) => {
+    const target = conceptSourceEditing;
+    setConceptSourceEditing(null);
+    if (!target) return;
+    const fresh = result.concept ?? null;
+    if (fresh) {
+      setConceptsMap((prev) => {
+        const next: Record<string, OntologyConceptDTO[]> = {};
+        for (const [uid, list] of Object.entries(prev)) {
+          next[uid] = list.map((item) => (item.id === fresh.id ? { ...fresh, unitId: item.unitId } : item));
+        }
+        return next;
       });
-      if (res.ok) {
-        setPickedFixStates((m) => ({ ...m, [p.id]: { done: true } }));
-        showToast(`문제 #${p.externalId} 수정 요청을 보냈습니다.`);
-      } else {
-        const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        setPickedFixStates((m) => ({ ...m, [p.id]: {} }));
-        showToast(body?.error || `수정 요청 실패 (HTTP ${res.status})`, true);
-      }
-    } catch {
-      setPickedFixStates((m) => ({ ...m, [p.id]: {} }));
-      showToast("수정 요청 실패 (네트워크 오류)", true);
+      setSelected((cur) =>
+        cur && cur.concept.id === fresh.id ? { ...cur, concept: { ...fresh, unitId: cur.concept.unitId } } : cur
+      );
+    } else {
+      fetchUnitConcepts(target.unitId, target.trackId);
+    }
+    const backend = result.cache?.backend;
+    const cacheLabel = backend === "redis" ? "Redis 캐시" : backend === "memory" ? "로컬 메모리 캐시" : "캐시";
+    showToast(
+      `개념 #${target.concept.id}를 저장했습니다.` +
+        (result.cacheRefreshed ? ` KG DB와 ${cacheLabel}에 반영했습니다.` : "")
+    );
+    if (result.kgSync?.error) {
+      showToast(`원본은 저장했지만 KG 반영에 실패했습니다: ${result.kgSync.error}`, true);
     }
   };
 
@@ -1555,7 +1542,6 @@ export default function ConceptExamplesClient() {
     upper: OntologyConceptDTO | undefined
   ) => {
     const isSel = selectedId === concept.id;
-    const fix = fixStates[concept.id];
     return (
       <div
         key={concept.id}
@@ -1644,9 +1630,6 @@ export default function ConceptExamplesClient() {
             <MathView text={concept.statementHtml} html className={HTML_CLASS} />
           </div>
         )}
-        {fix?.msg && (
-          <p className={`text-[10px] ${fix.err ? "text-red-300" : "text-emerald-300"}`}>{fix.msg}</p>
-        )}
         <div className="flex items-center gap-1.5 pt-1 border-t border-white/10">
           <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-200">
             예제 {concept.exampleCount}
@@ -1678,8 +1661,7 @@ export default function ConceptExamplesClient() {
             <button
               type="button"
               data-testid={`concept-fix-${concept.id}`}
-              disabled={fix?.busy}
-              onClick={() => void requestFix(concept)}
+              onClick={() => openConceptSourceEdit(concept, track.id, chapter.unitId)}
               className="px-2 py-1 rounded-lg border border-white/10 text-[11px] font-semibold text-gray-300 hover:text-white disabled:opacity-50"
             >
               수정 요청
@@ -2292,18 +2274,17 @@ export default function ConceptExamplesClient() {
                     </button>
                   ) : (
                     (() => {
-                      const st = pickedFixStates[p.id] ?? {};
                       const noLegacy = p.legacyQuestionUnitId == null || p.legacyQuestionUnitId <= 0;
                       return (
                         <button
                           type="button"
                           data-testid={`fix-request-picked-problem-${p.id}`}
-                          disabled={registering || !!st.busy || !!st.done || noLegacy}
-                          title={noLegacy ? "원본 문제(question_units) ID가 없어 수정 요청을 보낼 수 없습니다." : undefined}
-                          onClick={() => selected && requestPickedFix(p, selected.concept.id)}
+                          disabled={registering || noLegacy}
+                          title={noLegacy ? "원본 문제(question_units) ID가 없어 편집할 수 없습니다." : undefined}
+                          onClick={() => selected && setEditing({ problem: p, conceptId: selected.concept.id })}
                           className="ml-auto px-2 py-0.5 rounded-lg border border-orange-500/40 text-orange-300 hover:bg-orange-500/10 disabled:opacity-50"
                         >
-                          {st.busy ? "요청 중…" : st.done ? "요청됨" : "수정 요청"}
+                          수정 요청
                         </button>
                       );
                     })()
@@ -2355,6 +2336,13 @@ export default function ConceptExamplesClient() {
         />
       )}
 
+      {conceptSourceEditing && (
+        <ConceptSourceFormModal
+          concept={conceptSourceEditing.concept}
+          onClose={() => setConceptSourceEditing(null)}
+          onSaved={handleConceptSourceSaved}
+        />
+      )}
       {editing && (
         <UnitFormModal
           problem={editing.problem}

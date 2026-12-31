@@ -19,7 +19,7 @@ export class QuestionUnitEditError extends Error {
 }
 
 let writePool: mysql.Pool | null = null;
-function mariaWritePool(): mysql.Pool {
+export function mariaWritePool(): mysql.Pool {
   if (writePool) return writePool;
   const uri = process.env.MARIADB_DSN;
   if (!uri) throw new Error("MARIADB_DSN 이 설정되지 않았습니다.");
