@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { ClipboardButtons } from "@/components/ClipboardButtons";
 import MathView from "@/components/MathView";
+import { ModalImageUploader } from "@/components/ModalImageUploader";
 import { api } from "@/lib/api";
+import { insertTextAtSelection } from "@/lib/modalImageInsert";
 import type { OntologyProblemDTO } from "@/lib/mathOntology";
 import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
 
@@ -28,6 +31,43 @@ export default function UnitFormModal({ problem, conceptId, onClose, onSaved, lo
   const [note, setNote] = useState(isLocal ? problem.solutionHtml ?? "" : "");
   const [choice, setChoice] = useState("");
   const [answer, setAnswer] = useState(isLocal ? problem.answerHtml ?? "" : "");
+  const [activeField, setActiveField] = useState<"statement" | "note" | "choice">("statement");
+  const statementRef = useRef<HTMLTextAreaElement | null>(null);
+  const noteRef = useRef<HTMLTextAreaElement | null>(null);
+  const choiceRef = useRef<HTMLTextAreaElement | null>(null);
+  const selMapRef = useRef<Record<"statement" | "note" | "choice", { start: number; end: number } | null>>({
+    statement: null,
+    note: null,
+    choice: null,
+  });
+
+  const recordSel = (field: "statement" | "note" | "choice", el: HTMLTextAreaElement) => {
+    setActiveField(field);
+    selMapRef.current[field] = { start: el.selectionStart, end: el.selectionEnd };
+  };
+
+  const handleInsertImageTag = (tag: string) => {
+    const field = activeField === "choice" && isLocal ? "statement" : activeField;
+    const current = field === "note" ? note : field === "choice" ? choice : statement;
+    const refEl = field === "note" ? noteRef.current : field === "choice" ? choiceRef.current : statementRef.current;
+    const sel = selMapRef.current[field];
+    const start = sel?.start ?? null;
+    const end = sel?.end ?? null;
+    const { value, cursor } = insertTextAtSelection(current, tag, start, end);
+    if (field === "note") setNote(value);
+    else if (field === "choice") setChoice(value);
+    else setStatement(value);
+    selMapRef.current[field] = { start: cursor, end: cursor };
+    if (refEl && typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        refEl.focus();
+        refEl.setSelectionRange?.(cursor, cursor);
+      });
+    }
+  };
+
+  const activeFieldLabel =
+    activeField === "note" ? "해답/풀이" : activeField === "choice" && !isLocal ? "선택문" : "문제본문";
 
   useEffect(() => {
     if (isLocal) return;
@@ -148,11 +188,23 @@ export default function UnitFormModal({ problem, conceptId, onClose, onSaved, lo
                   <MathView text={statement} html className={HTML_CLASS} />
                 </div>
                 <textarea
+                  ref={statementRef}
                   data-testid="unit-form-statement"
                   rows={6}
                   value={statement}
                   disabled={saving}
-                  onChange={(e) => setStatement(e.target.value)}
+                  onFocus={(e) => recordSel("statement", e.currentTarget)}
+                  onSelect={(e) => recordSel("statement", e.currentTarget)}
+                  onBlur={(e) => {
+                    selMapRef.current.statement = {
+                      start: e.currentTarget.selectionStart,
+                      end: e.currentTarget.selectionEnd,
+                    };
+                  }}
+                  onChange={(e) => {
+                    setStatement(e.target.value);
+                    recordSel("statement", e.currentTarget);
+                  }}
                   className={AREA}
                 />
                 <label className="block text-[11px] font-semibold text-gray-300">해답/풀이</label>
@@ -160,22 +212,46 @@ export default function UnitFormModal({ problem, conceptId, onClose, onSaved, lo
                   <MathView text={note} html className={HTML_CLASS} />
                 </div>
                 <textarea
+                  ref={noteRef}
                   data-testid="unit-form-note"
                   rows={6}
                   value={note}
                   disabled={saving}
-                  onChange={(e) => setNote(e.target.value)}
+                  onFocus={(e) => recordSel("note", e.currentTarget)}
+                  onSelect={(e) => recordSel("note", e.currentTarget)}
+                  onBlur={(e) => {
+                    selMapRef.current.note = {
+                      start: e.currentTarget.selectionStart,
+                      end: e.currentTarget.selectionEnd,
+                    };
+                  }}
+                  onChange={(e) => {
+                    setNote(e.target.value);
+                    recordSel("note", e.currentTarget);
+                  }}
                   className={AREA}
                 />
                 {!isLocal && (
                   <>
                     <label className="block text-[11px] font-semibold text-gray-300">선택문</label>
                     <textarea
+                      ref={choiceRef}
                       data-testid="unit-form-choice"
                       rows={3}
                       value={choice}
                       disabled={saving}
-                      onChange={(e) => setChoice(e.target.value)}
+                      onFocus={(e) => recordSel("choice", e.currentTarget)}
+                      onSelect={(e) => recordSel("choice", e.currentTarget)}
+                      onBlur={(e) => {
+                        selMapRef.current.choice = {
+                          start: e.currentTarget.selectionStart,
+                          end: e.currentTarget.selectionEnd,
+                        };
+                      }}
+                      onChange={(e) => {
+                        setChoice(e.target.value);
+                        recordSel("choice", e.currentTarget);
+                      }}
                       className={AREA}
                     />
                   </>
@@ -198,6 +274,13 @@ export default function UnitFormModal({ problem, conceptId, onClose, onSaved, lo
             </div>
           )}
         </div>
+        <ModalImageUploader
+          testIdPrefix="unit-form"
+          disabled={!loaded || saving}
+          targetLabel={activeFieldLabel}
+          onInsertTag={handleInsertImageTag}
+        />
+        <ClipboardButtons disabled={!loaded || saving} />
         <div className="flex shrink-0 justify-end gap-2 border-t border-white/10 px-4 py-3 text-xs">
           <button
             type="button"

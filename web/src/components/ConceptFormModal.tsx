@@ -1,10 +1,13 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { ClipboardButtons } from "@/components/ClipboardButtons";
 import { MathJaxWrapper } from "@/components/MathView";
+import { ModalImageUploader } from "@/components/ModalImageUploader";
 import { api } from "@/lib/api";
 import { convertImportedMarkdownToMathJaxHtml } from "@/lib/importedMarkdownHtml";
+import { insertTextAtSelection } from "@/lib/modalImageInsert";
 import type { OntologyTrackId, OntologyTreeResponse } from "@/lib/mathOntology";
 import type { ConceptSaveResponse, ConceptSource } from "@/lib/server/conceptEdit";
 
@@ -40,6 +43,24 @@ export default function ConceptFormModal({ conceptId, initialTitle = "", initial
   const [statement, setStatement] = useState(initialStatement);
   const [trackChoice, setTrackChoice] = useState<OntologyTrackId | "">("");
   const [unitId, setUnitId] = useState("");
+  const statementRef = useRef<HTMLTextAreaElement | null>(null);
+  const statementSelRef = useRef<{ start: number; end: number } | null>(null);
+
+  const handleInsertImageTag = (tag: string) => {
+    const el = statementRef.current;
+    const sel = statementSelRef.current;
+    const start = sel?.start ?? null;
+    const end = sel?.end ?? null;
+    const { value, cursor } = insertTextAtSelection(statement, tag, start, end);
+    setStatement(value);
+    statementSelRef.current = { start: cursor, end: cursor };
+    if (el && typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange?.(cursor, cursor);
+      });
+    }
+  };
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -182,12 +203,28 @@ export default function ConceptFormModal({ conceptId, initialTitle = "", initial
             본문 편집 {isEdit ? "(HTML + LaTeX)" : "(Markdown 또는 HTML + LaTeX)"}
           </label>
           <textarea
+            ref={statementRef}
             id="concept-form-statement"
             data-testid="concept-form-statement"
             rows={10}
             value={statement}
             disabled={disabled}
-            onChange={(e) => setStatement(e.target.value)}
+            onFocus={(e) => {
+              const t = e.currentTarget;
+              statementSelRef.current = { start: t.selectionStart, end: t.selectionEnd };
+            }}
+            onChange={(e) => {
+              setStatement(e.target.value);
+              statementSelRef.current = { start: e.target.selectionStart, end: e.target.selectionEnd };
+            }}
+            onSelect={(e) => {
+              const t = e.currentTarget;
+              statementSelRef.current = { start: t.selectionStart, end: t.selectionEnd };
+            }}
+            onBlur={(e) => {
+              const t = e.currentTarget;
+              statementSelRef.current = { start: t.selectionStart, end: t.selectionEnd };
+            }}
             className={`${FIELD} font-mono`}
           />
 
@@ -249,6 +286,15 @@ export default function ConceptFormModal({ conceptId, initialTitle = "", initial
           </div>
           {!loaded && !error && <p className="text-xs text-gray-400">불러오는 중입니다…</p>}
         </div>
+
+        <ModalImageUploader
+          testIdPrefix="concept-form"
+          disabled={disabled}
+          targetLabel="본문 편집"
+          onInsertTag={handleInsertImageTag}
+        />
+
+        <ClipboardButtons disabled={disabled} />
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-white/10 px-4 py-3 text-xs">
           {error && (

@@ -53,10 +53,12 @@
 - **AppHeader**: `web/src/components/AppHeader.tsx`
 - **BookBars**: `web/src/components/BookBars.tsx`
 - **GraphForm**: `web/src/components/GraphForm.tsx`
-- **UnitFormModal**: `web/src/components/concept-examples/UnitFormModal.tsx` (별칭: 문제 편집 모달, question_units 편집, 로컬(import) 문제 편집)
+- **UnitFormModal**: `web/src/components/concept-examples/UnitFormModal.tsx` (별칭: 문제 편집 모달, question_units 편집, 로컬(import) 문제 편집, 이미지 추가·삽입, 클립보드 스니펫 버튼)
 - **MathView**: `web/src/components/MathView.tsx`
 - **ConceptCrossPanel**: `web/src/components/ConceptCrossPanel.tsx` (별칭: 단원 간 개념 연결 패널, 단원 간 선수관계 실행·승인 목록)
-- **ConceptFormModal**: `web/src/components/ConceptFormModal.tsx` (별칭: 개념 등록 모달, 개념 수정 모달)
+- **ConceptFormModal**: `web/src/components/ConceptFormModal.tsx` (별칭: 개념 등록 모달, 개념 수정 모달, 이미지 추가·삽입, 클립보드 스니펫 버튼)
+- **ModalImageUploader**: `web/src/components/ModalImageUploader.tsx` (별칭: 모달 공용 이미지 업로드·파일명 목록·`<img src="..." width=920 >` 삽입)
+- **ClipboardButtons**: `web/src/components/ClipboardButtons.tsx` (별칭: HTML·수식 스니펫 클립보드 복사 버튼 모음, 개념/문제 모달 편집 보조)
 - **QuestionCard**: `web/src/components/math-ontology/QuestionCard.tsx` (별칭: 문제 카드, 해답 펼치기, 단계별 풀이, 문제 수정 요청, 단원 전이)
 - **DefaultPlayScriptDock**: `web/src/components/math-ontology/DefaultPlayScriptDock.tsx` (별칭: 단계별 스스로 풀이 Dock, 고정폭 가변높이 3청크 Dock, navbar 아래 배치)
 - **ChapterQuestionsClient**: `web/src/components/math-ontology/ChapterQuestionsClient.tsx` (별칭: 단원 문제 클라이언트, 단원 전이)
@@ -483,6 +485,7 @@
 - **mathjaxHtml**: `web/src/lib/mathjaxHtml.ts` (별칭: Markdown→MathJax HTML 변환 및 MathJaxWrapper 검증기)
 - **mathjaxHtmlConvert**: `web/src/lib/mathjaxHtmlConvert.ts` (별칭: 클라이언트/서버 공용 Markdown→MathJax HTML 변환 및 비인라인 이미지 너비 규칙)
 - **mathOntology**: `web/src/lib/mathOntology.ts` (별칭: 수학 온톨로지 공통 상수·DTO·기본 과정 필터)
+- **modalImageInsert**: `web/src/lib/modalImageInsert.ts` (별칭: 모달 이미지 `<img>` 태그 포맷·커서 위치 삽입 헬퍼)
 - **playScriptDock**: `web/src/lib/playScriptDock.ts` (별칭: 단계별 풀이 3청크 창·청크 종류 분류·정규화 이식 코어)
 - **plannerPlan**: `web/src/lib/planner/plan.ts` (별칭: 유닛 판정, scheduleItems, selectPlanItems, 플래너 배정 함수)
 - **plannerIcal**: `web/src/lib/planner/ical.ts` (별칭: buildCalendar, iCalendar 문서 만들기)

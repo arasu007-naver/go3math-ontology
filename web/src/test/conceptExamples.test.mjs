@@ -1055,7 +1055,16 @@ test("import 골라낸 문제: 편집은 로컬 모달(서버 호출 없음), �
   assert.equal(unitCalls.length, 0);
   const order = [...q("unit-form-modal").querySelectorAll("[data-testid]")].map((e) => e.getAttribute("data-testid"))
     .filter((t) => t.startsWith("unit-form-") && !["unit-form-modal", "unit-form-body", "unit-form-close", "unit-form-cancel", "unit-form-submit", "unit-form-error"].includes(t));
-  assert.deepEqual(order, ["unit-form-statement-preview", "unit-form-statement", "unit-form-note-preview", "unit-form-note", "unit-form-answer"]);
+  assert.deepEqual(order, [
+    "unit-form-statement-preview",
+    "unit-form-statement",
+    "unit-form-note-preview",
+    "unit-form-note",
+    "unit-form-answer",
+    "unit-form-image-uploader",
+    "unit-form-image-input",
+    "unit-form-image-add",
+  ]);
   assert.match(q("unit-form-modal").className, /w-\[80vw\]/);
   assert.match(q("unit-form-modal").className, /h-\[80vh\]/);
   assert.doesNotMatch(q("unit-form-modal").className, /max-w-3xl/);
@@ -1950,6 +1959,301 @@ test("중복 개념 제거: 예제 있는 개념은 차단 안내, 예제 0개 �
     assert.match(q("concept-examples-center").textContent, /왼쪽에서 개념을 선택하세요/, "선택된 개념이 제거되면 선택 해제된다");
     assert.match(q("concept-examples-toast").textContent, /개념 #1 "개념1"을\(를\) 제거했습니다\./);
   } finally {
+    globalThis.fetch = savedFetch;
+    await unmount();
+  }
+});
+
+test("개념 수정 모달 이미지 추가: 여러 이미지 업로드 → 버튼그룹 위 파일명 목록 표시 → 클릭 시 <img src=\"...\" width=920 > 삽입", async () => {
+  const savedFetch = globalThis.fetch;
+  const uploadedFiles = [];
+  let seq = 0;
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/concept?")) {
+      return new Response(JSON.stringify({ conceptId: 1, legacyConceptId: 1, title: "개념1", statement: "<b>설명1</b>", unitId: "u1" }));
+    }
+    if (url === "/api/md-viewer/images" && init?.method === "POST") {
+      seq += 1;
+      const fd = init.body;
+      const file = fd.get("file");
+      uploadedFiles.push(file.name);
+      return new Response(
+        JSON.stringify({
+          entry: {
+            id: String(seq),
+            key: `image-source/20261231/${file.name}`,
+            url: `https://s3.qoolla.com/qoollastorage/image-source/20261231/${file.name}`,
+            file_name: file.name,
+            content_type: "image/png",
+            size_bytes: 123,
+            created_at: new Date().toISOString(),
+          },
+        }),
+        { status: 201 }
+      );
+    }
+    return savedFetch(url, init);
+  };
+  try {
+    await open();
+    await click("concept-edit-1");
+    assert.ok(q("concept-form-image-add"));
+    assert.equal(q("concept-form-image-list"), null);
+
+    // 모달 버튼그룹 바로 위에 업로더 → 클립보드 버튼 순서로 위치한다
+    const uploader = q("concept-form-image-uploader");
+    const clipboard = q("clipboard-buttons");
+    assert.equal(uploader.nextElementSibling, clipboard);
+    assert.ok(clipboard.nextElementSibling.querySelector('[data-testid="concept-form-submit"]'));
+
+    const input = q("concept-form-image-input");
+    const f1 = new globalThis.File(["img1"], "graph1.png", { type: "image/png" });
+    const f2 = new globalThis.File(["img2"], "graph2.png", { type: "image/png" });
+    Object.defineProperty(input, "files", { value: [f1, f2], configurable: true });
+    await act(async () => {
+      input.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    await settle();
+
+    assert.deepEqual(uploadedFiles, ["graph1.png", "graph2.png"]);
+    assert.ok(q("concept-form-image-list"));
+    assert.equal(q("concept-form-image-item-0").textContent, "graph1.png");
+    assert.equal(q("concept-form-image-item-1").textContent, "graph2.png");
+
+    // 파일명 클릭 시 본문에 정확한 <img src="..." width=920 > 삽입 및 저장 버튼 활성화
+    await click("concept-form-image-item-0");
+    assert.equal(
+      q("concept-form-statement").value,
+      '<b>설명1</b>\n<img src="https://s3.qoolla.com/qoollastorage/image-source/20261231/graph1.png" width=920 >'
+    );
+    assert.equal(q("concept-form-submit").disabled, false);
+
+    // 두 번째 파일도 추가로 클릭 삽입 가능
+    await click("concept-form-image-item-1");
+    assert.match(
+      q("concept-form-statement").value,
+      /<img src="https:\/\/s3\.qoolla\.com\/qoollastorage\/image-source\/20261231\/graph2\.png" width=920 >/
+    );
+  } finally {
+    globalThis.fetch = savedFetch;
+    await unmount();
+  }
+});
+
+test("문제 편집 모달 이미지 추가: 여러 이미지 업로드 → 파일명 클릭 시 문제본문/해답풀이에 <img src=\"...\" width=920 > 삽입", async () => {
+  const savedFetch = globalThis.fetch;
+  const { default: UnitFormModal } = await import("@/components/concept-examples/UnitFormModal");
+  let seq = 0;
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/question-unit?")) {
+      return new Response(
+        JSON.stringify({
+          rawStatement: "<div>문제</div>",
+          rawNoteStatement: "<div>풀이</div>",
+          rawChoiceStatement: "",
+          answer: "1",
+        })
+      );
+    }
+    if (url === "/api/md-viewer/images" && init?.method === "POST") {
+      seq += 1;
+      const file = init.body.get("file");
+      return new Response(
+        JSON.stringify({
+          entry: {
+            id: String(seq),
+            key: `image-source/20261231/${file.name}`,
+            url: `https://s3.qoolla.com/qoollastorage/image-source/20261231/${file.name}`,
+            file_name: file.name,
+          },
+        }),
+        { status: 201 }
+      );
+    }
+    return savedFetch(url, init);
+  };
+  try {
+    document.body.innerHTML = "<div id='r'></div>";
+    root = createRoot(document.getElementById("r"));
+    await act(async () =>
+      root.render(
+        React.createElement(UnitFormModal, {
+          problem: prob(100),
+          conceptId: 2,
+          onClose: () => {},
+          onSaved: () => {},
+        })
+      )
+    );
+    await settle();
+
+    // 모달 버튼그룹 바로 위에 업로더 → 클립보드 버튼 순서로 위치한다
+    const uploader = q("unit-form-image-uploader");
+    const clipboard = q("clipboard-buttons");
+    assert.equal(uploader.nextElementSibling, clipboard);
+    assert.ok(clipboard.nextElementSibling.querySelector('[data-testid="unit-form-submit"]'));
+
+    const input = q("unit-form-image-input");
+    const f1 = new globalThis.File(["p1"], "fig_prob.png", { type: "image/png" });
+    const f2 = new globalThis.File(["s1"], "fig_sol.png", { type: "image/png" });
+    Object.defineProperty(input, "files", { value: [f1, f2], configurable: true });
+    await act(async () => {
+      input.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    await settle();
+
+    assert.equal(q("unit-form-image-item-0").textContent, "fig_prob.png");
+    assert.equal(q("unit-form-image-item-1").textContent, "fig_sol.png");
+
+    // 기본 대상(문제본문)에 삽입
+    await click("unit-form-image-item-0");
+    assert.equal(
+      q("unit-form-statement").value,
+      '<div>문제</div>\n<img src="https://s3.qoolla.com/qoollastorage/image-source/20261231/fig_prob.png" width=920 >'
+    );
+
+    // 해답/풀이 textarea에 포커스 후 두 번째 파일명 클릭 시 해답/풀이에 삽입
+    const noteEl = q("unit-form-note");
+    await act(async () => {
+      noteEl.selectionStart = noteEl.value.length;
+      noteEl.selectionEnd = noteEl.value.length;
+      noteEl.focus();
+    });
+    await click("unit-form-image-item-1");
+    assert.equal(
+      q("unit-form-note").value,
+      '<div>풀이</div><img src="https://s3.qoolla.com/qoollastorage/image-source/20261231/fig_sol.png" width=920 >'
+    );
+  } finally {
+    globalThis.fetch = savedFetch;
+    await unmount();
+  }
+});
+
+test("개념 수정 모달 클립보드 버튼: 위치·복사·피드백·접기/펼치기 동작", async () => {
+  const savedFetch = globalThis.fetch;
+  const savedClipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, "clipboard");
+  const copied = [];
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    value: { writeText: async (text) => { copied.push(text); } },
+    configurable: true,
+  });
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/concept?")) {
+      return new Response(JSON.stringify({ conceptId: 1, legacyConceptId: 1, title: "개념1", statement: "<b>설명1</b>", unitId: "u1" }));
+    }
+    return savedFetch(url, init);
+  };
+  try {
+    await open();
+    await click("concept-edit-1");
+
+    const uploader = q("concept-form-image-uploader");
+    const clipboard = q("clipboard-buttons");
+    assert.ok(clipboard);
+    assert.equal(uploader.nextElementSibling, clipboard);
+    assert.ok(clipboard.nextElementSibling.querySelector('[data-testid="concept-form-submit"]'));
+
+    // 전체 44개 버튼 렌더링 확인
+    assert.equal(clipboard.querySelectorAll('[data-testid^="clipboard-btn-"]').length, 44);
+    assert.equal(q("clipboard-copied"), null);
+
+    // 0번 버튼 ("style holder div") 클릭 시 클립보드 복사 및 피드백 표시
+    await click("clipboard-btn-0");
+    assert.equal(copied[0], '<div style="">');
+    assert.match(q("clipboard-copied").textContent, /style holder div/);
+
+    // 7번 버튼 ("검은 빈칸 span") 클릭 시 정확한 HTML 복사 및 피드백 갱신
+    await click("clipboard-btn-7");
+    assert.equal(
+      copied[1],
+      "<span style='display: inline-block; border: 1px solid #000; padding: 2px 8px; min-width: 48px; text-align: center;'>(가)</span>"
+    );
+    assert.match(q("clipboard-copied").textContent, /검은 빈칸 span/);
+
+    // 접기/펼치기 토글 동작
+    assert.equal(q("clipboard-toggle").getAttribute("aria-expanded"), "true");
+    await click("clipboard-toggle");
+    assert.equal(q("clipboard-toggle").getAttribute("aria-expanded"), "false");
+    assert.equal(q("clipboard-btn-0"), null);
+    await click("clipboard-toggle");
+    assert.equal(q("clipboard-toggle").getAttribute("aria-expanded"), "true");
+    assert.ok(q("clipboard-btn-0"));
+  } finally {
+    if (savedClipboard) Object.defineProperty(globalThis.navigator, "clipboard", savedClipboard);
+    else delete globalThis.navigator.clipboard;
+    globalThis.fetch = savedFetch;
+    await unmount();
+  }
+});
+
+test("문제 편집 모달 클립보드 버튼: 위치·복사·피드백·접기/펼치기 동작", async () => {
+  const savedFetch = globalThis.fetch;
+  const savedClipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, "clipboard");
+  const copied = [];
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    value: { writeText: async (text) => { copied.push(text); } },
+    configurable: true,
+  });
+  const { default: UnitFormModal } = await import("@/components/concept-examples/UnitFormModal");
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/question-unit?")) {
+      return new Response(
+        JSON.stringify({
+          rawStatement: "<div>문제</div>",
+          rawNoteStatement: "<div>풀이</div>",
+          rawChoiceStatement: "",
+          answer: "1",
+        })
+      );
+    }
+    return savedFetch(url, init);
+  };
+  try {
+    document.body.innerHTML = "<div id='r'></div>";
+    root = createRoot(document.getElementById("r"));
+    await act(async () =>
+      root.render(
+        React.createElement(UnitFormModal, {
+          problem: prob(100),
+          conceptId: 2,
+          onClose: () => {},
+          onSaved: () => {},
+        })
+      )
+    );
+    await settle();
+
+    const uploader = q("unit-form-image-uploader");
+    const clipboard = q("clipboard-buttons");
+    assert.ok(clipboard);
+    assert.equal(uploader.nextElementSibling, clipboard);
+    assert.ok(clipboard.nextElementSibling.querySelector('[data-testid="unit-form-submit"]'));
+
+    assert.equal(clipboard.querySelectorAll('[data-testid^="clipboard-btn-"]').length, 44);
+    assert.equal(q("clipboard-copied"), null);
+
+    await click("clipboard-btn-0");
+    assert.equal(copied[0], '<div style="">');
+    assert.match(q("clipboard-copied").textContent, /style holder div/);
+
+    await click("clipboard-btn-7");
+    assert.equal(
+      copied[1],
+      "<span style='display: inline-block; border: 1px solid #000; padding: 2px 8px; min-width: 48px; text-align: center;'>(가)</span>"
+    );
+    assert.match(q("clipboard-copied").textContent, /검은 빈칸 span/);
+
+    assert.equal(q("clipboard-toggle").getAttribute("aria-expanded"), "true");
+    await click("clipboard-toggle");
+    assert.equal(q("clipboard-toggle").getAttribute("aria-expanded"), "false");
+    assert.equal(q("clipboard-btn-0"), null);
+    await click("clipboard-toggle");
+    assert.equal(q("clipboard-toggle").getAttribute("aria-expanded"), "true");
+    assert.ok(q("clipboard-btn-0"));
+  } finally {
+    if (savedClipboard) Object.defineProperty(globalThis.navigator, "clipboard", savedClipboard);
+    else delete globalThis.navigator.clipboard;
     globalThis.fetch = savedFetch;
     await unmount();
   }
