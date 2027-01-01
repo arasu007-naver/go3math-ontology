@@ -61,7 +61,7 @@ export interface QuestionUnitEditDeps {
 }
 
 export interface QuestionUnitSource {
-  problemId: number;
+  problemId: number | null;
   legacyQuestionUnitId: number;
   rawStatement: string;
   rawNoteStatement: string;
@@ -69,8 +69,11 @@ export interface QuestionUnitSource {
   answer: string;
 }
 
+export type QuestionUnitTarget = { problemId: number } | { legacyQuestionUnitId: number };
+
 export interface QuestionUnitSaveInput {
-  problemId: number;
+  problemId?: number;
+  legacyQuestionUnitId?: number;
   conceptId?: number | null;
   rawStatement: string;
   rawNoteStatement: string;
@@ -81,7 +84,7 @@ export interface QuestionUnitSaveInput {
 
 export interface QuestionUnitSaveResponse {
   ok: true;
-  problemId: number;
+  problemId: number | null;
   legacyQuestionUnitId: number;
   kgSync: { updated: boolean; error?: string };
   cacheRefreshed: boolean;
@@ -104,13 +107,30 @@ async function findLegacyId(db: Pick<pg.Pool, "query">, problemId: number): Prom
 
 const str = (v: unknown) => (v == null ? "" : String(v));
 
+async function findKgProblemIds(db: Pick<pg.Pool, "query">, legacyId: number): Promise<number[]> {
+  const res = await db.query<{ id: number | string }>(
+    `SELECT id FROM kg.problems WHERE legacy_question_unit_id = $1 AND is_active = true ORDER BY id`,
+    [legacyId]
+  );
+  return res.rows.map((r) => Number(r.id));
+}
+
 export async function getQuestionUnitForProblem(
-  problemId: number,
+  target: number | QuestionUnitTarget,
   deps: QuestionUnitEditDeps = {}
 ): Promise<QuestionUnitSource> {
   const db = deps.pg ?? pool;
   const maria = deps.maria ?? defaultMaria;
-  const legacyId = await findLegacyId(db, problemId);
+  const t: QuestionUnitTarget = typeof target === "number" ? { problemId: target } : target;
+  let problemId: number | null;
+  let legacyId: number;
+  if ("legacyQuestionUnitId" in t) {
+    legacyId = t.legacyQuestionUnitId;
+    problemId = (await findKgProblemIds(db, legacyId))[0] ?? null;
+  } else {
+    problemId = t.problemId;
+    legacyId = await findLegacyId(db, problemId);
+  }
   const { rows } = await maria(
     `SELECT id, raw_statement, raw_note_statement, raw_choice_statement, answer FROM question_units WHERE id = ?`,
     [legacyId]
@@ -136,10 +156,18 @@ export async function saveQuestionUnit(
   const sync = deps.sync ?? syncProblemsFromLegacy;
   const refreshCache = deps.refreshCache ?? defaultRefreshCache;
   const log = deps.writeLog ?? writeWorkLog;
-  const { problemId } = input;
   const conceptId = input.conceptId ?? null;
-
-  const legacyId = await findLegacyId(db, problemId);
+  const isLegacy = input.legacyQuestionUnitId != null;
+  let legacyId: number;
+  let problemIds: number[];
+  if (isLegacy) {
+    legacyId = input.legacyQuestionUnitId as number;
+    problemIds = await findKgProblemIds(db, legacyId);
+  } else {
+    problemIds = [input.problemId as number];
+    legacyId = await findLegacyId(db, problemIds[0]);
+  }
+  const problemId = problemIds[0] ?? null;
 
   const upd = await maria(
     `UPDATE question_units SET raw_statement = ?, raw_note_statement = ?, raw_choice_statement = ?, answer = ?, answer_html = ?, updated_at = NOW() WHERE id = ?`,
@@ -149,42 +177,48 @@ export async function saveQuestionUnit(
     throw new QuestionUnitEditError(`원본 문제(question_units #${legacyId})를 찾을 수 없습니다.`, 404);
   }
 
-  let kgSync: { updated: boolean; error?: string };
-  try {
-    const r = await sync(db as pg.Pool, [problemId]);
-    kgSync = r.error ? { updated: r.updatedIds.length > 0, error: r.error } : { updated: r.updatedIds.length > 0 };
-  } catch (e) {
-    kgSync = { updated: false, error: e instanceof Error ? e.message : String(e) };
-  }
-
+  let kgSync: { updated: boolean; error?: string } = { updated: false };
   let problem = { problemHtml: "", solutionHtml: "", answerHtml: "" };
-  try {
-    const res = await db.query<{ problem_html: string | null; solution_html: string | null; answer_html: string | null }>(
-      `SELECT problem_html, solution_html, answer_html FROM kg.problems WHERE id = $1`,
-      [problemId]
-    );
-    const row = res.rows[0];
-    if (row) {
-      problem = { problemHtml: str(row.problem_html), solutionHtml: str(row.solution_html), answerHtml: str(row.answer_html) };
-    }
-  } catch (e) {
-    if (!kgSync.error) kgSync = { ...kgSync, error: e instanceof Error ? e.message : String(e) };
-  }
+  let cacheRefreshed = false;
 
-  let cacheRefreshed = true;
-  try {
-    await refreshCache(conceptId);
-  } catch (e) {
-    console.error("[question-unit] 캐시 갱신 실패", e);
-    cacheRefreshed = false;
+  if (problemId != null) {
+    try {
+      const r = await sync(db as pg.Pool, problemIds);
+      kgSync = r.error ? { updated: r.updatedIds.length > 0, error: r.error } : { updated: r.updatedIds.length > 0 };
+    } catch (e) {
+      kgSync = { updated: false, error: e instanceof Error ? e.message : String(e) };
+    }
+
+    try {
+      const res = await db.query<{ problem_html: string | null; solution_html: string | null; answer_html: string | null }>(
+        `SELECT problem_html, solution_html, answer_html FROM kg.problems WHERE id = $1`,
+        [problemId]
+      );
+      const row = res.rows[0];
+      if (row) {
+        problem = { problemHtml: str(row.problem_html), solutionHtml: str(row.solution_html), answerHtml: str(row.answer_html) };
+      }
+    } catch (e) {
+      if (!kgSync.error) kgSync = { ...kgSync, error: e instanceof Error ? e.message : String(e) };
+    }
+
+    cacheRefreshed = true;
+    try {
+      await refreshCache(conceptId);
+    } catch (e) {
+      console.error("[question-unit] 캐시 갱신 실패", e);
+      cacheRefreshed = false;
+    }
   }
 
   try {
     await log({
       category: "problem",
       action: "update",
-      summary: `문제 원본 편집: #${problemId} (question_units #${legacyId})`,
-      detail: { problemId, legacyQuestionUnitId: legacyId, conceptId },
+      summary: isLegacy
+        ? `문제 원본 편집: question_units #${legacyId}`
+        : `문제 원본 편집: #${problemId} (question_units #${legacyId})`,
+      detail: { problemId, problemIds, legacyQuestionUnitId: legacyId, conceptId },
       actor: input.actor,
     });
   } catch (e) {

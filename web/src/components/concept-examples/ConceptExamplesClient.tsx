@@ -10,13 +10,11 @@ import ProblemConceptTransferPanel, {
   type ProblemToUnitTransferPayload,
   type ProblemTransferSuccessPayload,
 } from "@/components/math-ontology/ProblemConceptTransferPanel";
-import ConceptSourceFormModal from "@/components/concept-examples/ConceptFormModal";
 import UnitFormModal from "@/components/concept-examples/UnitFormModal";
 import ConceptFormModal, { cacheNotice } from "@/components/ConceptFormModal";
 import type { ConceptDeleteResponse, ConceptSaveResponse } from "@/lib/server/conceptEdit";
 import type { RenameUnitResult } from "@/lib/server/unitEdit";
 import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
-import type { ConceptSourceSaveResponse } from "@/lib/server/conceptSourceEdit";
 import { api } from "@/lib/api";
 import { applySavedOrder } from "@/lib/conceptUnitOrder";
 import { getSectionLabel } from "@/lib/mathOntology";
@@ -78,6 +76,7 @@ function CenterProblemCard({
   onToggleTransferSelect,
   onTransferred,
   onTransferredToUnit,
+  onEdit,
 }: {
   problem: ConceptProblemDTO;
   index: number;
@@ -86,7 +85,9 @@ function CenterProblemCard({
   onToggleTransferSelect: () => void;
   onTransferred: (r: ProblemTransferSuccessPayload) => void;
   onTransferredToUnit: (r: ProblemToUnitTransferPayload) => void;
+  onEdit: () => void;
 }) {
+  const noLegacy = problem.legacyQuestionUnitId == null || problem.legacyQuestionUnitId <= 0;
   const [open, setOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   return (
@@ -131,6 +132,17 @@ function CenterProblemCard({
         >
           <ArrowRightLeft className="h-3 w-3" />
           개념 전이
+        </button>
+        <button
+          type="button"
+          data-testid={`center-problem-edit-${problem.id}`}
+          disabled={noLegacy}
+          title={noLegacy ? "원본 문제(question_units) ID가 없어 편집할 수 없습니다." : undefined}
+          onClick={onEdit}
+          className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:text-sky-200 disabled:opacity-50"
+        >
+          <Pencil className="h-3 w-3" />
+          수정
         </button>
       </div>
       {open && (
@@ -244,7 +256,6 @@ export default function ConceptExamplesClient() {
     busy?: boolean;
     error?: string | null;
   } | null>(null);
-  const [conceptSourceEditing, setConceptSourceEditing] = useState<{ concept: OntologyConceptDTO; unitId: string; trackId: string } | null>(null);
 
   const showToast = useCallback((text: string, isError = false) => {
     setToast({ text, isError });
@@ -863,44 +874,6 @@ export default function ConceptExamplesClient() {
       setDeletingConcept((cur) =>
         cur ? { ...cur, busy: false, error: "개념 제거 실패 (네트워크 오류)" } : null
       );
-    }
-  };
-
-  const openConceptSourceEdit = (concept: OntologyConceptDTO, trackId: OntologyTrackId, unitId: string) => {
-    if (!Number.isInteger(concept.sourceId) || concept.sourceId <= 0) {
-      showToast("원본 개념 ID가 없어 편집할 수 없습니다.", true);
-      return;
-    }
-    setConceptSourceEditing({ concept, unitId, trackId });
-  };
-
-  const handleConceptSourceSaved = (result: ConceptSourceSaveResponse) => {
-    const target = conceptSourceEditing;
-    setConceptSourceEditing(null);
-    if (!target) return;
-    const fresh = result.concept ?? null;
-    if (fresh) {
-      setConceptsMap((prev) => {
-        const next: Record<string, OntologyConceptDTO[]> = {};
-        for (const [uid, list] of Object.entries(prev)) {
-          next[uid] = list.map((item) => (item.id === fresh.id ? { ...fresh, unitId: item.unitId } : item));
-        }
-        return next;
-      });
-      setSelected((cur) =>
-        cur && cur.concept.id === fresh.id ? { ...cur, concept: { ...fresh, unitId: cur.concept.unitId } } : cur
-      );
-    } else {
-      fetchUnitConcepts(target.unitId, target.trackId);
-    }
-    const backend = result.cache?.backend;
-    const cacheLabel = backend === "redis" ? "Redis 캐시" : backend === "memory" ? "로컬 메모리 캐시" : "캐시";
-    showToast(
-      `개념 #${target.concept.id}를 저장했습니다.` +
-        (result.cacheRefreshed ? ` KG DB와 ${cacheLabel}에 반영했습니다.` : "")
-    );
-    if (result.kgSync?.error) {
-      showToast(`원본은 저장했지만 KG 반영에 실패했습니다: ${result.kgSync.error}`, true);
     }
   };
 
@@ -1660,14 +1633,6 @@ export default function ConceptExamplesClient() {
             </button>
             <button
               type="button"
-              data-testid={`concept-fix-${concept.id}`}
-              onClick={() => openConceptSourceEdit(concept, track.id, chapter.unitId)}
-              className="px-2 py-1 rounded-lg border border-white/10 text-[11px] font-semibold text-gray-300 hover:text-white disabled:opacity-50"
-            >
-              수정 요청
-            </button>
-            <button
-              type="button"
               data-testid={`concept-select-${concept.id}`}
               aria-pressed={isSel}
               onClick={() => {
@@ -2036,6 +2001,7 @@ export default function ConceptExamplesClient() {
                   onToggleTransferSelect={() => toggleBatchExample(p.id)}
                   onTransferred={handleProblemTransferred}
                   onTransferredToUnit={handleProblemTransferredToUnit}
+                  onEdit={() => setEditing({ problem: p, conceptId: selected.concept.id })}
                 />
               ))}
             </>
@@ -2206,6 +2172,21 @@ export default function ConceptExamplesClient() {
                             <ArrowRightLeft className="h-3 w-3" />
                             개념전이
                           </button>
+                          <button
+                            type="button"
+                            data-testid={`candidate-edit-${p.id}`}
+                            disabled={p.legacyQuestionUnitId == null || p.legacyQuestionUnitId <= 0}
+                            title={
+                              p.legacyQuestionUnitId == null || p.legacyQuestionUnitId <= 0
+                                ? "원본 문제(question_units) ID가 없어 편집할 수 없습니다."
+                                : undefined
+                            }
+                            onClick={() => setEditing({ problem: p, conceptId: selected.concept.id })}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-sky-500/40 text-[10px] font-semibold text-sky-300 hover:bg-sky-500/10 disabled:opacity-50"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            수정
+                          </button>
                         </div>
                         {candidateTransferOpenId === p.id && (
                           <ProblemConceptTransferPanel
@@ -2284,7 +2265,7 @@ export default function ConceptExamplesClient() {
                           onClick={() => selected && setEditing({ problem: p, conceptId: selected.concept.id })}
                           className="ml-auto px-2 py-0.5 rounded-lg border border-orange-500/40 text-orange-300 hover:bg-orange-500/10 disabled:opacity-50"
                         >
-                          수정 요청
+                          수정
                         </button>
                       );
                     })()
@@ -2336,13 +2317,6 @@ export default function ConceptExamplesClient() {
         />
       )}
 
-      {conceptSourceEditing && (
-        <ConceptSourceFormModal
-          concept={conceptSourceEditing.concept}
-          onClose={() => setConceptSourceEditing(null)}
-          onSaved={handleConceptSourceSaved}
-        />
-      )}
       {editing && (
         <UnitFormModal
           problem={editing.problem}

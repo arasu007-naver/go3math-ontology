@@ -108,72 +108,13 @@ test("단원은 한 번만 호출하고 필터가 카드를 숨긴다", async ()
   await unmount();
 });
 
-test("개념 수정 요청: 편집 모달(GET 채움), 저장 PUT, KG 오류 토스트, 실패 시 모달 유지, 잘못된 sourceId", async () => {
-  const savedFetch = globalThis.fetch;
-  const puts = [];
-  const gets = [];
-  let putRes = async () => new Response(JSON.stringify({ ok: true, conceptId: 1, sourceId: 1, kgSync: { updated: true }, cacheRefreshed: true,
-    cache: { backend: "redis", mode: "targeted", updatedKeys: 1 }, concept: concept(1, { title: "새제목", statementHtml: "<i>새본문</i>" }) }));
-  globalThis.fetch = async (url, init) => {
-    if (url.startsWith("/api/math-ontology/concept-source")) {
-      if (init?.method === "PUT") { puts.push(JSON.parse(init.body)); return putRes(); }
-      gets.push(url);
-      return new Response(JSON.stringify({ conceptId: 1, sourceId: 1, rawTitle: "T1", rawStatement: "S1", htmlStatement: "H1" }));
-    }
-    return savedFetch(url, init);
-  };
+test("개념 카드: 수정 요청(concept-fix) 없이 수정(concept-edit) 하나, 화면에 '수정 요청' 없음", async () => {
   await open();
-  assert.equal(q("concept-fix-1").textContent, "수정 요청");
-  await click("concept-fix-1");
-  assert.ok(q("concept-form-modal"));
-  assert.deepEqual(gets, ["/api/math-ontology/concept-source?conceptId=1"]);
-  assert.equal(posts.length, 0);
-  assert.equal(q("concept-form-title").value, "T1");
-  assert.equal(q("concept-form-statement").value, "S1");
-  assert.equal(q("concept-form-html-statement").value, "H1");
-  assert.ok(q("concept-form-statement-preview") && q("concept-form-html-statement-preview"));
-
-  // 제목 비면 확인 disabled
-  const setVal = async (id, v) => act(async () => {
-    const el = q(id);
-    Object.getOwnPropertyDescriptor(el.constructor.prototype, "value").set.call(el, v);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await setVal("concept-form-title", "  ");
-  assert.equal(q("concept-form-submit").disabled, true);
-  await setVal("concept-form-title", "새제목");
-
-  // 실패: 모달 유지
-  putRes = async () => new Response(JSON.stringify({ error: "X" }), { status: 409 });
-  await click("concept-form-submit");
-  assert.equal(q("concept-form-error").textContent, "X");
-  assert.equal(q("concept-form-submit").disabled, false);
-
-  // 성공
-  putRes = async () => new Response(JSON.stringify({ ok: true, conceptId: 1, sourceId: 1, kgSync: { updated: true }, cacheRefreshed: true,
-    cache: { backend: "redis", mode: "targeted", updatedKeys: 1 }, concept: concept(1, { title: "새제목", statementHtml: "<i>새본문</i>" }) }));
-  await click("concept-form-submit");
-  assert.equal(puts.length, 2);
-  assert.deepEqual(puts[1], { conceptId: 1, rawTitle: "새제목", rawStatement: "S1", htmlStatement: "H1" });
-  assert.equal(q("concept-form-modal"), null);
-  assert.match(q("concept-examples-toast").textContent, /개념 #1를 저장했습니다\. KG DB와 Redis 캐시에 반영했습니다\./);
-  assert.match(q("concept-card-1").textContent, /새제목/);
-  assert.match(q("concept-card-1").textContent, /새본문/);
-
-  // kgSync.error
-  putRes = async () => new Response(JSON.stringify({ ok: true, kgSync: { updated: false, error: "E" }, cacheRefreshed: false, cache: null, concept: null }));
-  await click("concept-fix-1");
-  await click("concept-form-submit");
-  assert.equal(q("concept-examples-toast").textContent, "원본은 저장했지만 KG 반영에 실패했습니다: E");
-
-  // sourceId 없음
-  const before = gets.length;
-  await click("concept-fix-3");
-  assert.equal(q("concept-form-modal"), null);
-  assert.equal(gets.length, before);
-  assert.equal(q("concept-examples-toast").textContent, "원본 개념 ID가 없어 편집할 수 없습니다.");
+  assert.equal(q("concept-fix-1"), null);
+  assert.equal(q("concept-edit-1").textContent, "수정");
+  assert.ok(!q("concept-card-1").textContent.includes("수정 요청"));
+  assert.ok(!document.body.textContent.includes("수정 요청"));
   await unmount();
-  globalThis.fetch = savedFetch;
 });
 
 test("선택 강조, 예제/후보 표시, 이미 예제·골라냄, 개념별 유지", async () => {
@@ -242,7 +183,7 @@ test("개념 이전: 버튼 순서, 패널 토글, 기타 단원 제외, 제출/
   };
   await open();
   const btns = [...q("concept-card-1").querySelectorAll("button")].map((b) => b.getAttribute("data-testid"));
-  assert.deepEqual(btns, ["concept-up-1", "concept-sync-1", "concept-id-copy-1", "concept-delete-1", "concept-edit-1", "concept-transfer-1", "concept-fix-1", "concept-select-1"]);
+  assert.deepEqual(btns, ["concept-up-1", "concept-sync-1", "concept-id-copy-1", "concept-delete-1", "concept-edit-1", "concept-transfer-1", "concept-select-1"]);
   await click("concept-transfer-1");
   assert.ok(q("concept-transfer-panel-1"));
   assert.equal(q("concept-transfer-1").getAttribute("aria-expanded"), "true");
@@ -1007,7 +948,7 @@ test("예제 등록: 기존 DB 문제 + import 문제 혼합 선택 시 problemI
   exHandler = prevExHandler;
 });
 
-test("KG DB 골라낸 문제: 수정 요청은 원격 UnitFormModal(PUT에 problemId·conceptId), legacy 없음 disabled", async () => {
+test("KG DB 골라낸 문제: 수정은 원격 UnitFormModal(PUT에 problemId·conceptId), legacy 없음 disabled", async () => {
   const savedFetch = globalThis.fetch;
   const withLegacy = (id, legacy) => ({ ...prob(id), legacyQuestionUnitId: legacy });
   const unitGets = [];
@@ -1036,7 +977,7 @@ test("KG DB 골라낸 문제: 수정 요청은 원격 UnitFormModal(PUT에 probl
   await click("pick-problem-102");
   const row = [...q("picked-problem-card-101").querySelectorAll("button")].map((b) => b.getAttribute("data-testid"));
   assert.deepEqual(row, ["fix-request-picked-problem-101", "unpick-problem-101"]);
-  assert.equal(q("fix-request-picked-problem-101").textContent, "수정 요청");
+  assert.equal(q("fix-request-picked-problem-101").textContent, "수정");
   assert.equal(q("fix-request-picked-problem-102").disabled, true);
 
   await click("fix-request-picked-problem-101");
@@ -1242,7 +1183,7 @@ test("예제 전이: 버튼 순서, 패널 토글, 해답 펼침과 독립, 후�
   exHandler = async () => ({ problems: [{ ...prob(100), answerHtml: "<p>정답X</p>" }] });
   await click("concept-select-2");
   const row = [...q("center-problem-card-100").querySelectorAll("button")].map((b) => b.textContent.trim());
-  assert.deepEqual(row, ["해답 펼치기", "개념 전이"]);
+  assert.deepEqual(row, ["해답 펼치기", "개념 전이", "수정"]);
   assert.equal(q("center-problem-transfer-100").previousElementSibling.textContent, "해답 펼치기");
   assert.equal(q("center-problem-transfer-100").parentElement, q("center-problem-transfer-100").previousElementSibling.parentElement);
   assert.equal(q("center-problem-transfer-100").getAttribute("aria-expanded"), "false");
@@ -2303,4 +2244,57 @@ test("문제 편집 모달 클립보드 버튼: 위치·복사·피드백·접�
     globalThis.fetch = savedFetch;
     await unmount();
   }
+});
+
+test("예제 문제 카드·KG 후보 문제: 수정 버튼(원격 UnitFormModal, PUT에 conceptId), legacy 없음 disabled", async () => {
+  const savedFetch = globalThis.fetch;
+  const prevEx = exHandler;
+  const withLegacy = (id, legacy) => ({ ...prob(id), legacyQuestionUnitId: legacy });
+  exHandler = async () => ({ problems: [withLegacy(100, 5), withLegacy(103, null)] });
+  const unitGets = [];
+  const unitPuts = [];
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/chapter-questions")) {
+      calls.push(url);
+      return new Response(JSON.stringify({ problems: [withLegacy(101, 7), withLegacy(102, null), { ...withLegacy(-5, null), relationKind: "imported" }] }));
+    }
+    if (url.startsWith("/api/math-ontology/question-unit")) {
+      if (init?.method === "PUT") {
+        unitPuts.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true, kgSync: { updated: true }, cacheRefreshed: true, problem: { problemHtml: "", solutionHtml: "", answerHtml: "" } }));
+      }
+      unitGets.push(url);
+      return new Response(JSON.stringify({ rawStatement: "RS", rawNoteStatement: "", rawChoiceStatement: "", answer: "" }));
+    }
+    return savedFetch(url, init);
+  };
+  await open();
+  await click("concept-select-2");
+  assert.equal(q("center-problem-edit-100").textContent, "수정");
+  assert.equal(q("center-problem-edit-103").disabled, true);
+  assert.equal(q("candidate-edit-101").textContent, "수정");
+  assert.equal(q("candidate-edit-102").disabled, true);
+  assert.equal(q("candidate-edit--5"), null);
+  assert.ok(!document.body.textContent.includes("수정 요청"));
+
+  await click("center-problem-edit-100");
+  assert.ok(q("unit-form-modal"));
+  assert.deepEqual(unitGets, ["/api/math-ontology/question-unit?problemId=100"]);
+  const before = n("/api/graph/concept-problems");
+  await click("unit-form-submit");
+  assert.equal(unitPuts[0].problemId, 100);
+  assert.equal(unitPuts[0].conceptId, 2);
+  assert.equal(q("unit-form-modal"), null);
+  assert.match(q("concept-examples-toast").textContent, /문제 #E100를 저장했습니다\./);
+  assert.ok(n("/api/graph/concept-problems") > before);
+
+  await click("candidate-edit-101");
+  assert.ok(q("unit-form-modal"));
+  assert.equal(unitGets[1], "/api/math-ontology/question-unit?problemId=101");
+  await click("unit-form-cancel");
+  assert.equal(q("unit-form-modal"), null);
+
+  await unmount();
+  globalThis.fetch = savedFetch;
+  exHandler = prevEx;
 });

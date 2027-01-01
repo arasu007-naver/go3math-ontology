@@ -6,14 +6,19 @@ import {
   saveQuestionUnit,
 } from "@/lib/server/questionUnitEdit";
 
-const Body = z.object({
-  problemId: z.number().int().positive(),
+const ID_ERR = "problemId 또는 legacyQuestionUnitId 중 하나를 보내세요.";
+
+const Body = z
+  .object({
+  problemId: z.number().int().positive().optional(),
+  legacyQuestionUnitId: z.number().int().positive().optional(),
   conceptId: z.number().int().positive().optional(),
   rawStatement: z.string().trim().min(1, "문제본문을 입력하세요.").max(200000),
   rawNoteStatement: z.string().max(200000),
   rawChoiceStatement: z.string().max(200000),
   answer: z.string().max(2000),
-});
+  })
+  .refine((b) => (b.problemId != null) !== (b.legacyQuestionUnitId != null), { message: ID_ERR });
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -21,13 +26,15 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export async function GET(request: Request) {
   const s = await requireSession();
   if (s instanceof Response) return s;
-  const raw = new URL(request.url).searchParams.get("problemId");
-  const problemId = raw != null && /^\d+$/.test(raw) ? Number(raw) : 0;
-  if (!Number.isSafeInteger(problemId) || problemId <= 0) {
-    return Response.json({ error: "problemId 가 올바르지 않습니다." }, { status: 400 });
-  }
+  const sp = new URL(request.url).searchParams;
+  const rawP = sp.get("problemId");
+  const rawL = sp.get("legacyQuestionUnitId");
+  if ((rawP != null) === (rawL != null)) return Response.json({ error: ID_ERR }, { status: 400 });
+  const raw = (rawP ?? rawL) as string;
+  const id = /^\d+$/.test(raw) ? Number(raw) : 0;
+  if (!Number.isSafeInteger(id) || id <= 0) return Response.json({ error: ID_ERR }, { status: 400 });
   try {
-    return Response.json(await getQuestionUnitForProblem(problemId));
+    return Response.json(await getQuestionUnitForProblem(rawP != null ? { problemId: id } : { legacyQuestionUnitId: id }));
   } catch (e) {
     if (e instanceof QuestionUnitEditError) return Response.json({ error: e.message }, { status: e.status });
     return Response.json({ error: `문제 조회 실패: ${msg(e)}` }, { status: 500 });

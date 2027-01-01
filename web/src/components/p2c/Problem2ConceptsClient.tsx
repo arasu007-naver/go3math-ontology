@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Wrench } from "lucide-react";
+import { Pencil } from "lucide-react";
 import MathView from "@/components/MathView";
+import UnitFormModal from "@/components/concept-examples/UnitFormModal";
 import { api } from "@/lib/api";
+import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
 import { ConceptSearchDock } from "@/components/p2c/ConceptSearchDock";
 import { pageNumbers } from "@/lib/p2c/pageNumbers";
 import type { ConceptVM, DockConceptVM, ModelPicksVM, P2cRowVM, P2cSummary } from "@/lib/server/p2cQueries";
@@ -194,21 +196,16 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab, regis
   const [search, setSearch] = useState("");
   const [reason, setReason] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  const [fixBusy, setFixBusy] = useState(false);
-  const [fixDone, setFixDone] = useState(false);
-  const [fixErr, setFixErr] = useState<string | null>(null);
-  const sendFix = async () => {
-    setFixBusy(true);
-    setFixErr(null);
-    try {
-      const res = await api("/api/p2c/fix-request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ problemId: row.id }) });
-      if (res.ok) setFixDone(true);
-      else setFixErr(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `수정 요청 실패 (HTTP ${res.status})`);
-    } catch (e) {
-      setFixErr(e instanceof Error ? e.message : String(e));
-    } finally {
-      setFixBusy(false);
-    }
+  const [editOpen, setEditOpen] = useState(false);
+  const [fixMsg, setFixMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const handleEdited = (result: QuestionUnitSaveResponse) => {
+    setEditOpen(false);
+    setFixMsg(
+      result.kgSync?.error
+        ? { ok: false, text: `원본은 저장했지만 KG 반영에 실패했습니다: ${result.kgSync.error}` }
+        : { ok: true, text: "문제 원본을 저장했습니다." }
+    );
+    onSaved();
   };
   const primaryId = r.primaryConceptId;
   const secondaryKey = r.secondaryConceptIds.join(",");
@@ -277,6 +274,7 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab, regis
     const h = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.closest?.("[data-testid=p2c-concept-dock]")) return;
+      if (t.closest?.("[data-testid=unit-form-modal]")) return;
       if (e.key === "Enter" && t.tagName !== "TEXTAREA" && t.tagName !== "SELECT" && r.primaryConceptId) void save();
     };
     window.addEventListener("keydown", h);
@@ -291,13 +289,12 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab, regis
         <div className="relative flex flex-col gap-1.5 pr-16">
           <button
             type="button"
-            aria-label="수정 요청"
+            aria-label="수정"
             data-testid="p2c-fix-request"
-            disabled={fixBusy}
-            onClick={(e) => { e.stopPropagation(); onFocus(); void sendFix(); }}
+            onClick={(e) => { e.stopPropagation(); onFocus(); setEditOpen(true); }}
             className="absolute top-0 right-8 flex h-7 w-7 items-center justify-center rounded-full bg-orange-500 text-white shadow-sm shadow-orange-500/30 hover:bg-orange-400 disabled:opacity-50"
           >
-            <Wrench size={20} strokeWidth={3} fill={fixDone ? "currentColor" : "none"} />
+            <Pencil size={20} strokeWidth={3} />
           </button>
           <button
             type="button"
@@ -308,8 +305,12 @@ function Row({ row, idx, focused, onFocus, all, onSaved, isCurrent, onFab, regis
           >
             🔍
           </button>
-          {fixDone && <span data-testid="p2c-fix-request-msg" className="self-start text-[11px] text-emerald-300">수정 요청을 보냈습니다</span>}
-          {fixErr && <span data-testid="p2c-fix-request-msg" className="self-start text-[11px] text-red-400">{fixErr}</span>}
+          {fixMsg && <span data-testid="p2c-fix-request-msg" className={`self-start text-[11px] ${fixMsg.ok ? "text-emerald-300" : "text-red-400"}`}>{fixMsg.text}</span>}
+          {editOpen && (
+            <div onClick={(e) => e.stopPropagation()}>
+              <UnitFormModal legacyQuestionUnitId={row.id} conceptId={null} onClose={() => setEditOpen(false)} onSaved={handleEdited} />
+            </div>
+          )}
           {isCurrent && <span className="self-start px-1.5 rounded bg-sky-500/30 text-sky-200 text-[10px]">currentUnit</span>}
         <div className="flex gap-2 flex-wrap text-[11px] text-gray-400">
           <span className="font-mono text-gray-300">#{row.id}</span>

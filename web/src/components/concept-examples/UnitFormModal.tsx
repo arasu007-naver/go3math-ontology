@@ -11,7 +11,8 @@ import type { OntologyProblemDTO } from "@/lib/mathOntology";
 import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
 
 interface Props {
-  problem: OntologyProblemDTO;
+  problem?: OntologyProblemDTO;
+  legacyQuestionUnitId?: number;
   conceptId: number | null;
   onClose: () => void;
   onSaved: (result: QuestionUnitSaveResponse) => void;
@@ -21,16 +22,19 @@ interface Props {
 const HTML_CLASS = "text-xs text-gray-100 break-words";
 const AREA = "w-full rounded-lg border border-white/10 bg-black/30 p-2 text-xs text-gray-100 font-mono disabled:opacity-60";
 
-export default function UnitFormModal({ problem, conceptId, onClose, onSaved, local }: Props) {
+export default function UnitFormModal({ problem, legacyQuestionUnitId, conceptId, onClose, onSaved, local }: Props) {
   const isLocal = !!local;
+  const isLegacy = legacyQuestionUnitId != null;
+  const idParam = isLegacy ? "legacyQuestionUnitId" : "problemId";
+  const targetId = isLegacy ? legacyQuestionUnitId : (problem?.id as number);
   const [loaded, setLoaded] = useState(isLocal);
   const [loading, setLoading] = useState(!isLocal);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [statement, setStatement] = useState(isLocal ? problem.problemHtml : "");
-  const [note, setNote] = useState(isLocal ? problem.solutionHtml ?? "" : "");
+  const [statement, setStatement] = useState(isLocal ? problem?.problemHtml ?? "" : "");
+  const [note, setNote] = useState(isLocal ? problem?.solutionHtml ?? "" : "");
   const [choice, setChoice] = useState("");
-  const [answer, setAnswer] = useState(isLocal ? problem.answerHtml ?? "" : "");
+  const [answer, setAnswer] = useState(isLocal ? problem?.answerHtml ?? "" : "");
   const [activeField, setActiveField] = useState<"statement" | "note" | "choice">("statement");
   const statementRef = useRef<HTMLTextAreaElement | null>(null);
   const noteRef = useRef<HTMLTextAreaElement | null>(null);
@@ -72,7 +76,7 @@ export default function UnitFormModal({ problem, conceptId, onClose, onSaved, lo
   useEffect(() => {
     if (isLocal) return;
     const ctrl = new AbortController();
-    api(`/api/math-ontology/question-unit?problemId=${problem.id}`, { signal: ctrl.signal })
+    api(`/api/math-ontology/question-unit?${idParam}=${targetId}`, { signal: ctrl.signal })
       .then(async (res) => {
         const data = (await res.json().catch(() => ({}))) as {
           error?: string;
@@ -99,7 +103,7 @@ export default function UnitFormModal({ problem, conceptId, onClose, onSaved, lo
         setLoading(false);
       });
     return () => ctrl.abort();
-  }, [problem.id, isLocal]);
+  }, [idParam, targetId, isLocal]);
 
   const close = () => {
     if (!saving) onClose();
@@ -125,7 +129,7 @@ export default function UnitFormModal({ problem, conceptId, onClose, onSaved, lo
     setError(null);
     try {
       const body: Record<string, unknown> = {
-        problemId: problem.id,
+        [idParam]: targetId,
         ...(conceptId != null ? { conceptId } : {}),
         rawStatement: statement,
         rawNoteStatement: note,
@@ -165,7 +169,7 @@ export default function UnitFormModal({ problem, conceptId, onClose, onSaved, lo
         className="flex h-[80vh] w-[80vw] flex-col rounded-2xl border border-white/10 bg-gray-900 shadow-2xl"
       >
         <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">
-          <h2 className="text-sm font-bold text-white">문제 편집 #{problem.externalId}</h2>
+          <h2 className="text-sm font-bold text-white">{isLegacy ? `문제 편집 원본 #${legacyQuestionUnitId}` : `문제 편집 #${problem?.externalId}`}</h2>
           <button
             type="button"
             data-testid="unit-form-close"

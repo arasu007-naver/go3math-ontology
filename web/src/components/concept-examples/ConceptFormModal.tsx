@@ -8,7 +8,8 @@ import type { OntologyConceptDTO } from "@/lib/mathOntology";
 import type { ConceptSourceSaveResponse } from "@/lib/server/conceptSourceEdit";
 
 interface Props {
-  concept: OntologyConceptDTO;
+  concept?: OntologyConceptDTO;
+  legacyId?: number;
   onClose: () => void;
   onSaved: (result: ConceptSourceSaveResponse) => void;
 }
@@ -17,7 +18,10 @@ const HTML_CLASS = "text-xs text-gray-100 break-words";
 const AREA = "w-full rounded-lg border border-white/10 bg-black/30 p-2 text-xs text-gray-100 font-mono disabled:opacity-60";
 
 // 개념 원본(MariaDB math_concepts)의 제목·본문·HTML 본문 편집. 저장하면 KG DB와 캐시까지 전파된다.
-export default function ConceptFormModal({ concept, onClose, onSaved }: Props) {
+export default function ConceptFormModal({ concept, legacyId, onClose, onSaved }: Props) {
+  const isLegacy = legacyId != null;
+  const targetId = isLegacy ? legacyId : (concept?.id as number);
+  const idParam = isLegacy ? "legacyId" : "conceptId";
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +32,7 @@ export default function ConceptFormModal({ concept, onClose, onSaved }: Props) {
 
   useEffect(() => {
     const ctrl = new AbortController();
-    api(`/api/math-ontology/concept-source?conceptId=${concept.id}`, { signal: ctrl.signal })
+    api(`/api/math-ontology/concept-source?${idParam}=${targetId}`, { signal: ctrl.signal })
       .then(async (res) => {
         const data = (await res.json().catch(() => ({}))) as {
           error?: string;
@@ -53,7 +57,7 @@ export default function ConceptFormModal({ concept, onClose, onSaved }: Props) {
         setLoading(false);
       });
     return () => ctrl.abort();
-  }, [concept.id]);
+  }, [idParam, targetId]);
 
   const close = () => {
     if (!saving) onClose();
@@ -78,7 +82,7 @@ export default function ConceptFormModal({ concept, onClose, onSaved }: Props) {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          conceptId: concept.id,
+          [idParam]: targetId,
           rawTitle: title,
           rawStatement: statement,
           htmlStatement,
@@ -112,7 +116,7 @@ export default function ConceptFormModal({ concept, onClose, onSaved }: Props) {
         className="flex h-[80vh] w-[80vw] flex-col rounded-2xl border border-white/10 bg-gray-900 shadow-2xl"
       >
         <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">
-          <h2 className="text-sm font-bold text-white">개념 편집 #{concept.id}</h2>
+          <h2 className="text-sm font-bold text-white">{isLegacy ? `개념 편집 원본 #${legacyId}` : `개념 편집 #${targetId}`}</h2>
           <button
             type="button"
             data-testid="concept-form-close"

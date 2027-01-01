@@ -19,3 +19,6 @@ export const Pencil = (props: Record<string, unknown>) => <i {...props} />;
 export const Trash2 = (props: Record<string, unknown>) => <i {...props} />;
 export const ImagePlus = (props: Record<string, unknown>) => <i {...props} />;
 export const Check = (props: Record<string, unknown>) => <i {...props} />;
+export const Pin = () => <i />;
+export const Lightbulb = () => <i />;
+export const LayoutPanelLeft = () => <i />;

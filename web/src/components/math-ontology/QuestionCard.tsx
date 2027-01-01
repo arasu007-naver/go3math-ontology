@@ -5,23 +5,22 @@ import {
   ArrowRightLeft,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
   Lightbulb,
   Play,
-  Send,
-  Wrench,
+  Pencil,
 } from "lucide-react";
 import MathView from "@/components/MathView";
 import DefaultPlayScriptDock from "@/components/math-ontology/DefaultPlayScriptDock";
 import ProblemUnitTransferPanel, {
   type ProblemUnitTransferSuccessPayload,
 } from "@/components/math-ontology/ProblemUnitTransferPanel";
-import { api } from "@/lib/api";
+import UnitFormModal from "@/components/concept-examples/UnitFormModal";
 import {
   getSectionLabel,
   type OntologyProblemDTO,
   type OntologyTreeResponse,
 } from "@/lib/mathOntology";
+import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
 
 export interface QuestionCardProps {
   problem: OntologyProblemDTO;
@@ -54,15 +53,31 @@ function QuestionCardInner({
   } | null>(null);
   const [showHint, setShowHint] = useState(false);
   const [playDockOpen, setPlayDockOpen] = useState(false);
-  const [fixOpen, setFixOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
-  const [fixReason, setFixReason] = useState("");
-  const [fixBusy, setFixBusy] = useState(false);
-  const [fixDone, setFixDone] = useState<{
-    legacyId: number | null;
-    cooUrl?: string;
+  const [editOpen, setEditOpen] = useState(false);
+  const [edited, setEdited] = useState<{
+    problemHtml?: string;
+    answerHtml?: string;
+    solutionHtml?: string;
   } | null>(null);
-  const [fixErr, setFixErr] = useState<string | null>(null);
+  const [editMsg, setEditMsg] = useState<{ text: string; error: boolean } | null>(null);
+  const editBlocked =
+    problem.legacyQuestionUnitId == null || problem.legacyQuestionUnitId <= 0;
+
+  function handleEdited(result: QuestionUnitSaveResponse) {
+    setEditOpen(false);
+    const p = result.problem;
+    setEdited((prev) => ({
+      problemHtml: p?.problemHtml || prev?.problemHtml,
+      answerHtml: p?.answerHtml || prev?.answerHtml,
+      solutionHtml: p?.solutionHtml || prev?.solutionHtml,
+    }));
+    setEditMsg(
+      result.kgSync?.error
+        ? { text: `원본은 저장했지만 KG 반영에 실패했습니다: ${result.kgSync.error}`, error: true }
+        : { text: "문제를 저장했습니다.", error: false }
+    );
+  }
 
   const showSolution =
     solutionOverride !== null && solutionOverride.forForce === forceShowSolution
@@ -76,57 +91,17 @@ function QuestionCardInner({
     });
   }
 
-  async function submitFixRequest() {
-    if (fixBusy) return;
-    setFixBusy(true);
-    setFixErr(null);
-    try {
-      const payload: {
-        problemId: number;
-        conceptId?: number;
-        reason?: string;
-      } = {
-        problemId: problem.id,
-      };
-      if (conceptId !== undefined) {
-        payload.conceptId = conceptId;
+  const shown: OntologyProblemDTO = edited
+    ? {
+        ...problem,
+        problemHtml: edited.problemHtml ?? problem.problemHtml,
+        answerHtml: edited.answerHtml ?? problem.answerHtml,
+        solutionHtml: edited.solutionHtml ?? problem.solutionHtml,
       }
-      const trimmed = fixReason.trim();
-      if (trimmed) {
-        payload.reason = trimmed;
-      }
-
-      const res = await api("/api/graph/problem-fix-request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        legacyQuestionUnitId?: number;
-        cooUrl?: string;
-      };
-      if (!res.ok) {
-        setFixErr(data.error || `수정 요청 실패 (HTTP ${res.status})`);
-      } else {
-        setFixDone({
-          legacyId:
-            data.legacyQuestionUnitId ?? problem.legacyQuestionUnitId ?? null,
-          cooUrl: data.cooUrl,
-        });
-        setFixOpen(false);
-        setFixReason("");
-      }
-    } catch {
-      setFixErr("수정 요청 실패 (네트워크 오류)");
-    } finally {
-      setFixBusy(false);
-    }
-  }
-
+    : problem;
   const sectionText = getSectionLabel(problem.sectionType, problem.sectionLabel);
-  const hasAnswer = Boolean(problem.answerHtml?.trim());
-  const hasSolution = Boolean(problem.solutionHtml?.trim());
+  const hasAnswer = Boolean(shown.answerHtml?.trim());
+  const hasSolution = Boolean(shown.solutionHtml?.trim());
 
   return (
     <article
@@ -178,7 +153,7 @@ function QuestionCardInner({
       {/* 문제 본문 */}
       <div className="text-sm text-gray-100 leading-relaxed break-words">
         <MathView
-          text={problem.problemHtml}
+          text={shown.problemHtml}
           html
           className={MATH_HTML_CLASS}
         />
@@ -198,7 +173,7 @@ function QuestionCardInner({
         </div>
       )}
 
-      {/* 하단 한 줄 액션 바: 해답 펼치기 · 수정 요청 · 단원 전이 (+ 선택적 힌트) */}
+      {/* 하단 한 줄 액션 바: 해답 펼치기 · 수정 · 단원 전이 (+ 선택적 힌트) */}
       <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/10">
         <div className="flex items-center gap-2">
           <button
@@ -240,21 +215,16 @@ function QuestionCardInner({
           <button
             type="button"
             data-testid={`problem-fix-request-${problem.id}`}
-            aria-expanded={fixOpen}
-            disabled={fixBusy}
+            disabled={editBlocked}
+            title={editBlocked ? "원본 문제(question_units) ID가 없어 편집할 수 없습니다." : undefined}
             onClick={() => {
               setTransferOpen(false);
-              setFixErr(null);
-              setFixOpen((v) => !v);
+              setEditOpen(true);
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
-              fixOpen
-                ? "border-orange-400/60 bg-orange-500/25 text-orange-100"
-                : "border-orange-500/40 bg-orange-500/15 text-orange-200 hover:bg-orange-500/25"
-            }`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-50 border-orange-500/40 bg-orange-500/15 text-orange-200 hover:bg-orange-500/25"
           >
-            <Wrench className="w-3.5 h-3.5 shrink-0" />
-            <span>수정 요청</span>
+            <Pencil className="w-3.5 h-3.5 shrink-0" />
+            <span>수정</span>
           </button>
 
           {unitId && onUnitTransferred && (
@@ -263,8 +233,6 @@ function QuestionCardInner({
               data-testid={`problem-unit-transfer-${problem.id}`}
               aria-expanded={transferOpen}
               onClick={() => {
-                setFixOpen(false);
-                setFixErr(null);
                 setTransferOpen((v) => !v);
               }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
@@ -306,92 +274,26 @@ function QuestionCardInner({
         />
       )}
 
-      {/* 수정 요청 상태 알림 (폼 닫힌 상태) */}
-      {!fixOpen && (fixDone || fixErr) && (
+      {editMsg && (
         <div
-          data-testid={`problem-fix-msg-${problem.id}`}
-          className={`rounded-xl px-3 py-2 text-xs flex flex-wrap items-center gap-2 ${
-            fixErr
+          data-testid={`problem-edit-msg-${problem.id}`}
+          className={`rounded-xl px-3 py-2 text-xs ${
+            editMsg.error
               ? "border border-red-500/30 bg-red-500/10 text-red-300"
               : "border border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
           }`}
         >
-          {fixErr ? (
-            <span>{fixErr}</span>
-          ) : (
-            <>
-              <span>
-                coo.qoolla.com
-                {fixDone?.legacyId ? ` (원본 #${fixDone.legacyId})` : ""}으로
-                수정 요청을 보냈습니다.
-              </span>
-              {fixDone?.cooUrl && (
-                <a
-                  href={fixDone.cooUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-sky-300 hover:underline font-semibold"
-                >
-                  <span>원본 열기</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              )}
-            </>
-          )}
+          {editMsg.text}
         </div>
       )}
 
-      {/* 인라인 수정 요청 폼 */}
-      {fixOpen && (
-        <div className="rounded-xl border border-orange-500/30 bg-orange-500/5 p-3.5 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-orange-200">
-              수정 요청 사유 ({problem.externalId})
-            </span>
-            <span className="text-[10px] text-gray-400">
-              선택 입력 · Ctrl+Enter로 바로 전송
-            </span>
-          </div>
-          <textarea
-            value={fixReason}
-            onChange={(e) => setFixReason(e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-                e.preventDefault();
-                void submitFixRequest();
-              }
-            }}
-            rows={2}
-            maxLength={1000}
-            placeholder="오탈자, 수식 깨짐, 정답·풀이 오류 등 수정이 필요한 내용을 적어주세요 (비워두고 바로 보낼 수도 있습니다)."
-            className="w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-xs text-gray-100 placeholder:text-gray-500 focus:border-orange-400/60 focus:outline-none resize-y"
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs text-red-400">{fixErr ?? ""}</div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={fixBusy}
-                onClick={() => {
-                  setFixOpen(false);
-                  setFixErr(null);
-                }}
-                className="px-3 py-1 rounded-lg border border-white/15 text-xs text-gray-300 hover:bg-white/10 disabled:opacity-50"
-              >
-                취소
-              </button>
-              <button
-                type="button"
-                disabled={fixBusy}
-                onClick={() => void submitFixRequest()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 text-xs font-semibold text-white hover:from-orange-400 hover:to-amber-400 disabled:opacity-50"
-              >
-                <Send className="w-3 h-3" />
-                <span>{fixBusy ? "전송 중…" : "요청 전송"}</span>
-              </button>
-            </div>
-          </div>
-        </div>
+      {editOpen && (
+        <UnitFormModal
+          problem={shown}
+          conceptId={conceptId ?? null}
+          onClose={() => setEditOpen(false)}
+          onSaved={handleEdited}
+        />
       )}
 
       {/* 힌트 본문 */}
@@ -420,7 +322,7 @@ function QuestionCardInner({
                 정답
               </span>
               <MathView
-                text={problem.answerHtml}
+                text={shown.answerHtml}
                 html
                 className={`text-sm font-semibold text-emerald-100 leading-relaxed ${MATH_COMPACT_HTML_CLASS}`}
               />
@@ -437,7 +339,7 @@ function QuestionCardInner({
                 풀이
               </span>
               <MathView
-                text={problem.solutionHtml}
+                text={shown.solutionHtml}
                 html
                 className={`text-xs sm:text-sm text-gray-200 leading-relaxed ${MATH_HTML_CLASS}`}
               />

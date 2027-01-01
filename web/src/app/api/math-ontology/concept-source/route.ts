@@ -2,12 +2,17 @@ import { z } from "zod";
 import { requireSession } from "@/lib/server/auth";
 import { ConceptSourceEditError, getConceptSource, saveConceptSource } from "@/lib/server/conceptSourceEdit";
 
-const Body = z.object({
-  conceptId: z.number().int().positive(),
+const ID_ERR = "conceptId 또는 legacyId 중 하나를 보내세요.";
+
+const Body = z
+  .object({
+  conceptId: z.number().int().positive().optional(),
+  legacyId: z.number().int().positive().optional(),
   rawTitle: z.string().trim().min(1, "개념 제목을 입력하세요.").max(500),
   rawStatement: z.string().max(200000),
   htmlStatement: z.string().max(200000),
-});
+  })
+  .refine((b) => (b.conceptId != null) !== (b.legacyId != null), { message: ID_ERR });
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -15,13 +20,15 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export async function GET(request: Request) {
   const s = await requireSession();
   if (s instanceof Response) return s;
-  const raw = new URL(request.url).searchParams.get("conceptId");
-  const conceptId = raw != null && /^\d+$/.test(raw) ? Number(raw) : 0;
-  if (!Number.isSafeInteger(conceptId) || conceptId <= 0) {
-    return Response.json({ error: "conceptId 가 올바르지 않습니다." }, { status: 400 });
-  }
+  const sp = new URL(request.url).searchParams;
+  const rawC = sp.get("conceptId");
+  const rawL = sp.get("legacyId");
+  const parse = (r: string | null) => (r != null && /^\d+$/.test(r) ? Number(r) : 0);
+  if ((rawC != null) === (rawL != null)) return Response.json({ error: ID_ERR }, { status: 400 });
+  const id = parse(rawC ?? rawL);
+  if (!Number.isSafeInteger(id) || id <= 0) return Response.json({ error: ID_ERR }, { status: 400 });
   try {
-    return Response.json(await getConceptSource(conceptId));
+    return Response.json(await getConceptSource(rawC != null ? { conceptId: id } : { legacyId: id }));
   } catch (e) {
     if (e instanceof ConceptSourceEditError) return Response.json({ error: e.message }, { status: e.status });
     return Response.json({ error: `개념 조회 실패: ${msg(e)}` }, { status: 500 });

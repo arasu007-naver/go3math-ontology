@@ -2,8 +2,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Pin, Wrench } from "lucide-react";
+import { Pencil, Pin } from "lucide-react";
 import MathView from "@/components/MathView";
+import ConceptFormModal from "@/components/concept-examples/ConceptFormModal";
 import GroupEditDialog from "@/components/l2o/GroupEditDialog";
 import JobProgress from "@/components/l2o/JobProgress";
 import HistoryDialog from "@/components/l2o/HistoryDialog";
@@ -12,6 +13,7 @@ import UnitDecisionDialog from "@/components/l2o/UnitDecisionDialog";
 import { C2wStatusLine, CartoonFabButton, useC2wAdd } from "@/components/c2w/CartoonFab";
 import ChapterDecisionDialog from "@/components/l2o/ChapterDecisionDialog";
 import { api } from "@/lib/api";
+import type { ConceptSourceSaveResponse } from "@/lib/server/conceptSourceEdit";
 import {
   SELECTORS,
   type ConceptsPage,
@@ -720,44 +722,43 @@ function LeftConceptCell({
   onCheck: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [fix, setFix] = useState<{ busy: boolean; ok: boolean; msg: string | null }>({ busy: false, ok: false, msg: null });
+  const router = useRouter();
+  const [editOpen, setEditOpen] = useState(false);
+  const [fix, setFix] = useState<{ ok: boolean; msg: string | null }>({ ok: false, msg: null });
   const c = row.legacy;
   const webtoon = useC2wAdd(c.id);
-  const requestFixOnce = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (fix.busy) return;
-    setFix({ busy: true, ok: false, msg: null });
-    try {
-      const r = await api("/api/l2o/fix-request", {
-        method: "POST",
-        body: JSON.stringify({ legacyId: c.id }),
-      });
-      if (r.ok) {
-        setFix({ busy: false, ok: true, msg: "수정 요청을 보냈습니다" });
-      } else {
-        const d = (await r.json().catch(() => ({}))) as { error?: string };
-        setFix({ busy: false, ok: false, msg: d.error || `수정 요청 실패 (HTTP ${r.status})` });
-      }
-    } catch {
-      setFix({ busy: false, ok: false, msg: "수정 요청 실패 (네트워크 오류)" });
-    }
+  const handleSaved = (result: ConceptSourceSaveResponse) => {
+    setEditOpen(false);
+    setFix(
+      result.kgSync?.error
+        ? { ok: false, msg: `원본은 저장했지만 KG 반영에 실패했습니다: ${result.kgSync.error}` }
+        : { ok: true, msg: "개념 원본을 저장했습니다." }
+    );
+    router.refresh();
   };
   const long = c.statement.length > 120 || c.statement.split("\n").length > 3;
   return (
     <div className="relative flex gap-2 min-w-0 pr-16">
-      {/* 카툰 FAB: 수정 요청 버튼 바로 왼쪽. 이 개념을 concept2webtoon 목록에 추가한다 */}
+      {/* 카툰 FAB: 수정 버튼 바로 왼쪽. 이 개념을 concept2webtoon 목록에 추가한다 */}
       <CartoonFabButton state={webtoon.state} onClick={webtoon.start} className="absolute top-0 right-8" />
       <button
         type="button"
-        aria-label="수정 요청"
-        title="수정 요청"
+        aria-label="수정"
+        title="수정"
         data-testid="l2o-fix-request"
-        onClick={requestFixOnce}
-        disabled={fix.busy}
+        onClick={(e) => {
+          e.stopPropagation();
+          setEditOpen(true);
+        }}
         className="absolute top-0 right-0 flex h-7 w-7 items-center justify-center rounded-full bg-orange-500 text-white shadow-sm shadow-orange-500/30 hover:bg-orange-400 disabled:opacity-50"
       >
-        <Wrench size={20} strokeWidth={3} fill={fix.ok ? "currentColor" : "none"} />
+        <Pencil size={20} strokeWidth={3} />
       </button>
+      {editOpen && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <ConceptFormModal legacyId={c.id} onClose={() => setEditOpen(false)} onSaved={handleSaved} />
+        </div>
+      )}
       <input
         type="checkbox"
         checked={checked}

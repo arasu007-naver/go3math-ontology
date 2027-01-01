@@ -32,3 +32,18 @@ test("GET problemId 가 잘못되면 400", async () => {
   g.__testSession = { user: { id: "u1", email: "a@b.c", name: "n" } };
   assert.equal((await GET(new Request("http://localhost/x?problemId=abc"))).status, 400);
 });
+
+test("problemId/legacyQuestionUnitId 둘 다 또는 둘 다 없으면 400", async () => {
+  g.__testSession = { user: { id: "u1", email: "a@b.c", name: "n" } };
+  for (const q of ["", "?problemId=1&legacyQuestionUnitId=2"]) {
+    const res = await GET(new Request(`http://localhost/x${q}`));
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error, "problemId 또는 legacyQuestionUnitId 중 하나를 보내세요.");
+  }
+  assert.equal((await GET(new Request("http://localhost/x?legacyQuestionUnitId=abc"))).status, 400);
+  const { problemId: _p, ...noId } = ok;
+  assert.equal((await PUT(put(noId))).status, 400);
+  const both = await PUT(put({ ...ok, legacyQuestionUnitId: 2 }));
+  assert.equal(both.status, 400);
+  assert.equal((await both.json()).error, "problemId 또는 legacyQuestionUnitId 중 하나를 보내세요.");
+});

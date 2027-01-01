@@ -81,3 +81,70 @@ test("propagate 예외면 invalidate 폴백, cacheRefreshed=false", async () => 
   assert.equal(r.cacheRefreshed, false);
   assert.ok(calls.includes("invalidate"));
 });
+
+// ---- legacyId 모드 ----
+function setupLegacy(opts: { kgIds?: number[]; affected?: number; noMariaRow?: boolean } = {}) {
+  const calls: string[] = [];
+  const kgIds = opts.kgIds ?? [7];
+  const deps = {
+    pg: {
+      async query(sql: string, params: unknown[]) {
+        calls.push(`pg:${params[0]}`);
+        assert.match(sql, /WHERE source_id = \$1 ORDER BY id/);
+        return { rows: kgIds.map((id) => ({ id })) };
+      },
+    },
+    async maria(sql: string, params: unknown[]) {
+      if (sql.startsWith("UPDATE")) { calls.push(`update:${params[3]}`); return { rows: [], affectedRows: opts.affected ?? 1 }; }
+      return { rows: opts.noMariaRow ? [] : [{ id: 77, raw_title: "T", raw_statement: null, html_statement: "H" }], affectedRows: 0 };
+    },
+    async sync(_db: unknown, id: number, _r: unknown, o: unknown) {
+      calls.push(`sync:${id}:${JSON.stringify(o)}`);
+      return { updated: true };
+    },
+    async propagate(i: unknown) {
+      calls.push(`propagate:${JSON.stringify(i)}`);
+      return { backend: "redis", mode: "targeted", updatedKeys: 3, concept: { id: 7 } };
+    },
+    async invalidate() { calls.push("invalidate"); },
+    async writeLog(e: { summary: string }) { calls.push(`log:${e.summary}`); },
+  };
+  return { deps: deps as unknown as ConceptSourceEditDeps, calls };
+}
+const legacyInput = { legacyId: 77, rawTitle: "T", rawStatement: "S", htmlStatement: "", actor: "me" };
+
+test("legacyId 저장: UPDATE → sync(7) → propagate(7)", async () => {
+  const { deps, calls } = setupLegacy();
+  const r = await saveConceptSource(legacyInput, deps);
+  assert.equal(calls[1], "update:77");
+  assert.equal(calls[2], `sync:7:${JSON.stringify({ skipCacheInvalidate: true, allowTextbookOverwrite: true })}`);
+  assert.equal(calls[3], `propagate:${JSON.stringify({ conceptId: 7, includeProblems: false })}`);
+  assert.equal(calls[4], "log:개념 원본 편집: math_concepts #77");
+  assert.equal(r.conceptId, 7);
+  assert.equal(r.cacheRefreshed, true);
+});
+
+test("legacyId 저장: KG 개념 없으면 MariaDB 만", async () => {
+  const { deps, calls } = setupLegacy({ kgIds: [] });
+  const r = await saveConceptSource(legacyInput, deps);
+  assert.ok(calls.includes("update:77"));
+  assert.ok(!calls.some((c) => c.startsWith("sync") || c.startsWith("propagate") || c === "invalidate"));
+  assert.equal(r.conceptId, null);
+  assert.deepEqual(r.kgSync, { updated: false });
+  assert.equal(r.cacheRefreshed, false);
+  assert.equal(r.cache, null);
+  assert.equal(r.concept, null);
+});
+
+test("legacyId 저장: affectedRows 0 이면 404, sync/캐시 미호출", async () => {
+  const { deps, calls } = setupLegacy({ affected: 0 });
+  await assert.rejects(saveConceptSource(legacyInput, deps), (e: unknown) => e instanceof ConceptSourceEditError && e.status === 404);
+  assert.ok(!calls.some((c) => c.startsWith("sync") || c.startsWith("propagate") || c === "invalidate"));
+});
+
+test("legacyId 조회", async () => {
+  const { deps } = setupLegacy({ kgIds: [] });
+  assert.deepEqual(await getConceptSource({ legacyId: 77 }, deps), { conceptId: null, sourceId: 77, rawTitle: "T", rawStatement: "", htmlStatement: "H" });
+  const { deps: d2 } = setupLegacy({ noMariaRow: true });
+  await assert.rejects(getConceptSource({ legacyId: 77 }, d2), (e: unknown) => e instanceof ConceptSourceEditError && e.status === 404);
+});
