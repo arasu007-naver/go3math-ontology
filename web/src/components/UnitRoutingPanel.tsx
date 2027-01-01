@@ -313,7 +313,13 @@ export default function UnitRoutingPanel() {
   };
 
   return (
-    <div className="mt-3 pt-3 border-t border-white/10">
+    <div
+      className={
+        open
+          ? "mt-3 pt-3 border-t border-white/10 flex-1 min-h-0 flex flex-col"
+          : "mt-3 pt-3 border-t border-white/10"
+      }
+    >
       <div className="flex flex-wrap items-center gap-3">
         <span className="w-12 font-semibold text-gray-300">교재</span>
         <button
@@ -332,7 +338,10 @@ export default function UnitRoutingPanel() {
       </div>
 
       {open && (
-        <div data-testid="p2u-panel" className="mt-3 space-y-3 rounded-xl border border-white/10 bg-black/20 p-3">
+        <div
+          data-testid="p2u-panel"
+          className="mt-3 flex-1 min-h-0 flex flex-col gap-3 rounded-xl border border-white/10 bg-black/20 p-3"
+        >
           <div className="flex flex-wrap items-center gap-2">
             <select
               data-testid="p2u-subject-select"
@@ -405,7 +414,7 @@ export default function UnitRoutingPanel() {
           ) : items.length === 0 ? (
             <p className="text-xs text-gray-500">표시할 항목이 없습니다.</p>
           ) : (
-            <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+            <div className="flex-1 min-h-0 space-y-2 overflow-y-auto pr-1">
               {items.map((item) => {
                 const selectedUnit = overrides[item.problemId] ?? item.overrideUnitId ?? item.proposedUnitId;
                 return (
