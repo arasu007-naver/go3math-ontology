@@ -1,0 +1,169 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
+for (const k of ["window", "document", "navigator", "HTMLElement", "Node", "MouseEvent", "Event"]) {
+  Object.defineProperty(globalThis, k, { value: dom.window[k], configurable: true, writable: true });
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const React = await import("react");
+const { act } = React;
+const { createRoot } = await import("react-dom/client");
+const { default: UnitRoutingPanel } = await import("@/components/UnitRoutingPanel");
+
+const q = (id) => document.querySelector(`[data-testid="${id}"]`);
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+const click = async (id) => {
+  await act(async () => {
+    q(id).dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  await settle();
+};
+const setSelect = async (id, value) => {
+  await act(async () => {
+    const el = q(id);
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value").set;
+    setter.call(el, value);
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle();
+};
+
+const SAMPLE_REVIEWS = {
+  summary: { pendingAutoReady: 5, pendingNeedsReview: 2, approved: 3, rejected: 0, applied: 1 },
+  total: 1,
+  items: [
+    {
+      problemId: 15796,
+      externalId: "SD-CH24-E007",
+      sourceBook: "증명수학",
+      sectionLabel: "제24장 집합론",
+      problemSnippet: "집합연산의 정의에 의해 증명하여라.",
+      currentUnitIds: ["L4-HCM2-02"],
+      proposedUnitId: "L4-HCM2-01",
+      overrideUnitId: null,
+      curriculumFit: "standard",
+      outReason: null,
+      confidence: 0.91,
+      geminiUnitId: "L4-HCM2-01",
+      claudeUnitId: "L4-HCM2-01",
+      judgedBy: "agree",
+      reason: "집합 연산 증명",
+      reviewBucket: "needs_review",
+      status: "pending",
+      reviewedBy: null,
+    },
+  ],
+};
+
+test("UnitRoutingPanel: 과정·과목·단원 연동 선택 기본값(제안값), 변경 승인, 일괄 승인, DB 반영", async () => {
+  const posts = [];
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/tree")) {
+      return new Response(
+        JSON.stringify({
+          tracks: [
+            {
+              id: "basic",
+              name: "기본 과정",
+              subjects: [
+                {
+                  id: "L1-NUM",
+                  name: "수와 연산",
+                  chapters: [{ unitId: "L3-MID1-01", name: "소인수분해", grade: 1 }],
+                },
+              ],
+            },
+            {
+              id: "high",
+              name: "고등학교 과정",
+              subjects: [
+                {
+                  id: "L3-HIGH-CM1",
+                  name: "공통 수학1",
+                  chapters: [{ unitId: "L4-HCM1-01", name: "다항식의 연산" }],
+                },
+                {
+                  id: "L3-HIGH-CM2",
+                  name: "공통 수학2",
+                  chapters: [
+                    { unitId: "L4-HCM2-01", name: "집합" },
+                    { unitId: "L4-HCM2-02", name: "명제" },
+                  ],
+                },
+              ],
+            },
+          ],
+        })
+      );
+    }
+    if (url.startsWith("/api/p2u/reviews?")) {
+      return new Response(JSON.stringify(SAMPLE_REVIEWS));
+    }
+    if (url === "/api/p2u/reviews/decide") {
+      posts.push({ url, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ ok: true, approved: 5 }));
+    }
+    if (url === "/api/p2u/apply") {
+      posts.push({ url, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ ok: true, dryRun: false, targets: 3, moved: 2, merged: 1, outOfCurriculum: 0, skipped: {} }));
+    }
+    return new Response("{}", { status: 404 });
+  };
+
+  document.body.innerHTML = "<div id='r'></div>";
+  const root = createRoot(document.getElementById("r"));
+  try {
+    await act(async () => root.render(React.createElement(UnitRoutingPanel)));
+    await settle();
+
+    await click("p2u-toggle");
+    assert.ok(q("p2u-panel"));
+    assert.ok(q("p2u-card-15796"));
+
+    // 기본값은 AI 제안(L4-HCM2-01 → 고등학교 과정 / 공통 수학2 / 집합)으로 설정되어야 함
+    assert.equal(q("p2u-track-15796").value, "high");
+    assert.equal(q("p2u-subject-15796").value, "L3-HIGH-CM2");
+    assert.equal(q("p2u-unit-15796").value, "L4-HCM2-01");
+
+    // 과정 변경 → 해당 과정 첫 과목·단원으로 연동
+    await setSelect("p2u-track-15796", "basic");
+    assert.equal(q("p2u-subject-15796").value, "L1-NUM");
+    assert.equal(q("p2u-unit-15796").value, "L3-MID1-01");
+
+    // 과정 외 선택 시 과목/단원 드롭다운 숨김
+    await setSelect("p2u-track-15796", "OUT_OF_CURRICULUM");
+    assert.equal(q("p2u-subject-15796"), null);
+    assert.equal(q("p2u-unit-15796"), null);
+
+    // 다시 고등학교 과정 > 공통 수학2 > 명제로 변경 후 승인
+    await setSelect("p2u-track-15796", "high");
+    await setSelect("p2u-subject-15796", "L3-HIGH-CM2");
+    await setSelect("p2u-unit-15796", "L4-HCM2-02");
+
+    await click("p2u-bulk-approve");
+    assert.deepEqual(posts.at(-1), {
+      url: "/api/p2u/reviews/decide",
+      body: { mode: "bulk_auto_ready", subjectPrefix: "ALL" },
+    });
+
+    await click("p2u-approve-15796");
+    assert.deepEqual(posts.at(-1), {
+      url: "/api/p2u/reviews/decide",
+      body: { mode: "single", problemId: 15796, status: "approved", overrideUnitId: "L4-HCM2-02" },
+    });
+
+    await click("p2u-apply-btn");
+    assert.deepEqual(posts.at(-1), {
+      url: "/api/p2u/apply",
+      body: { subjectPrefix: "ALL", dryRun: false },
+    });
+    assert.match(q("p2u-message").textContent, /이동 2 · 병합 1 · 과정외 0/);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = savedFetch;
+  }
+});

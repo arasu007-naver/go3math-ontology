@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import AppHeader from "@/components/AppHeader";
 import ConceptCrossPanel from "@/components/ConceptCrossPanel";
+import UnitRoutingPanel from "@/components/UnitRoutingPanel";
 import { api } from "@/lib/api";
 
 type Result = {
@@ -136,6 +137,7 @@ export default function UtilitiesPage() {
             {orderError && <span className="text-xs text-red-400">{orderError}</span>}
           </div>
           <ConceptCrossPanel />
+          <UnitRoutingPanel />
         </div>
       </main>
     </>
