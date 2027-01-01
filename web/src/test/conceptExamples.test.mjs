@@ -1183,7 +1183,7 @@ test("예제 전이: 버튼 순서, 패널 토글, 해답 펼침과 독립, 후�
   exHandler = async () => ({ problems: [{ ...prob(100), answerHtml: "<p>정답X</p>" }] });
   await click("concept-select-2");
   const row = [...q("center-problem-card-100").querySelectorAll("button")].map((b) => b.textContent.trim());
-  assert.deepEqual(row, ["해답 펼치기", "개념 전이", "수정"]);
+  assert.deepEqual(row, ["해답 펼치기", "개념 전이", "단원 문제로", "수정"]);
   assert.equal(q("center-problem-transfer-100").previousElementSibling.textContent, "해답 펼치기");
   assert.equal(q("center-problem-transfer-100").parentElement, q("center-problem-transfer-100").previousElementSibling.parentElement);
   assert.equal(q("center-problem-transfer-100").getAttribute("aria-expanded"), "false");
@@ -2244,6 +2244,55 @@ test("문제 편집 모달 클립보드 버튼: 위치·복사·피드백·접�
     globalThis.fetch = savedFetch;
     await unmount();
   }
+});
+
+test("예제 카드 '단원 문제로' 원클릭 버튼: 현재 단원으로 즉시 전이하고 후보 목록을 갱신한다", async () => {
+  await withUnitMocks(async (uposts, state) => {
+    try {
+      await open();
+      exHandler = async () => ({ problems: [prob(100)] });
+      await click("concept-select-2");
+      const btn = q("center-problem-to-unit-100");
+      assert.ok(btn);
+      assert.equal(btn.textContent, "단원 문제로");
+
+      state.body = unitOk({
+        problemId: 100,
+        externalId: "E100",
+        fromConceptId: 2,
+        fromConceptExampleCount: 0,
+        toUnitId: "u1",
+        toUnitName: "단원1",
+        toSubjectName: "중1",
+        edgeAction: "moved",
+      });
+      exHandler = async () => ({ problems: [] });
+      await click("center-problem-to-unit-100");
+
+      assert.deepEqual(uposts.at(-1), {
+        url: "/api/math-ontology/problem-concept-unit-transfer",
+        body: { problemId: 100, fromConceptId: 2, toUnitId: "u1" },
+      });
+      assert.equal(q("center-problem-card-100"), null);
+      assert.match(q("concept-examples-toast").textContent, /문제 #E100를 중1 단원1 단원 문제로 옮겼습니다\./);
+    } finally {
+      await unmount();
+    }
+  });
+});
+
+test("예제 카드 '단원 문제로' 원클릭 버튼: 실패 시 오류 토스트를 띄우고 카드를 유지한다", async () => {
+  await withUnitMocks(async (_uposts, state) => {
+    await open();
+    exHandler = async () => ({ problems: [prob(100)] });
+    await click("concept-select-2");
+    state.status = 404;
+    await click("center-problem-to-unit-100");
+
+    assert.ok(q("center-problem-card-100"));
+    assert.equal(q("concept-examples-toast").textContent, "단원 전이 실패!");
+    await unmount();
+  });
 });
 
 test("예제 문제 카드·KG 후보 문제: 수정 버튼(원격 UnitFormModal, PUT에 conceptId), legacy 없음 disabled", async () => {

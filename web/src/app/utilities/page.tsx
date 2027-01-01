@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import AppHeader from "@/components/AppHeader";
 import ConceptCrossPanel from "@/components/ConceptCrossPanel";
+import UnitRoutingPanel from "@/components/UnitRoutingPanel";
 import { api } from "@/lib/api";
 
 type Result = {
@@ -94,8 +95,8 @@ export default function UtilitiesPage() {
   return (
     <>
       <AppHeader subtitle="유틸리티" />
-      <main className="flex-1 overflow-y-auto p-6">
-        <div className="max-w-3xl mx-auto glass rounded-2xl p-4 text-sm">
+      <main className="flex-1 min-h-0 flex flex-col overflow-hidden p-6">
+        <div className="max-w-3xl w-full mx-auto glass rounded-2xl p-4 text-sm flex-1 min-h-0 flex flex-col overflow-y-auto">
           <div className="flex items-center gap-3">
             <span className="w-12 font-semibold text-gray-300">색인</span>
             <label
@@ -136,6 +137,7 @@ export default function UtilitiesPage() {
             {orderError && <span className="text-xs text-red-400">{orderError}</span>}
           </div>
           <ConceptCrossPanel />
+          <UnitRoutingPanel />
         </div>
       </main>
     </>

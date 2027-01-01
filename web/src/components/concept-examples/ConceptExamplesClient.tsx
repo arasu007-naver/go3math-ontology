@@ -72,24 +72,71 @@ function CenterProblemCard({
   problem,
   index,
   conceptId,
+  chapterUnitId,
   selectedForTransfer,
   onToggleTransferSelect,
   onTransferred,
   onTransferredToUnit,
+  onError,
   onEdit,
 }: {
   problem: ConceptProblemDTO;
   index: number;
   conceptId: number;
+  chapterUnitId: string;
   selectedForTransfer: boolean;
   onToggleTransferSelect: () => void;
   onTransferred: (r: ProblemTransferSuccessPayload) => void;
   onTransferredToUnit: (r: ProblemToUnitTransferPayload) => void;
+  onError: (msg: string) => void;
   onEdit: () => void;
 }) {
   const noLegacy = problem.legacyQuestionUnitId == null || problem.legacyQuestionUnitId <= 0;
   const [open, setOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
+  const [movingToUnit, setMovingToUnit] = useState(false);
+
+  const handleQuickMoveToUnit = async () => {
+    if (movingToUnit) return;
+    setMovingToUnit(true);
+    try {
+      const res = await api("/api/math-ontology/problem-concept-unit-transfer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          problemId: problem.id,
+          fromConceptId: conceptId,
+          toUnitId: chapterUnitId,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Partial<ProblemToUnitTransferPayload> & {
+        error?: string;
+      };
+      if (!res.ok) {
+        onError(data.error || `단원 문제로 변경 실패 (HTTP ${res.status})`);
+        return;
+      }
+      setTransferOpen(false);
+      onTransferredToUnit({
+        problemId: data.problemId ?? problem.id,
+        externalId: data.externalId ?? problem.externalId,
+        source: "concept",
+        fromConceptId: data.fromConceptId ?? conceptId,
+        fromConceptExampleCount: data.fromConceptExampleCount ?? null,
+        fromUnitId: null,
+        toUnitId: data.toUnitId ?? chapterUnitId,
+        toUnitName: data.toUnitName ?? "",
+        toSubjectName: data.toSubjectName ?? "",
+        edgeAction: data.edgeAction ?? "moved",
+        toUnitProblemCount: data.toUnitProblemCount ?? 0,
+      });
+    } catch {
+      onError("단원 문제로 변경 중 네트워크 오류가 발생했습니다.");
+    } finally {
+      setMovingToUnit(false);
+    }
+  };
+
   return (
     <article
       data-testid={`center-problem-card-${problem.id}`}
@@ -132,6 +179,17 @@ function CenterProblemCard({
         >
           <ArrowRightLeft className="h-3 w-3" />
           개념 전이
+        </button>
+        <button
+          type="button"
+          data-testid={`center-problem-to-unit-${problem.id}`}
+          disabled={movingToUnit}
+          onClick={handleQuickMoveToUnit}
+          title="현재 개념 연결을 해제하고 같은 단원의 단원문제(후보문제)로 이동합니다"
+          className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300 hover:text-amber-200 disabled:opacity-50"
+        >
+          {movingToUnit && <Loader2 className="h-3 w-3 animate-spin" />}
+          단원 문제로
         </button>
         <button
           type="button"
@@ -1997,10 +2055,12 @@ export default function ConceptExamplesClient() {
                   problem={p}
                   index={i}
                   conceptId={selected.concept.id}
+                  chapterUnitId={selected.chapterUnitId}
                   selectedForTransfer={batchExampleSet.has(p.id)}
                   onToggleTransferSelect={() => toggleBatchExample(p.id)}
                   onTransferred={handleProblemTransferred}
                   onTransferredToUnit={handleProblemTransferredToUnit}
+                  onError={(msg) => showToast(msg, true)}
                   onEdit={() => setEditing({ problem: p, conceptId: selected.concept.id })}
                 />
               ))}
