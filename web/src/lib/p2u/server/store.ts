@@ -45,10 +45,14 @@ export interface ReviewListFilter {
 
 export interface ReviewItemDTO {
   problemId: number;
+  legacyQuestionUnitId: number | null;
   externalId: string;
   sourceBook: string;
   sectionLabel: string;
   problemSnippet: string;
+  problemHtml: string;
+  answerHtml: string;
+  solutionHtml: string;
   currentUnitIds: string[];
   proposedUnitId: string;
   overrideUnitId: string | null;
@@ -288,8 +292,11 @@ export async function listReviews(db: Queryable, filter: ReviewListFilter = {}):
   params.push(limit, offset);
 
   const { rows } = await db.query(
-    `SELECT r.problem_id, p.external_id, p.source_book, COALESCE(p.section_label, '') AS section_label,
+    `SELECT r.problem_id, p.legacy_question_unit_id, p.external_id, p.source_book, COALESCE(p.section_label, '') AS section_label,
             left(regexp_replace(COALESCE(p.problem_md, ''), E'\\s+', ' ', 'g'), 220) AS problem_snippet,
+            COALESCE(NULLIF(p.problem_html, ''), p.problem_md, '') AS problem_html,
+            COALESCE(NULLIF(p.answer_html, ''), p.answer_md, '') AS answer_html,
+            COALESCE(NULLIF(p.solution_html, ''), p.solution_md, '') AS solution_html,
             r.current_unit_ids, r.proposed_unit_id, r.override_unit_id, r.curriculum_fit, r.out_reason,
             r.confidence, r.gemini_unit_id, r.claude_unit_id, r.judged_by, r.reason,
             r.review_bucket, r.status, r.reviewed_by
@@ -306,10 +313,14 @@ export async function listReviews(db: Queryable, filter: ReviewListFilter = {}):
     total,
     items: rows.map((r) => ({
       problemId: Number(r.problem_id),
+      legacyQuestionUnitId: r.legacy_question_unit_id != null ? Number(r.legacy_question_unit_id) : null,
       externalId: String(r.external_id ?? ""),
       sourceBook: String(r.source_book ?? ""),
       sectionLabel: String(r.section_label ?? ""),
       problemSnippet: String(r.problem_snippet ?? ""),
+      problemHtml: String(r.problem_html ?? ""),
+      answerHtml: String(r.answer_html ?? ""),
+      solutionHtml: String(r.solution_html ?? ""),
       currentUnitIds: Array.isArray(r.current_unit_ids) ? r.current_unit_ids.map(String) : [],
       proposedUnitId: String(r.proposed_unit_id),
       overrideUnitId: r.override_unit_id ? String(r.override_unit_id) : null,

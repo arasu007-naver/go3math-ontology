@@ -3,6 +3,7 @@ import { afterEach, test } from "node:test";
 import { GET as getReviews } from "./reviews/route.ts";
 import { POST as postDecide } from "./reviews/decide/route.ts";
 import { POST as postApply } from "./apply/route.ts";
+import { POST as postRun } from "./run/route.ts";
 
 const g = globalThis as { __testSession?: unknown };
 afterEach(() => {
@@ -16,6 +17,7 @@ test("p2u API: 세션이 없으면 모두 401", async () => {
   assert.equal((await getReviews(new Request("http://localhost/api/p2u/reviews"))).status, 401);
   assert.equal((await postDecide(post("http://localhost/api/p2u/reviews/decide", { mode: "bulk_auto_ready" }))).status, 401);
   assert.equal((await postApply(post("http://localhost/api/p2u/apply", { dryRun: true }))).status, 401);
+  assert.equal((await postRun(post("http://localhost/api/p2u/run", { unitId: "L4-HCM1-01" }))).status, 401);
 });
 
 for (const [name, body] of [
@@ -34,5 +36,11 @@ for (const [name, body] of [
 test("POST /api/p2u/apply 잘못된 problemIds(음수)는 400", async () => {
   g.__testSession = { user: { id: "u1", email: "a@b.c", name: "tester" } };
   const res = await postApply(post("http://localhost/api/p2u/apply", { problemIds: [-5] }));
+  assert.equal(res.status, 400);
+});
+
+test("POST /api/p2u/run 빈 unitId는 400", async () => {
+  g.__testSession = { user: { id: "u1", email: "a@b.c", name: "tester" } };
+  const res = await postRun(post("http://localhost/api/p2u/run", { unitId: "   " }));
   assert.equal(res.status, 400);
 });

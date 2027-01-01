@@ -37,10 +37,14 @@ const SAMPLE_REVIEWS = {
   items: [
     {
       problemId: 15796,
+      legacyQuestionUnitId: 9001,
       externalId: "SD-CH24-E007",
       sourceBook: "증명수학",
       sectionLabel: "제24장 집합론",
       problemSnippet: "집합연산의 정의에 의해 증명하여라.",
+      problemHtml: "<p>두 집합 $A, B$에 대하여 $A-B=B^c-A^c$임을 보여라.</p>",
+      answerHtml: "<p>풀이 참조</p>",
+      solutionHtml: "<p>좌변과 우변이 같다.</p>",
       currentUnitIds: ["L4-HCM2-02"],
       proposedUnitId: "L4-HCM2-01",
       overrideUnitId: null,
@@ -103,6 +107,16 @@ test("UnitRoutingPanel: 과정·과목·단원 연동 선택 기본값(제안값
     if (url.startsWith("/api/p2u/reviews?")) {
       return new Response(JSON.stringify(SAMPLE_REVIEWS));
     }
+    if (url.startsWith("/api/math-ontology/question-unit?")) {
+      return new Response(
+        JSON.stringify({
+          rawStatement: "<p>수정용 문제</p>",
+          rawNoteStatement: "<p>수정용 풀이</p>",
+          rawChoiceStatement: "",
+          answer: "풀이 참조",
+        })
+      );
+    }
     if (url === "/api/p2u/reviews/decide") {
       posts.push({ url, body: JSON.parse(init.body) });
       return new Response(JSON.stringify({ ok: true, approved: 5 }));
@@ -110,6 +124,10 @@ test("UnitRoutingPanel: 과정·과목·단원 연동 선택 기본값(제안값
     if (url === "/api/p2u/apply") {
       posts.push({ url, body: JSON.parse(init.body) });
       return new Response(JSON.stringify({ ok: true, dryRun: false, targets: 3, moved: 2, merged: 1, outOfCurriculum: 0, skipped: {} }));
+    }
+    if (url === "/api/p2u/run") {
+      posts.push({ url, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ ok: true, processed: 4, autoReady: 3, needsReview: 1, failed: 0 }));
     }
     return new Response("{}", { status: 404 });
   };
@@ -123,6 +141,24 @@ test("UnitRoutingPanel: 과정·과목·단원 연동 선택 기본값(제안값
     await click("p2u-toggle");
     assert.ok(q("p2u-panel"));
     assert.ok(q("p2u-card-15796"));
+    assert.match(q("p2u-problem-body-15796").textContent, /두 집합/);
+    const editBtn = q("p2u-edit-15796");
+    const solBtn = q("p2u-solution-toggle-15796");
+    assert.ok(editBtn);
+    assert.equal(editBtn.textContent, "수정");
+    assert.equal(editBtn.nextElementSibling, solBtn);
+
+    await click("p2u-edit-15796");
+    assert.ok(q("unit-form-modal"));
+    await click("unit-form-close");
+    assert.equal(q("unit-form-modal"), null);
+
+    assert.equal(q("p2u-solution-body-15796"), null);
+    await click("p2u-solution-toggle-15796");
+    assert.ok(q("p2u-solution-body-15796"));
+    assert.match(q("p2u-solution-body-15796").textContent, /좌변과 우변이 같다/);
+    await click("p2u-solution-toggle-15796");
+    assert.equal(q("p2u-solution-body-15796"), null);
 
     // 기본값은 AI 제안(L4-HCM2-01 → 고등학교 과정 / 공통 수학2 / 집합)으로 설정되어야 함
     assert.equal(q("p2u-track-15796").value, "high");
@@ -162,6 +198,19 @@ test("UnitRoutingPanel: 과정·과목·단원 연동 선택 기본값(제안값
       body: { subjectPrefix: "ALL", dryRun: false },
     });
     assert.match(q("p2u-message").textContent, /이동 2 · 병합 1 · 과정외 0/);
+
+    // 과목 선택 시 단원별 버튼 표시 및 선택 단원 AI 분류 실행
+    await setSelect("p2u-subject-select", "L4-HCM2-");
+    assert.ok(q("p2u-unit-btn-L4-HCM2-01"));
+    assert.ok(q("p2u-unit-btn-L4-HCM2-02"));
+    await click("p2u-unit-btn-L4-HCM2-01");
+    assert.ok(q("p2u-run-unit-btn"));
+    await click("p2u-run-unit-btn");
+    assert.deepEqual(posts.at(-1), {
+      url: "/api/p2u/run",
+      body: { unitId: "L4-HCM2-01", onlyUnreviewed: true },
+    });
+    assert.match(q("p2u-message").textContent, /분류 완료: 처리 4건/);
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = savedFetch;

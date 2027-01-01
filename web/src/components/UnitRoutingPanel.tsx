@@ -1,7 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import MathView from "@/components/MathView";
+import UnitFormModal from "@/components/concept-examples/UnitFormModal";
 import { api } from "@/lib/api";
+import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
+
+const HTML_CLASS =
+  "break-words space-y-1 [&_img]:max-w-full [&_img]:bg-white [&_img]:rounded [&_img]:p-1 [&_table]:border-collapse [&_td]:border [&_td]:border-white/20 [&_td]:px-1.5 [&_th]:border [&_th]:border-white/20 [&_th]:px-1.5";
+const isHtmlText = (s: string) => /<[a-z][\s\S]*>/i.test(s);
 import { OUT_OF_CURRICULUM, type ApplySummary } from "@/lib/p2u/types";
 import type { ReviewItemDTO, ReviewListResponse, ReviewSummaryDTO } from "@/lib/p2u/server/store";
 
@@ -142,15 +149,19 @@ function UnitCascadingSelect({
 export default function UnitRoutingPanel() {
   const [open, setOpen] = useState(false);
   const [subject, setSubject] = useState<string>("ALL");
+  const [selectedUnitId, setSelectedUnitId] = useState<string>("");
   const [tab, setTab] = useState<TabKey>("needs_review");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [runningUnit, setRunningUnit] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [summary, setSummary] = useState<ReviewSummaryDTO | null>(null);
   const [items, setItems] = useState<ReviewItemDTO[]>([]);
   const [tracks, setTracks] = useState<TreeTrack[]>([]);
   const [overrides, setOverrides] = useState<Record<number, string>>({});
+  const [openSolutions, setOpenSolutions] = useState<Record<number, boolean>>({});
+  const [editingItem, setEditingItem] = useState<ReviewItemDTO | null>(null);
 
   const unitIndex = useMemo(() => {
     const map = new Map<string, UnitLocation>();
@@ -205,12 +216,27 @@ export default function UnitRoutingPanel() {
     }
   }, []);
 
+  const subjectChapters = useMemo(() => {
+    if (!subject.startsWith("L4-")) return [];
+    const list: TreeChapter[] = [];
+    for (const tr of tracks) {
+      for (const s of tr.subjects) {
+        for (const ch of s.chapters) {
+          if (ch.unitId.startsWith(subject)) list.push(ch);
+        }
+      }
+    }
+    return list;
+  }, [tracks, subject]);
+
+  const activePrefix = selectedUnitId || subject;
+
   const loadReviews = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
       const qs = new URLSearchParams();
-      if (subject !== "ALL") qs.set("subject", subject);
+      if (activePrefix !== "ALL") qs.set("subject", activePrefix);
       if (tab === "approved") {
         qs.set("status", "approved");
       } else {
@@ -231,7 +257,7 @@ export default function UnitRoutingPanel() {
     } finally {
       setLoading(false);
     }
-  }, [subject, tab]);
+  }, [activePrefix, tab]);
 
   useEffect(() => {
     if (!open) return;
@@ -247,7 +273,7 @@ export default function UnitRoutingPanel() {
       const res = await api("/api/p2u/reviews/decide", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "bulk_auto_ready", subjectPrefix: subject }),
+        body: JSON.stringify({ mode: "bulk_auto_ready", subjectPrefix: activePrefix }),
       });
       const data = (await res.json().catch(() => ({}))) as { approved?: number; error?: string };
       if (!res.ok) {
@@ -294,7 +320,7 @@ export default function UnitRoutingPanel() {
       const res = await api("/api/p2u/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subjectPrefix: subject, dryRun: false }),
+        body: JSON.stringify({ subjectPrefix: activePrefix, dryRun: false }),
       });
       const data = (await res.json().catch(() => ({}))) as Partial<ApplySummary> & { error?: string };
       if (!res.ok) {
@@ -310,6 +336,61 @@ export default function UnitRoutingPanel() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleRunUnit = async () => {
+    if (!selectedUnitId || runningUnit) return;
+    setRunningUnit(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await api("/api/p2u/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ unitId: selectedUnitId, onlyUnreviewed: true }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        processed?: number;
+        autoReady?: number;
+        needsReview?: number;
+        failed?: number;
+        error?: string;
+      };
+      if (!res.ok) {
+        setError(data.error || `단원 AI 분류 실패 (HTTP ${res.status})`);
+        return;
+      }
+      setMessage(
+        `${formatUnit(selectedUnitId)} 분류 완료: 처리 ${data.processed ?? 0}건 (자동후보 ${data.autoReady ?? 0} · 검수필요 ${data.needsReview ?? 0}` +
+          ((data.failed ?? 0) > 0 ? ` · 실패 ${data.failed}` : "") +
+          ")"
+      );
+      await loadReviews();
+    } finally {
+      setRunningUnit(false);
+    }
+  };
+
+  const handleUnitSaved = (result: QuestionUnitSaveResponse) => {
+    const target = editingItem;
+    setEditingItem(null);
+    if (!target) return;
+    setMessage(`문제 #${target.externalId}를 저장했습니다.`);
+    if (result.kgSync?.error) {
+      setError(`원본은 저장했지만 KG 반영에 실패했습니다: ${result.kgSync.error}`);
+    }
+    setItems((prev) =>
+      prev.map((it) =>
+        it.problemId === target.problemId
+          ? {
+              ...it,
+              problemHtml: result.problem.problemHtml,
+              solutionHtml: result.problem.solutionHtml ?? "",
+              answerHtml: result.problem.answerHtml ?? "",
+            }
+          : it
+      )
+    );
   };
 
   return (
@@ -346,7 +427,10 @@ export default function UnitRoutingPanel() {
             <select
               data-testid="p2u-subject-select"
               value={subject}
-              onChange={(e) => setSubject(e.target.value)}
+              onChange={(e) => {
+                setSubject(e.target.value);
+                setSelectedUnitId("");
+              }}
               className="rounded-lg border border-white/15 bg-black/40 px-2 py-1 text-xs text-gray-200"
             >
               {SUBJECT_FILTERS.map((f) => (
@@ -389,7 +473,7 @@ export default function UnitRoutingPanel() {
               <button
                 type="button"
                 data-testid="p2u-apply-btn"
-                disabled={busy}
+                disabled={busy || runningUnit}
                 onClick={handleApply}
                 className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
               >
@@ -397,6 +481,49 @@ export default function UnitRoutingPanel() {
               </button>
             </div>
           </div>
+
+          {subjectChapters.length > 0 && (
+            <div data-testid="p2u-unit-buttons" className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/10">
+              <button
+                type="button"
+                data-testid="p2u-unit-btn-ALL"
+                onClick={() => setSelectedUnitId("")}
+                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer ${
+                  selectedUnitId === ""
+                    ? "border-violet-400/70 bg-violet-500/25 text-violet-100"
+                    : "border-white/10 text-gray-400 hover:bg-white/5"
+                }`}
+              >
+                과목 전체
+              </button>
+              {subjectChapters.map((ch, idx) => (
+                <button
+                  key={ch.unitId}
+                  type="button"
+                  data-testid={`p2u-unit-btn-${ch.unitId}`}
+                  onClick={() => setSelectedUnitId(ch.unitId)}
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer ${
+                    selectedUnitId === ch.unitId
+                      ? "border-violet-400/70 bg-violet-500/25 text-violet-100"
+                      : "border-white/10 text-gray-300 hover:bg-white/5"
+                  }`}
+                >
+                  {idx + 1}. {ch.name}
+                </button>
+              ))}
+              {selectedUnitId && (
+                <button
+                  type="button"
+                  data-testid="p2u-run-unit-btn"
+                  disabled={busy || runningUnit}
+                  onClick={handleRunUnit}
+                  className="ml-auto px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-sky-400/60 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30 disabled:opacity-50 cursor-pointer"
+                >
+                  {runningUnit ? "분류 실행 중…" : "이 단원 AI 분류"}
+                </button>
+              )}
+            </div>
+          )}
 
           {message && (
             <div data-testid="p2u-message" className="text-xs text-emerald-300">
@@ -417,6 +544,9 @@ export default function UnitRoutingPanel() {
             <div className="flex-1 min-h-0 space-y-2 overflow-y-auto pr-1">
               {items.map((item) => {
                 const selectedUnit = overrides[item.problemId] ?? item.overrideUnitId ?? item.proposedUnitId;
+                const bodyText = item.problemHtml || item.problemSnippet;
+                const hasSolution = Boolean(item.answerHtml?.trim() || item.solutionHtml?.trim());
+                const solOpen = Boolean(openSolutions[item.problemId]);
                 return (
                   <div
                     key={item.problemId}
@@ -432,8 +562,65 @@ export default function UnitRoutingPanel() {
                       <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px]">
                         {item.judgedBy} · {Math.round(item.confidence * 100)}% · {item.curriculumFit}
                       </span>
+                      <div className="ml-auto flex items-center gap-2">
+                        <button
+                          type="button"
+                          data-testid={`p2u-edit-${item.problemId}`}
+                          disabled={!(item.legacyQuestionUnitId != null && item.legacyQuestionUnitId > 0)}
+                          title={
+                            item.legacyQuestionUnitId != null && item.legacyQuestionUnitId > 0
+                              ? "원본 문제(MariaDB → KG → 캐시)를 편집합니다"
+                              : "원본 문제(question_units) ID가 없어 편집할 수 없습니다."
+                          }
+                          onClick={() => setEditingItem(item)}
+                          className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          수정
+                        </button>
+                        {hasSolution && (
+                          <button
+                            type="button"
+                            data-testid={`p2u-solution-toggle-${item.problemId}`}
+                            onClick={() =>
+                              setOpenSolutions((prev) => ({ ...prev, [item.problemId]: !prev[item.problemId] }))
+                            }
+                            className="text-[11px] font-semibold text-sky-300 hover:text-sky-200 cursor-pointer"
+                          >
+                            {solOpen ? "해답 접기" : "해답 펼치기"}
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <p className="text-gray-200 line-clamp-2">{item.problemSnippet}</p>
+                    <div data-testid={`p2u-problem-body-${item.problemId}`} className="text-xs text-gray-100">
+                      <MathView text={bodyText} html={isHtmlText(bodyText)} className={HTML_CLASS} />
+                    </div>
+                    {solOpen && (
+                      <div
+                        data-testid={`p2u-solution-body-${item.problemId}`}
+                        className="space-y-2 border-t border-white/10 pt-2 text-xs text-gray-200"
+                      >
+                        {item.answerHtml?.trim() && (
+                          <div>
+                            <div className="text-[10px] font-bold text-emerald-300">정답</div>
+                            <MathView
+                              text={item.answerHtml}
+                              html={isHtmlText(item.answerHtml)}
+                              className={HTML_CLASS}
+                            />
+                          </div>
+                        )}
+                        {item.solutionHtml?.trim() && (
+                          <div>
+                            <div className="text-[10px] font-bold text-amber-300">풀이</div>
+                            <MathView
+                              text={item.solutionHtml}
+                              html={isHtmlText(item.solutionHtml)}
+                              className={HTML_CLASS}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <div className="text-[11px] text-gray-400">
                       현재: {item.currentUnitIds.length ? item.currentUnitIds.map(formatUnit).join(", ") : "(없음)"} → 제안:{" "}
                       <strong className="text-amber-300">{formatUnit(item.proposedUnitId)}</strong>
@@ -476,6 +663,34 @@ export default function UnitRoutingPanel() {
             </div>
           )}
         </div>
+      )}
+      {editingItem && (
+        <UnitFormModal
+          problem={{
+            id: editingItem.problemId,
+            legacyQuestionUnitId: editingItem.legacyQuestionUnitId,
+            externalId: editingItem.externalId,
+            sourceBook: editingItem.sourceBook,
+            sectionType: "chapter_problem",
+            sectionLabel: editingItem.sectionLabel,
+            questionFormat: "서술형/단답형",
+            examTag: null,
+            problemNum: null,
+            problemHtml: editingItem.problemHtml,
+            answerHtml: editingItem.answerHtml,
+            solutionHtml: editingItem.solutionHtml,
+            hintHtml: null,
+            relationKind: "chapter_problem",
+            displayOrder: 0,
+            grade: null,
+            highSchoolLink: null,
+            isPrimary: false,
+            keyPointHtml: null,
+          }}
+          conceptId={null}
+          onClose={() => setEditingItem(null)}
+          onSaved={handleUnitSaved}
+        />
       )}
     </div>
   );
