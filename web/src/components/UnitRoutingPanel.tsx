@@ -22,7 +22,7 @@ const SUBJECT_FILTERS = [
   { value: OUT_OF_CURRICULUM, label: "과정 외" },
 ] as const;
 
-type TabKey = "needs_review" | "auto_ready" | "approved";
+type TabKey = "needs_review" | "auto_ready" | "approved" | "on_hold";
 
 interface TreeChapter {
   unitId: string;
@@ -239,6 +239,8 @@ export default function UnitRoutingPanel() {
       if (activePrefix !== "ALL") qs.set("subject", activePrefix);
       if (tab === "approved") {
         qs.set("status", "approved");
+      } else if (tab === "on_hold") {
+        qs.set("status", "on_hold");
       } else {
         qs.set("status", "pending");
         qs.set("bucket", tab);
@@ -287,7 +289,7 @@ export default function UnitRoutingPanel() {
     }
   };
 
-  const handleSingleDecide = async (item: ReviewItemDTO, status: "approved" | "rejected") => {
+  const handleSingleDecide = async (item: ReviewItemDTO, status: "approved" | "rejected" | "on_hold") => {
     setBusy(true);
     setError("");
     setMessage("");
@@ -413,7 +415,7 @@ export default function UnitRoutingPanel() {
         </button>
         {summary && (
           <span className="text-xs text-gray-400">
-            검수필요 {summary.pendingNeedsReview} · 자동후보 {summary.pendingAutoReady} · 승인됨 {summary.approved} · 반영완료 {summary.applied}
+            검수필요 {summary.pendingNeedsReview} · 자동후보 {summary.pendingAutoReady} · 승인됨 {summary.approved} · 보류 {summary.onHold} · 반영완료 {summary.applied}
           </span>
         )}
       </div>
@@ -445,6 +447,7 @@ export default function UnitRoutingPanel() {
                 ["needs_review", `검수 필요 (${summary?.pendingNeedsReview ?? 0})`],
                 ["auto_ready", `자동 승인 후보 (${summary?.pendingAutoReady ?? 0})`],
                 ["approved", `승인됨 (${summary?.approved ?? 0})`],
+                ["on_hold", `보류 (${summary?.onHold ?? 0})`],
               ] as [TabKey, string][]
             ).map(([k, label]) => (
               <button
@@ -655,6 +658,17 @@ export default function UnitRoutingPanel() {
                         >
                           거절
                         </button>
+                        {tab !== "on_hold" && (
+                          <button
+                            type="button"
+                            data-testid={`p2u-hold-${item.problemId}`}
+                            disabled={busy}
+                            onClick={() => handleSingleDecide(item, "on_hold")}
+                            className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-200 hover:bg-amber-500/25 text-[11px] font-semibold"
+                          >
+                            보류
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

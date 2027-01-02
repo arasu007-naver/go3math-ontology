@@ -74,6 +74,7 @@ export interface ReviewSummaryDTO {
   approved: number;
   rejected: number;
   applied: number;
+  onHold: number;
 }
 
 export interface ReviewListResponse {
@@ -84,7 +85,7 @@ export interface ReviewListResponse {
 
 export interface DecideInput {
   problemId: number;
-  status: "approved" | "rejected" | "pending";
+  status: "approved" | "rejected" | "pending" | "on_hold";
   overrideUnitId?: string | null;
   actor: string;
 }
@@ -256,7 +257,8 @@ export async function listReviews(db: Queryable, filter: ReviewListFilter = {}):
        count(*) FILTER (WHERE r.status = 'pending' AND r.review_bucket = 'needs_review')::int AS pending_needs_review,
        count(*) FILTER (WHERE r.status = 'approved')::int AS approved,
        count(*) FILTER (WHERE r.status = 'rejected')::int AS rejected,
-       count(*) FILTER (WHERE r.status = 'applied')::int AS applied
+       count(*) FILTER (WHERE r.status = 'applied')::int AS applied,
+       count(*) FILTER (WHERE r.status = 'on_hold')::int AS on_hold
      FROM kg.unit_routing_reviews r
      ${sumSubj ? `WHERE ${sumSubj}` : ""}`,
     sumParams
@@ -268,6 +270,7 @@ export async function listReviews(db: Queryable, filter: ReviewListFilter = {}):
     approved: Number(sr.approved ?? 0),
     rejected: Number(sr.rejected ?? 0),
     applied: Number(sr.applied ?? 0),
+    onHold: Number(sr.on_hold ?? 0),
   };
 
   const params: unknown[] = [];

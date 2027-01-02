@@ -57,7 +57,7 @@
 - **UnitFormModal**: `web/src/components/concept-examples/UnitFormModal.tsx` (별칭: 문제 편집 모달, question_units 편집, 로컬(import) 문제 편집, 이미지 추가·삽입, 클립보드 스니펫 버튼)
 - **MathView**: `web/src/components/MathView.tsx`
 - **ConceptCrossPanel**: `web/src/components/ConceptCrossPanel.tsx` (별칭: 단원 간 개념 연결 패널, 단원 간 선수관계 실행·승인 목록)
-- **UnitRoutingPanel**: `web/src/components/UnitRoutingPanel.tsx` (별칭: 교재 단원 재할당 패널, p2u 검수·일괄 승인·DB 반영)
+- **UnitRoutingPanel**: `web/src/components/UnitRoutingPanel.tsx` (별칭: 교재 단원 재할당 패널, p2u 검수·일괄 승인·보류·DB 반영)
 - **ConceptFormModal**: `web/src/components/ConceptFormModal.tsx` (별칭: 개념 등록 모달, 개념 수정 모달, 이미지 추가·삽입, 클립보드 스니펫 버튼)
 - **ModalImageUploader**: `web/src/components/ModalImageUploader.tsx` (별칭: 모달 공용 이미지 업로드·파일명 목록·`<img src="..." width=920 >` 삽입)
 - **ClipboardButtons**: `web/src/components/ClipboardButtons.tsx` (별칭: HTML·수식 스니펫 클립보드 복사 버튼 모음, 개념/문제 모달 편집 보조)

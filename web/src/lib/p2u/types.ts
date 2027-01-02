@@ -23,7 +23,7 @@ export const PROTECTED_EDGE_SOURCES = new Set<string>([
 
 export type CurriculumFit = "standard" | "advanced" | "out_of_curriculum";
 export type ReviewBucket = "auto_ready" | "needs_review";
-export type ReviewStatus = "pending" | "approved" | "rejected" | "applied";
+export type ReviewStatus = "pending" | "approved" | "rejected" | "applied" | "on_hold";
 export type JudgedBy = "agree" | "jev" | "manual";
 
 export interface TargetUnitOption {

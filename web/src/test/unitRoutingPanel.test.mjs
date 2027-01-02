@@ -32,7 +32,7 @@ const setSelect = async (id, value) => {
 };
 
 const SAMPLE_REVIEWS = {
-  summary: { pendingAutoReady: 5, pendingNeedsReview: 2, approved: 3, rejected: 0, applied: 1 },
+  summary: { pendingAutoReady: 5, pendingNeedsReview: 2, approved: 3, rejected: 0, applied: 1, onHold: 4 },
   total: 1,
   items: [
     {
@@ -64,6 +64,7 @@ const SAMPLE_REVIEWS = {
 
 test("UnitRoutingPanel: 과정·과목·단원 연동 선택 기본값(제안값), 변경 승인, 일괄 승인, DB 반영", async () => {
   const posts = [];
+  const reviewUrls = [];
   const savedFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     if (url.startsWith("/api/math-ontology/tree")) {
@@ -105,6 +106,7 @@ test("UnitRoutingPanel: 과정·과목·단원 연동 선택 기본값(제안값
       );
     }
     if (url.startsWith("/api/p2u/reviews?")) {
+      reviewUrls.push(url);
       return new Response(JSON.stringify(SAMPLE_REVIEWS));
     }
     if (url.startsWith("/api/math-ontology/question-unit?")) {
@@ -179,6 +181,31 @@ test("UnitRoutingPanel: 과정·과목·단원 연동 선택 기본값(제안값
     await setSelect("p2u-track-15796", "high");
     await setSelect("p2u-subject-15796", "L3-HIGH-CM2");
     await setSelect("p2u-unit-15796", "L4-HCM2-02");
+
+    // 보류: 거절 버튼 바로 오른쪽, 단원 변경 시 overrideUnitId 포함
+    const holdBtn = q("p2u-hold-15796");
+    assert.ok(holdBtn);
+    assert.equal(holdBtn.textContent, "보류");
+    assert.equal(q("p2u-reject-15796").nextElementSibling, holdBtn);
+    assert.match(q("p2u-tab-on_hold").textContent, /보류 \(4\)/);
+    assert.match(document.body.textContent, /보류 4/);
+    await click("p2u-hold-15796");
+    assert.deepEqual(posts.at(-1), {
+      url: "/api/p2u/reviews/decide",
+      body: { mode: "single", problemId: 15796, status: "on_hold", overrideUnitId: "L4-HCM2-02" },
+    });
+
+    // 보류 탭: status=on_hold만, 보류 버튼 숨김, 승인 가능
+    await click("p2u-tab-on_hold");
+    const holdUrl = reviewUrls.at(-1);
+    assert.match(holdUrl, /status=on_hold/);
+    assert.ok(!holdUrl.includes("bucket"));
+    assert.ok(q("p2u-approve-15796"));
+    assert.ok(q("p2u-reject-15796"));
+    assert.equal(q("p2u-hold-15796"), null);
+    await click("p2u-approve-15796");
+    assert.equal(posts.at(-1).body.status, "approved");
+    await click("p2u-tab-needs_review");
 
     await click("p2u-bulk-approve");
     assert.deepEqual(posts.at(-1), {

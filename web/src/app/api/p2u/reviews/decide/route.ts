@@ -6,7 +6,7 @@ import { bulkApproveAutoReady, decideReview } from "@/lib/p2u/server/store";
 const SingleSchema = z.object({
   mode: z.literal("single"),
   problemId: z.number().int().positive(),
-  status: z.enum(["approved", "rejected", "pending"]),
+  status: z.enum(["approved", "rejected", "pending", "on_hold"]),
   overrideUnitId: z.string().trim().min(1).max(64).nullable().optional(),
 });
 

@@ -6,7 +6,7 @@ import { listReviews } from "@/lib/p2u/server/store";
 const QuerySchema = z.object({
   subject: z.string().trim().optional(),
   bucket: z.enum(["auto_ready", "needs_review"]).optional(),
-  status: z.enum(["pending", "approved", "rejected", "applied"]).optional(),
+  status: z.enum(["pending", "approved", "rejected", "applied", "on_hold"]).optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
   offset: z.coerce.number().int().min(0).optional(),
 });

@@ -13,13 +13,16 @@ CREATE TABLE IF NOT EXISTS kg.unit_routing_reviews (
   judged_by        TEXT NOT NULL CHECK (judged_by IN ('agree', 'jev', 'manual')),
   reason           TEXT NOT NULL DEFAULT '',
   review_bucket    TEXT NOT NULL CHECK (review_bucket IN ('auto_ready', 'needs_review')),
-  status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'applied')),
+  status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'applied', 'on_hold')),
   reviewed_by      TEXT,
   reviewed_at      TIMESTAMPTZ,
   applied_at       TIMESTAMPTZ,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE kg.unit_routing_reviews DROP CONSTRAINT IF EXISTS unit_routing_reviews_status_check;
+ALTER TABLE kg.unit_routing_reviews ADD CONSTRAINT unit_routing_reviews_status_check CHECK (status IN ('pending','approved','rejected','applied','on_hold'));
 
 CREATE INDEX IF NOT EXISTS unit_routing_reviews_status_bucket_idx
   ON kg.unit_routing_reviews (status, review_bucket);
