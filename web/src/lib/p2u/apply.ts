@@ -21,10 +21,11 @@ function hasProtectedEdges(current: CurrentProblemEdges): boolean {
 export function planApply(
   row: ApprovedReviewRow,
   current: CurrentProblemEdges,
-  validUnitIds: Set<string>
+  validUnitIds: Set<string>,
+  opts?: { ignoreProtection?: boolean }
 ): ApplyPlan {
   if (!current.isActive) return { skip: "inactive" };
-  if (hasProtectedEdges(current)) return { skip: "conflict" };
+  if (!opts?.ignoreProtection && hasProtectedEdges(current)) return { skip: "conflict" };
 
   const targetUnitId = (row.overrideUnitId || row.proposedUnitId).trim();
   if (!targetUnitId || (targetUnitId !== OUT_OF_CURRICULUM && !validUnitIds.has(targetUnitId))) {

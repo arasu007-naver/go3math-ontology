@@ -186,3 +186,35 @@ test("planApply: 타 단원 이동 시 새 단원 INSERT + 다른 단원의 suha
   assert.equal(plan.insertUnitId, "L4-HCM2-01");
   assert.deepEqual(plan.retireConceptEdgeIds, [40]);
 });
+
+test("planApply: ignoreProtection이면 수동 보호를 무시하고 보호 단원 엣지만 retire, 개념 엣지는 유지", () => {
+  const row: ApprovedReviewRow = {
+    problemId: 101,
+    proposedUnitId: "L4-HCM2-01",
+    overrideUnitId: null,
+    curriculumFit: "standard",
+    judgedBy: "agree",
+    reason: "집합",
+  };
+  const base: CurrentProblemEdges = {
+    problemId: 101,
+    isActive: true,
+    handEdited: true,
+    unitEdges: [{ id: 5, unitId: "L4-HCM2-02", source: "unit-transfer" }],
+    conceptEdges: [{ id: 6, conceptId: 1, unitId: "L4-HCM2-02", source: "problem-transfer" }],
+  };
+  assert.deepEqual(planApply(row, base, ALLOWED), { skip: "conflict" });
+  const plan = planApply(row, base, ALLOWED, { ignoreProtection: true });
+  assert.ok(!("skip" in plan));
+  if (!("skip" in plan)) {
+    assert.equal(plan.edgeAction, "moved");
+    assert.equal(plan.insertUnitId, "L4-HCM2-01");
+    assert.deepEqual(plan.retireUnitEdgeIds, [5]);
+    assert.deepEqual(plan.retireConceptEdgeIds, []);
+  }
+  assert.deepEqual(planApply(row, { ...base, isActive: false }, ALLOWED, { ignoreProtection: true }), { skip: "inactive" });
+  assert.deepEqual(
+    planApply({ ...row, proposedUnitId: "L4-NOPE" }, base, ALLOWED, { ignoreProtection: true }),
+    { skip: "unknown_unit" }
+  );
+});

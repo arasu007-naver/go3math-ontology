@@ -322,18 +322,31 @@ export default function UnitRoutingPanel() {
       const res = await api("/api/p2u/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subjectPrefix: prefix, dryRun: false }),
+        body: JSON.stringify(
+          tab === "approved"
+            ? { subjectPrefix: prefix, dryRun: false, force: true }
+            : { subjectPrefix: prefix, dryRun: false }
+        ),
       });
       const data = (await res.json().catch(() => ({}))) as Partial<ApplySummary> & { error?: string };
       if (!res.ok) {
         setError(data.error || `DB 반영 실패 (HTTP ${res.status})`);
         return;
       }
-      const conflictCount = data.skipped?.conflict?.length ?? 0;
-      setMessage(
-        `DB 반영 완료: 이동 ${data.moved ?? 0} · 병합 ${data.merged ?? 0} · 과정외 ${data.outOfCurriculum ?? 0}` +
-          (conflictCount > 0 ? ` · 수동 보호 스킵 ${conflictCount}` : "")
-      );
+      const conflictIds = data.skipped?.conflict ?? [];
+      const inactiveIds = data.skipped?.inactive ?? [];
+      const unknownIds = data.skipped?.unknown_unit ?? [];
+      const allSkipIds = [...conflictIds, ...inactiveIds, ...unknownIds];
+      let msg = `DB 반영 완료: 이동 ${data.moved ?? 0} · 병합 ${data.merged ?? 0} · 과정외 ${data.outOfCurriculum ?? 0}`;
+      if (conflictIds.length > 0) msg += ` · 수동 보호 스킵 ${conflictIds.length}`;
+      if (inactiveIds.length > 0) msg += ` · 비활성 스킵 ${inactiveIds.length}`;
+      if (unknownIds.length > 0) msg += ` · 없는 단원 스킵 ${unknownIds.length}`;
+      if (allSkipIds.length > 0) {
+        msg += ` (스킵 문제: ${allSkipIds.slice(0, 20).map((id) => `P#${id}`).join(", ")}`;
+        if (allSkipIds.length > 20) msg += ` 외 ${allSkipIds.length - 20}건`;
+        msg += ")";
+      }
+      setMessage(msg);
       await loadReviews();
     } finally {
       setBusy(false);
@@ -527,6 +540,11 @@ export default function UnitRoutingPanel() {
                 data-testid="p2u-apply-btn"
                 disabled={busy || runningUnit}
                 onClick={() => handleApply(activePrefix)}
+                title={
+                  tab === "approved"
+                    ? "승인됨 목록 전체를 DB에 반영합니다(수동 보호 엣지도 덮어씀)"
+                    : "승인된 문제를 DB에 반영합니다(수동 보호 엣지는 건너뜀)"
+                }
                 className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
               >
                 승인분 DB 반영

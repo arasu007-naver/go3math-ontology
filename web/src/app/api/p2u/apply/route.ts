@@ -8,6 +8,7 @@ const ApplyBodySchema = z.object({
   problemIds: z.array(z.number().int().positive()).max(500).optional(),
   dryRun: z.boolean().optional(),
   includePending: z.boolean().optional(),
+  force: z.boolean().optional(),
 });
 
 export async function POST(request: Request) {
@@ -27,6 +28,10 @@ export async function POST(request: Request) {
     );
   }
 
+  if (parsed.data.force === true && parsed.data.includePending === true) {
+    return Response.json({ error: "force와 includePending은 함께 사용할 수 없습니다." }, { status: 400 });
+  }
+
   const actor = s.user?.email || s.user?.name || s.user?.id || "unknown";
   try {
     const summary = await executeApprovedApply(pool, {
@@ -34,6 +39,7 @@ export async function POST(request: Request) {
       problemIds: parsed.data.problemIds,
       dryRun: parsed.data.dryRun,
       includePending: parsed.data.includePending,
+      force: parsed.data.force,
       actor,
     });
     return Response.json({ ok: true, ...summary });

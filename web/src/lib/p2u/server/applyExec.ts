@@ -28,6 +28,7 @@ export interface ExecuteApplyOptions {
   problemIds?: number[];
   dryRun?: boolean;
   includePending?: boolean;
+  force?: boolean;
   actor: string;
   invalidateCache?: () => Promise<void>;
   writeLog?: (entry: WorkLogEntry) => Promise<void>;
@@ -160,7 +161,7 @@ export async function executeApprovedApply(
         unitEdges: ueByProb.get(row.problemId) ?? [],
         conceptEdges: ceByProb.get(row.problemId) ?? [],
       };
-      const plan = planApply(row, current, validUnits);
+      const plan = planApply(row, current, validUnits, { ignoreProtection: opts.force === true });
       if ("skip" in plan) {
         pushSkip(plan.skip, row.problemId);
         continue;

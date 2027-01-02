@@ -321,7 +321,8 @@ test("UnitRoutingPanel: 과정 외 필터 토글 버튼과 교육 외 과정 문
 
     applyFail = false;
     await click("p2u-apply-btn");
-    assert.deepEqual(posts.at(-1).body, { subjectPrefix: "L4-HCM2-", dryRun: false });
+    // 이 시점은 승인됨 탭이므로 force:true
+    assert.deepEqual(posts.at(-1).body, { subjectPrefix: "L4-HCM2-", dryRun: false, force: true });
     assert.match(q("p2u-message").textContent, /^DB 반영 완료: 이동/);
   } finally {
     await act(async () => root.unmount());
