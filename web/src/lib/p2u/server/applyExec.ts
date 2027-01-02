@@ -154,6 +154,10 @@ export async function executeApprovedApply(
 
     for (const row of approved) {
       const pm = probMap.get(row.problemId);
+      if (!pm) {
+        pushSkip("inactive", row.problemId);
+        continue;
+      }
       const current: CurrentProblemEdges = {
         problemId: row.problemId,
         isActive: pm?.isActive ?? false,
@@ -161,7 +165,10 @@ export async function executeApprovedApply(
         unitEdges: ueByProb.get(row.problemId) ?? [],
         conceptEdges: ceByProb.get(row.problemId) ?? [],
       };
-      const plan = planApply(row, current, validUnits, { ignoreProtection: opts.force === true });
+      const plan = planApply(row, current, validUnits, {
+        ignoreProtection: opts.force === true,
+        ignoreInactive: opts.force === true,
+      });
       if ("skip" in plan) {
         pushSkip(plan.skip, row.problemId);
         continue;

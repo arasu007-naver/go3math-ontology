@@ -337,12 +337,20 @@ export default function UnitRoutingPanel() {
       const inactiveIds = data.skipped?.inactive ?? [];
       const unknownIds = data.skipped?.unknown_unit ?? [];
       const allSkipIds = [...conflictIds, ...inactiveIds, ...unknownIds];
+      let budget = 20;
+      const groups: string[] = [];
+      for (const [label, ids] of [["수동 보호", conflictIds], ["비활성", inactiveIds], ["없는 단원", unknownIds]] as const) {
+        if (ids.length === 0 || budget <= 0) continue;
+        const shown = ids.slice(0, budget);
+        budget -= shown.length;
+        groups.push(`${label} ${shown.map((id) => `P#${id}`).join(", ")}`);
+      }
       let msg = `DB 반영 완료: 이동 ${data.moved ?? 0} · 병합 ${data.merged ?? 0} · 과정외 ${data.outOfCurriculum ?? 0}`;
       if (conflictIds.length > 0) msg += ` · 수동 보호 스킵 ${conflictIds.length}`;
       if (inactiveIds.length > 0) msg += ` · 비활성 스킵 ${inactiveIds.length}`;
       if (unknownIds.length > 0) msg += ` · 없는 단원 스킵 ${unknownIds.length}`;
       if (allSkipIds.length > 0) {
-        msg += ` (스킵 문제: ${allSkipIds.slice(0, 20).map((id) => `P#${id}`).join(", ")}`;
+        msg += ` (스킵 문제: ${groups.join(" / ")}`;
         if (allSkipIds.length > 20) msg += ` 외 ${allSkipIds.length - 20}건`;
         msg += ")";
       }
@@ -542,7 +550,7 @@ export default function UnitRoutingPanel() {
                 onClick={() => handleApply(activePrefix)}
                 title={
                   tab === "approved"
-                    ? "승인됨 목록 전체를 DB에 반영합니다(수동 보호 엣지도 덮어씀)"
+                    ? "승인됨 목록 전체를 DB에 반영합니다(수동 보호 엣지·비활성 문제 포함)"
                     : "승인된 문제를 DB에 반영합니다(수동 보호 엣지는 건너뜀)"
                 }
                 className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"

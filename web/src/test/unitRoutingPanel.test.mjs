@@ -346,7 +346,7 @@ test("UnitRoutingPanel: 탭별 apply 본문(force), 재조회 및 스킵 메시�
       posts.push(JSON.parse(init.body));
       applied = true;
       return new Response(
-        JSON.stringify({ ok: true, dryRun: false, targets: 3, moved: 1, merged: 0, outOfCurriculum: 0, skipped: { inactive: [11], unknown_unit: [12] } })
+        JSON.stringify({ ok: true, dryRun: false, targets: 3, moved: 1, merged: 0, outOfCurriculum: 0, skipped: { conflict: [10], inactive: [11, 13], unknown_unit: [12] } })
       );
     }
     return new Response("{}", { status: 404 });
@@ -372,7 +372,7 @@ test("UnitRoutingPanel: 탭별 apply 본문(force), 재조회 및 스킵 메시�
     assert.match(reviewUrls.at(-1), /status=approved/);
     assert.match(document.body.textContent, /표시할 항목이 없습니다\./);
     const msg = q("p2u-message").textContent;
-    for (const s of ["비활성 스킵 1", "없는 단원 스킵 1", "P#11", "P#12"]) assert.ok(msg.includes(s), s);
+    for (const s of ["수동 보호 스킵 1", "비활성 스킵 2", "없는 단원 스킵 1", "수동 보호 P#10", "비활성 P#11, P#13", "없는 단원 P#12"]) assert.ok(msg.includes(s), s);
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = savedFetch;

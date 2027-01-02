@@ -22,9 +22,9 @@ export function planApply(
   row: ApprovedReviewRow,
   current: CurrentProblemEdges,
   validUnitIds: Set<string>,
-  opts?: { ignoreProtection?: boolean }
+  opts?: { ignoreProtection?: boolean; ignoreInactive?: boolean }
 ): ApplyPlan {
-  if (!current.isActive) return { skip: "inactive" };
+  if (!opts?.ignoreInactive && !current.isActive) return { skip: "inactive" };
   if (!opts?.ignoreProtection && hasProtectedEdges(current)) return { skip: "conflict" };
 
   const targetUnitId = (row.overrideUnitId || row.proposedUnitId).trim();

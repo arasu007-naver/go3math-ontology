@@ -210,7 +210,7 @@ test("executeApprovedApply: includePending 없거나 다른 prefix면 status = '
   }
 });
 
-function makeHandEditedPool(logSql: string[]) {
+function makeHandEditedPool(logSql: string[], problemRows?: unknown[]) {
   const client = {
     async query(sql: string) {
       logSql.push(sql.trim());
@@ -230,7 +230,7 @@ function makeHandEditedPool(logSql: string[]) {
         };
       }
       if (sql.includes("FROM kg.nodes")) return { rows: [{ id: "L4-HCM2-01" }, { id: "L4-HCM2-02" }], rowCount: 2 };
-      if (sql.includes("FROM kg.problems")) return { rows: [{ id: 15796, is_active: true, meta: { handEdited: true } }], rowCount: 1 };
+      if (sql.includes("FROM kg.problems")) { const rows = problemRows ?? [{ id: 15796, is_active: true, meta: { handEdited: true } }]; return { rows, rowCount: rows.length }; }
       if (sql.includes("FROM kg.problem_unit_edges")) {
         return { rows: [{ id: 501, problem_id: 15796, unit_id: "L4-HCM2-02", source: "unit-transfer" }], rowCount: 1 };
       }
@@ -252,4 +252,28 @@ test("executeApprovedApply: handEdited 문제는 force:true면 반영, force 없
 
   const plain = await executeApprovedApply(makeHandEditedPool([]), opts);
   assert.deepEqual(plain.skipped.conflict, [15796]);
+});
+
+test("executeApprovedApply: 비활성 문제는 force:true면 반영(is_active 불변), force 없으면 스킵", async () => {
+  const opts = { actor: "tester", invalidateCache: async () => {}, writeLog: async () => {} };
+  const inactive = [{ id: 15796, is_active: false, meta: {} }];
+  const sqls: string[] = [];
+  const forced = await executeApprovedApply(makeHandEditedPool(sqls, inactive), { ...opts, force: true });
+  assert.ok(!forced.skipped.inactive || forced.skipped.inactive.length === 0);
+  assert.equal(forced.moved + forced.merged + forced.outOfCurriculum, 1);
+  assert.ok(sqls.some((s) => /UPDATE kg\.unit_routing_reviews/.test(s) && /status = 'applied'/.test(s)));
+  assert.ok(!sqls.some((s) => /UPDATE kg\.problems/.test(s)));
+
+  const psqls: string[] = [];
+  const plain = await executeApprovedApply(makeHandEditedPool(psqls, inactive), opts);
+  assert.deepEqual(plain.skipped.inactive, [15796]);
+  assert.ok(!psqls.some((s) => /status = 'applied'/.test(s) && /UPDATE/.test(s)));
+});
+
+test("executeApprovedApply: kg.problems에 없는 문제는 force여도 inactive 스킵, 엣지 INSERT 없음", async () => {
+  const opts = { actor: "tester", invalidateCache: async () => {}, writeLog: async () => {} };
+  const sqls: string[] = [];
+  const r = await executeApprovedApply(makeHandEditedPool(sqls, []), { ...opts, force: true });
+  assert.deepEqual(r.skipped.inactive, [15796]);
+  assert.ok(!sqls.some((s) => s.includes("INSERT INTO kg.problem_unit_edges")));
 });

@@ -218,3 +218,23 @@ test("planApply: ignoreProtection이면 수동 보호를 무시하고 보호 단
     { skip: "unknown_unit" }
   );
 });
+
+test("planApply: ignoreInactive 옵션", () => {
+  const row: ApprovedReviewRow = { problemId: 100, proposedUnitId: "L4-HCM2-01", overrideUnitId: null, curriculumFit: "standard", judgedBy: "agree", reason: "x" };
+  const cur = (handEdited: boolean): CurrentProblemEdges => ({ problemId: 100, isActive: false, handEdited, unitEdges: [], conceptEdges: [] });
+  assert.deepEqual(planApply(row, cur(false), ALLOWED), { skip: "inactive" });
+  assert.deepEqual(planApply(row, cur(false), ALLOWED, { ignoreProtection: true }), { skip: "inactive" });
+  const plan = planApply(row, cur(false), ALLOWED, { ignoreInactive: true });
+  assert.ok(!("skip" in plan));
+  if (!("skip" in plan)) {
+    assert.equal(plan.edgeAction, "moved");
+    assert.equal(plan.insertUnitId, "L4-HCM2-01");
+  }
+  assert.deepEqual(planApply(row, cur(true), ALLOWED, { ignoreInactive: true }), { skip: "conflict" });
+  assert.ok(!("skip" in planApply(row, cur(true), ALLOWED, { ignoreInactive: true, ignoreProtection: true })));
+  const bad = { ...row, proposedUnitId: "L4-NOPE" };
+  assert.deepEqual(planApply(bad, cur(false), ALLOWED, { ignoreInactive: true, ignoreProtection: true }), { skip: "unknown_unit" });
+  const out = { ...row, proposedUnitId: "OUT_OF_CURRICULUM" };
+  const op = planApply(out, cur(false), ALLOWED, { ignoreInactive: true });
+  assert.ok(!("skip" in op) && op.edgeAction === "out_of_curriculum");
+});
