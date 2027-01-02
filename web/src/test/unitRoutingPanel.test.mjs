@@ -378,3 +378,74 @@ test("UnitRoutingPanel: 탭별 apply 본문(force), 재조회 및 스킵 메시�
     globalThis.fetch = savedFetch;
   }
 });
+
+test("UnitRoutingPanel: 승인됨 탭 단원 미할당 카드 단원 할당", async () => {
+  const posts = [];
+  const reviewUrls = [];
+  let decideStatus = 200;
+  const mk = (id, over) => ({ ...SAMPLE_REVIEWS.items[0], problemId: id, status: "approved", reviewBucket: "needs_review", ...over });
+  const items = [
+    mk(1, { proposedUnitId: "L4-HXXX-99" }),
+    mk(2, { currentUnitIds: [] }),
+    mk(3, {}),
+  ];
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/tree")) {
+      return new Response(JSON.stringify({ tracks: [
+        { id: "basic", name: "기본", subjects: [{ id: "S0", name: "수", chapters: [{ unitId: "L3-MID1-01", name: "소인수" }] }] },
+        { id: "high", name: "고등", subjects: [{ id: "S2", name: "공통2", chapters: [{ unitId: "L4-HCM2-01", name: "집합" }, { unitId: "L4-HCM2-02", name: "명제" }] }] },
+      ] }));
+    }
+    if (url.startsWith("/api/p2u/reviews?")) {
+      reviewUrls.push(url);
+      return new Response(JSON.stringify({ ...SAMPLE_REVIEWS, items, total: items.length }));
+    }
+    if (url === "/api/p2u/reviews/decide") {
+      posts.push(JSON.parse(init.body));
+      return decideStatus === 200
+        ? new Response(JSON.stringify({ ok: true }))
+        : new Response(JSON.stringify({ error: "x" }), { status: decideStatus });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  document.body.innerHTML = "<div id='r'></div>";
+  const root = createRoot(document.getElementById("r"));
+  try {
+    await act(async () => root.render(React.createElement(UnitRoutingPanel)));
+    await settle();
+    await click("p2u-toggle");
+    await click("p2u-tab-approved");
+    for (const id of [1, 2]) for (const t of ["assign-row", "track", "subject", "unit", "assign"]) assert.ok(q(`p2u-${t}-${id}`), `${t}-${id}`);
+    for (const t of ["assign-row", "track", "assign"]) assert.ok(!q(`p2u-${t}-3`), `${t}-3`);
+    for (const id of [1, 2, 3]) for (const t of ["approve", "reject", "hold"]) assert.ok(!q(`p2u-${t}-${id}`));
+
+    // default selection: first track/subject/unit
+    await click("p2u-assign-1");
+    assert.deepEqual(posts.at(-1), { mode: "single", problemId: 1, status: "approved", overrideUnitId: "L3-MID1-01" });
+
+    await setSelect("p2u-track-1", "high");
+    await setSelect("p2u-subject-1", "S2");
+    await setSelect("p2u-unit-1", "L4-HCM2-02");
+    const before = reviewUrls.length;
+    const n = posts.length;
+    await click("p2u-assign-1");
+    assert.equal(posts.length, n + 1);
+    assert.deepEqual(posts.at(-1), { mode: "single", problemId: 1, status: "approved", overrideUnitId: "L4-HCM2-02" });
+    assert.match(q("p2u-message").textContent, /P#1 단원을/);
+    assert.match(q("p2u-message").textContent, /할당했습니다/);
+    assert.ok(reviewUrls.length > before);
+    assert.match(reviewUrls.at(-1), /status=approved/);
+
+    decideStatus = 500;
+    await click("p2u-assign-1");
+    assert.equal(q("p2u-error").textContent, "x");
+
+    await click("p2u-tab-needs_review");
+    assert.ok(q("p2u-track-1") && q("p2u-approve-1") && q("p2u-reject-1") && q("p2u-hold-1"));
+    assert.ok(!q("p2u-assign-row-1"));
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = savedFetch;
+  }
+});

@@ -314,6 +314,53 @@ export default function UnitRoutingPanel() {
     }
   };
 
+  const isUnassigned = (item: ReviewItemDTO) => {
+    const effectiveUnit = item.overrideUnitId ?? item.proposedUnitId;
+    const invalid =
+      tracks.length > 0 &&
+      (!effectiveUnit || (effectiveUnit !== OUT_OF_CURRICULUM && !unitIndex.has(effectiveUnit)));
+    return invalid || item.currentUnitIds.length === 0;
+  };
+
+  const handleAssignUnit = async (item: ReviewItemDTO) => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const unitId = overrides[item.problemId] ?? tracks[0]?.subjects[0]?.chapters[0]?.unitId ?? "";
+      if (!unitId) {
+        setError("할당할 단원을 선택하세요.");
+        return;
+      }
+      const res = await api("/api/p2u/reviews/decide", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "single",
+          problemId: item.problemId,
+          status: "approved",
+          overrideUnitId: unitId,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(data.error || `단원 할당 실패 (HTTP ${res.status})`);
+        return;
+      }
+      setMessage(
+        `P#${item.problemId} 단원을 ${formatUnit(unitId)}(으)로 할당했습니다. '승인분 DB 반영'으로 반영하세요.`
+      );
+      setOverrides((prev) => {
+        const next = { ...prev };
+        delete next[item.problemId];
+        return next;
+      });
+      await loadReviews();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleApply = async (prefix: string) => {
     setBusy(true);
     setError("");
@@ -718,6 +765,40 @@ export default function UnitRoutingPanel() {
                       <strong className="text-amber-300">{formatUnit(item.proposedUnitId)}</strong>
                       {item.reason && <span> — {item.reason}</span>}
                     </div>
+                    {tab === "approved" && isUnassigned(item) && (
+                      <div
+                        data-testid={`p2u-assign-row-${item.problemId}`}
+                        className="flex flex-wrap items-center gap-2 pt-1"
+                      >
+                        <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-200 text-[10px] font-semibold">
+                          단원 미할당
+                        </span>
+                        <UnitCascadingSelect
+                          problemId={item.problemId}
+                          value={
+                            overrides[item.problemId] ??
+                            (() => {
+                              const eu = item.overrideUnitId ?? item.proposedUnitId;
+                              return eu && (eu === OUT_OF_CURRICULUM || unitIndex.has(eu)) ? eu : "";
+                            })()
+                          }
+                          tracks={tracks}
+                          unitIndex={unitIndex}
+                          onChange={(nextUnitId) =>
+                            setOverrides((prev) => ({ ...prev, [item.problemId]: nextUnitId }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          data-testid={`p2u-assign-${item.problemId}`}
+                          disabled={busy}
+                          onClick={() => handleAssignUnit(item)}
+                          className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/30 text-[11px] font-semibold"
+                        >
+                          단원 할당
+                        </button>
+                      </div>
+                    )}
                     {tab !== "approved" && (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         <UnitCascadingSelect
