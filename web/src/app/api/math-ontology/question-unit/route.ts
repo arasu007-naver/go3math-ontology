@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireSession } from "@/lib/server/auth";
 import {
   QuestionUnitEditError,
+  createQuestionUnit,
   getQuestionUnitForProblem,
   saveQuestionUnit,
 } from "@/lib/server/questionUnitEdit";
@@ -19,6 +20,15 @@ const Body = z
   answer: z.string().max(2000),
   })
   .refine((b) => (b.problemId != null) !== (b.legacyQuestionUnitId != null), { message: ID_ERR });
+
+const CreateBody = z.object({
+  unitId: z.string().min(1, "단원을 선택하세요.").max(64),
+  rawStatement: z.string().trim().min(1, "문제본문을 입력하세요.").max(200000),
+  rawNoteStatement: z.string().max(200000),
+  rawChoiceStatement: z.string().max(200000),
+  answer: z.string().max(2000),
+  fromLegacyQuestionUnitId: z.number().int().positive().optional(),
+});
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -58,5 +68,25 @@ export async function PUT(request: Request) {
   } catch (e) {
     if (e instanceof QuestionUnitEditError) return Response.json({ error: e.message }, { status: e.status });
     return Response.json({ error: `문제 저장 실패: ${msg(e)}` }, { status: 500 });
+  }
+}
+
+// POST /api/math-ontology/question-unit  편집 중인 내용을 고른 단원의 새 문제로 등록 (원본은 그대로)
+export async function POST(request: Request) {
+  const s = await requireSession();
+  if (s instanceof Response) return s;
+  const parsed = CreateBody.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return Response.json(
+      { error: parsed.error.issues[0]?.message ?? "잘못된 요청입니다.", issues: parsed.error.issues },
+      { status: 400 }
+    );
+  }
+  const actor = s.user.email || s.user.name || s.user.id;
+  try {
+    return Response.json(await createQuestionUnit({ ...parsed.data, actor }));
+  } catch (e) {
+    if (e instanceof QuestionUnitEditError) return Response.json({ error: e.message }, { status: e.status });
+    return Response.json({ error: `문제 등록 실패: ${msg(e)}` }, { status: 500 });
   }
 }

@@ -47,3 +47,24 @@ test("problemId/legacyQuestionUnitId 둘 다 또는 둘 다 없으면 400", asyn
   assert.equal(both.status, 400);
   assert.equal((await both.json()).error, "problemId 또는 legacyQuestionUnitId 중 하나를 보내세요.");
 });
+
+import { POST } from "./route.ts";
+const post = (body: unknown) =>
+  new Request("http://localhost/api/math-ontology/question-unit", { method: "POST", body: JSON.stringify(body) });
+const createOk = { unitId: "L3-MID1-01", rawStatement: "a", rawNoteStatement: "", rawChoiceStatement: "", answer: "" };
+
+test("POST 세션이 없으면 401", async () => {
+  assert.equal((await POST(post(createOk))).status, 401);
+});
+
+for (const [name, body] of [
+  ["rawStatement 공백", { ...createOk, rawStatement: "  " }],
+  ["unitId 없음", { ...createOk, unitId: undefined }],
+] as [string, unknown][]) {
+  test(`POST 잘못된 본문(${name})은 400`, async () => {
+    g.__testSession = { user: { id: "u1", email: "a@b.c", name: "n" } };
+    const res = await POST(post(body));
+    assert.equal(res.status, 400);
+    assert.ok(Array.isArray((await res.json()).issues));
+  });
+}
