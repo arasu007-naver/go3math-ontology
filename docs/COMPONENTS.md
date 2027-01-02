@@ -583,3 +583,4 @@
 - **수학외적프롬프트**: `specs/수학외적프롬프트.md`
 - **NotebookLM & 온톨로지 딕셔너리 구축 가이드**: `web/notebooklm.md`
 - **go3math-ontology web**: `web/README.md`
+- **go3math-ontology 차세대 통합 아키텍처 및 실행 로드맵**: `docs/go3math-ontology-roadmap.pdf`
