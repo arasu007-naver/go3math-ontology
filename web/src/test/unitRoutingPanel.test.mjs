@@ -299,7 +299,12 @@ test("UnitRoutingPanel: 과정 외 필터 토글 버튼과 교육 외 과정 문
     assert.equal(outBtn.textContent, "교육 외 과정 문제 DB 반영");
     assert.equal(q("p2u-apply-btn").nextElementSibling, outBtn);
 
+    assert.equal(outBtn.getAttribute("title"), "과정 외 목록 전체(미승인 포함, 보류·거절 제외)를 DB에 반영합니다");
+    await click("p2u-apply-out-btn");
+    assert.deepEqual(posts.at(-1).body, { subjectPrefix: "OUT_OF_CURRICULUM", dryRun: false, includePending: true });
+
     await setSelect("p2u-subject-select", "L4-HCM2-");
+    assert.equal(q("p2u-apply-out-btn").getAttribute("title"), "승인된 과정 외 문제만 DB에 반영합니다");
     const before = reviewUrls.length;
     await click("p2u-apply-out-btn");
     assert.deepEqual(posts.at(-1), {

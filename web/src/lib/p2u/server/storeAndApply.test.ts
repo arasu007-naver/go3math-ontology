@@ -141,3 +141,71 @@ test("executeApprovedApply: OUT_OF_CURRICULUM 승인은 INSERT 없이 기존 L4-
   assert.ok(!logSql.some((s) => s.includes("INSERT INTO kg.problem_unit_edges")));
   assert.ok(logSql.some((s) => s === "ROLLBACK"), "dryRun이면 ROLLBACK해야 함");
 });
+
+function makeOutPool(logSql: string[], logParams: unknown[][]) {
+  const mk = (id: number) => ({
+    problem_id: id,
+    proposed_unit_id: OUT_OF_CURRICULUM,
+    override_unit_id: null,
+    curriculum_fit: "out_of_curriculum",
+    judged_by: "agree",
+    reason: "x",
+  });
+  const client = {
+    async query(sql: string, params?: unknown[]) {
+      logSql.push(sql.trim());
+      logParams.push(params ?? []);
+      if (sql.includes("FROM kg.unit_routing_reviews")) return { rows: [mk(1), mk(2)], rowCount: 2 };
+      if (sql.includes("FROM kg.nodes")) return { rows: [{ id: "L4-HCM2-01" }], rowCount: 1 };
+      if (sql.includes("FROM kg.problems")) {
+        return { rows: [1, 2].map((id) => ({ id, is_active: true, meta: {} })), rowCount: 2 };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+    release() {},
+  };
+  return { async connect() { return client; } };
+}
+
+const selectSql = (l: string[]) => l.find((s) => s.includes("FROM kg.unit_routing_reviews"))!;
+
+test("executeApprovedApply: 과정 외 includePending은 approved+pending 반영 및 reviewed_* COALESCE", async () => {
+  const sqls: string[] = [];
+  const params: unknown[][] = [];
+  const summary = await executeApprovedApply(makeOutPool(sqls, params), {
+    subjectPrefix: OUT_OF_CURRICULUM,
+    includePending: true,
+    actor: "tester",
+    invalidateCache: async () => {},
+    writeLog: async () => {},
+  });
+  const sel = selectSql(sqls);
+  assert.match(sel, /status IN \('approved','pending'\)/);
+  assert.ok(!sel.includes("status = 'approved'"));
+  assert.match(sel, /COALESCE\(override_unit_id, proposed_unit_id\) = 'OUT_OF_CURRICULUM'/);
+  assert.equal(summary.targets, 2);
+  assert.equal(summary.outOfCurriculum, 2);
+  const i = sqls.findIndex((s) => s.includes("SET status = 'applied'"));
+  assert.ok(i >= 0);
+  assert.match(sqls[i], /reviewed_by = COALESCE\(reviewed_by,/);
+  assert.match(sqls[i], /reviewed_at = COALESCE\(reviewed_at,/);
+  assert.deepEqual(params[i], [[1, 2], "tester"]);
+});
+
+test("executeApprovedApply: includePending 없거나 다른 prefix면 status = 'approved'", async () => {
+  for (const o of [
+    { subjectPrefix: OUT_OF_CURRICULUM },
+    { subjectPrefix: "L4-HCM2-", includePending: true },
+  ]) {
+    const sqls: string[] = [];
+    await executeApprovedApply(makeOutPool(sqls, []), {
+      ...o,
+      actor: "t",
+      dryRun: true,
+      invalidateCache: async () => {},
+      writeLog: async () => {},
+    });
+    assert.match(selectSql(sqls), /status = 'approved'/);
+    assert.ok(!selectSql(sqls).includes("'pending'"));
+  }
+});

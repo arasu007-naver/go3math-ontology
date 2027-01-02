@@ -44,3 +44,12 @@ test("POST /api/p2u/run 빈 unitId는 400", async () => {
   const res = await postRun(post("http://localhost/api/p2u/run", { unitId: "   " }));
   assert.equal(res.status, 400);
 });
+
+for (const body of [{ subjectPrefix: "L4-HCM2-", includePending: true }, { includePending: true }]) {
+  test(`POST /api/p2u/apply includePending는 과정 외 외에는 400 (${JSON.stringify(body)})`, async () => {
+    g.__testSession = { user: { id: "u1", email: "a@b.c", name: "tester" } };
+    const res = await postApply(post("http://localhost/api/p2u/apply", body));
+    assert.equal(res.status, 400);
+    assert.match(((await res.json()) as { error: string }).error, /includePending/);
+  });
+}

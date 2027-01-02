@@ -348,7 +348,11 @@ export default function UnitRoutingPanel() {
       const res = await api("/api/p2u/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subjectPrefix: OUT_OF_CURRICULUM, dryRun: false }),
+        body: JSON.stringify(
+          subject === OUT_OF_CURRICULUM
+            ? { subjectPrefix: OUT_OF_CURRICULUM, dryRun: false, includePending: true }
+            : { subjectPrefix: OUT_OF_CURRICULUM, dryRun: false }
+        ),
       });
       const data = (await res.json().catch(() => ({}))) as Partial<ApplySummary> & { error?: string };
       if (!res.ok) {
@@ -530,6 +534,11 @@ export default function UnitRoutingPanel() {
               <button
                 type="button"
                 data-testid="p2u-apply-out-btn"
+                title={
+                  subject === OUT_OF_CURRICULUM
+                    ? "과정 외 목록 전체(미승인 포함, 보류·거절 제외)를 DB에 반영합니다"
+                    : "승인된 과정 외 문제만 DB에 반영합니다"
+                }
                 disabled={busy || runningUnit}
                 onClick={handleApplyOut}
                 className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"

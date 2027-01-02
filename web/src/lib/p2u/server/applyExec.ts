@@ -27,6 +27,7 @@ export interface ExecuteApplyOptions {
   subjectPrefix?: string;
   problemIds?: number[];
   dryRun?: boolean;
+  includePending?: boolean;
   actor: string;
   invalidateCache?: () => Promise<void>;
   writeLog?: (entry: WorkLogEntry) => Promise<void>;
@@ -55,7 +56,8 @@ export async function executeApprovedApply(
     await client.query("BEGIN");
 
     const params: unknown[] = [];
-    const where: string[] = ["status = 'approved'"];
+    const pendingOk = opts.includePending === true && opts.subjectPrefix === OUT_OF_CURRICULUM;
+    const where: string[] = [pendingOk ? "status IN ('approved','pending')" : "status = 'approved'"];
     if (opts.subjectPrefix && opts.subjectPrefix !== "ALL") {
       if (opts.subjectPrefix === OUT_OF_CURRICULUM) {
         where.push(`COALESCE(override_unit_id, proposed_unit_id) = '${OUT_OF_CURRICULUM}'`);
@@ -218,9 +220,11 @@ export async function executeApprovedApply(
     if (appliedIds.length > 0) {
       await client.query(
         `UPDATE kg.unit_routing_reviews
-            SET status = 'applied', applied_at = now(), updated_at = now()
+            SET status = 'applied', applied_at = now(), updated_at = now(),
+                reviewed_by = COALESCE(reviewed_by, $2),
+                reviewed_at = COALESCE(reviewed_at, now())
           WHERE problem_id = ANY($1::bigint[])`,
-        [appliedIds]
+        [appliedIds, opts.actor]
       );
     }
 
