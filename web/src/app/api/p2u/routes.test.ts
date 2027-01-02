@@ -78,3 +78,39 @@ test("POST /api/p2u/apply 과정 외 + includePending은 200 ok:true이고 상�
     (pool as unknown as { connect: unknown }).connect = original;
   }
 });
+
+test("POST /api/p2u/apply force + includePending은 400이고 error에 force 포함", async () => {
+  g.__testSession = { user: { id: "u1", email: "a@b.c", name: "tester" } };
+  const { pool } = await import("@/lib/server/l2oPool");
+  const original = pool.connect;
+  let called = 0;
+  (pool as unknown as { connect: unknown }).connect = async () => {
+    called++;
+    throw new Error("should not be called");
+  };
+  try {
+    const res = await postApply(
+      post("http://localhost/api/p2u/apply", { subjectPrefix: "OUT_OF_CURRICULUM", includePending: true, force: true })
+    );
+    assert.equal(res.status, 400);
+    assert.match(((await res.json()) as { error: string }).error, /force/);
+    assert.equal(called, 0);
+  } finally {
+    (pool as unknown as { connect: unknown }).connect = original;
+  }
+});
+
+test("POST /api/p2u/apply force:true는 200 ok:true", async () => {
+  g.__testSession = { user: { id: "u1", email: "a@b.c", name: "tester" } };
+  const { pool } = await import("@/lib/server/l2oPool");
+  const original = pool.connect;
+  const client = { query: async () => ({ rows: [], rowCount: 0 }), release: () => {} };
+  (pool as unknown as { connect: unknown }).connect = async () => client;
+  try {
+    const res = await postApply(post("http://localhost/api/p2u/apply", { subjectPrefix: "ALL", dryRun: false, force: true }));
+    assert.equal(res.status, 200);
+    assert.equal(((await res.json()) as { ok: boolean }).ok, true);
+  } finally {
+    (pool as unknown as { connect: unknown }).connect = original;
+  }
+});

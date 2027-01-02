@@ -209,3 +209,47 @@ test("executeApprovedApply: includePending 없거나 다른 prefix면 status = '
     assert.ok(!selectSql(sqls).includes("'pending'"));
   }
 });
+
+function makeHandEditedPool(logSql: string[]) {
+  const client = {
+    async query(sql: string) {
+      logSql.push(sql.trim());
+      if (sql.includes("FROM kg.unit_routing_reviews")) {
+        return {
+          rows: [
+            {
+              problem_id: 15796,
+              proposed_unit_id: "L4-HCM2-01",
+              override_unit_id: null,
+              curriculum_fit: "standard",
+              judged_by: "agree",
+              reason: "x",
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes("FROM kg.nodes")) return { rows: [{ id: "L4-HCM2-01" }, { id: "L4-HCM2-02" }], rowCount: 2 };
+      if (sql.includes("FROM kg.problems")) return { rows: [{ id: 15796, is_active: true, meta: { handEdited: true } }], rowCount: 1 };
+      if (sql.includes("FROM kg.problem_unit_edges")) {
+        return { rows: [{ id: 501, problem_id: 15796, unit_id: "L4-HCM2-02", source: "unit-transfer" }], rowCount: 1 };
+      }
+      if (sql.includes("INSERT INTO kg.problem_unit_edges")) return { rows: [{ id: 999 }], rowCount: 1 };
+      return { rows: [], rowCount: 1 };
+    },
+    release() {},
+  };
+  return { async connect() { return client; } };
+}
+
+test("executeApprovedApply: handEdited 문제는 force:true면 반영, force 없으면 conflict 스킵", async () => {
+  const opts = { actor: "tester", invalidateCache: async () => {}, writeLog: async () => {} };
+  const sqls: string[] = [];
+  const forced = await executeApprovedApply(makeHandEditedPool(sqls), { ...opts, force: true });
+  assert.ok(!forced.skipped.conflict || forced.skipped.conflict.length === 0);
+  assert.equal(forced.moved + forced.merged + forced.outOfCurriculum, 1);
+  assert.ok(sqls.some((s) => /UPDATE kg\.unit_routing_reviews/.test(s) && /status = 'applied'/.test(s)));
+
+  const plain = await executeApprovedApply(makeHandEditedPool([]), opts);
+  assert.deepEqual(plain.skipped.conflict, [15796]);
+});

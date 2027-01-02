@@ -329,3 +329,52 @@ test("UnitRoutingPanel: 과정 외 필터 토글 버튼과 교육 외 과정 문
     globalThis.fetch = savedFetch;
   }
 });
+
+test("UnitRoutingPanel: 탭별 apply 본문(force), 재조회 및 스킵 메시지", async () => {
+  const posts = [];
+  const reviewUrls = [];
+  let applied = false;
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/tree")) return new Response(JSON.stringify({ tracks: [] }));
+    if (url.startsWith("/api/p2u/reviews?")) {
+      reviewUrls.push(url);
+      const items = applied && url.includes("status=approved") ? [] : SAMPLE_REVIEWS.items;
+      return new Response(JSON.stringify({ ...SAMPLE_REVIEWS, items, total: items.length }));
+    }
+    if (url === "/api/p2u/apply") {
+      posts.push(JSON.parse(init.body));
+      applied = true;
+      return new Response(
+        JSON.stringify({ ok: true, dryRun: false, targets: 3, moved: 1, merged: 0, outOfCurriculum: 0, skipped: { inactive: [11], unknown_unit: [12] } })
+      );
+    }
+    return new Response("{}", { status: 404 });
+  };
+
+  document.body.innerHTML = "<div id='r'></div>";
+  const root = createRoot(document.getElementById("r"));
+  try {
+    await act(async () => root.render(React.createElement(UnitRoutingPanel)));
+    await settle();
+    await click("p2u-toggle");
+
+    await click("p2u-apply-btn");
+    assert.deepEqual(posts.at(-1), { subjectPrefix: "ALL", dryRun: false });
+    assert.ok(!("force" in posts.at(-1)));
+    applied = false;
+
+    await click("p2u-tab-approved");
+    const before = reviewUrls.length;
+    await click("p2u-apply-btn");
+    assert.deepEqual(posts.at(-1), { subjectPrefix: "ALL", dryRun: false, force: true });
+    assert.ok(reviewUrls.length > before);
+    assert.match(reviewUrls.at(-1), /status=approved/);
+    assert.match(document.body.textContent, /표시할 항목이 없습니다\./);
+    const msg = q("p2u-message").textContent;
+    for (const s of ["비활성 스킵 1", "없는 단원 스킵 1", "P#11", "P#12"]) assert.ok(msg.includes(s), s);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = savedFetch;
+  }
+});
