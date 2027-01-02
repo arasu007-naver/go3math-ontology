@@ -314,7 +314,7 @@ export default function UnitRoutingPanel() {
     }
   };
 
-  const handleApply = async () => {
+  const handleApply = async (prefix: string) => {
     setBusy(true);
     setError("");
     setMessage("");
@@ -322,7 +322,7 @@ export default function UnitRoutingPanel() {
       const res = await api("/api/p2u/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subjectPrefix: activePrefix, dryRun: false }),
+        body: JSON.stringify({ subjectPrefix: prefix, dryRun: false }),
       });
       const data = (await res.json().catch(() => ({}))) as Partial<ApplySummary> & { error?: string };
       if (!res.ok) {
@@ -333,6 +333,35 @@ export default function UnitRoutingPanel() {
       setMessage(
         `DB 반영 완료: 이동 ${data.moved ?? 0} · 병합 ${data.merged ?? 0} · 과정외 ${data.outOfCurriculum ?? 0}` +
           (conflictCount > 0 ? ` · 수동 보호 스킵 ${conflictCount}` : "")
+      );
+      await loadReviews();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApplyOut = async () => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await api("/api/p2u/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subjectPrefix: OUT_OF_CURRICULUM, dryRun: false }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Partial<ApplySummary> & { error?: string };
+      if (!res.ok) {
+        setError(data.error || `교육 외 과정 DB 반영 실패 (HTTP ${res.status})`);
+        return;
+      }
+      const skippedTotal = Object.values(data.skipped ?? {}).reduce(
+        (n, v) => n + (Array.isArray(v) ? v.length : typeof v === "number" ? v : 0),
+        0
+      );
+      setMessage(
+        `교육 외 과정 문제 DB 반영 완료: 과정외 ${data.outOfCurriculum ?? 0} (대상 ${data.targets ?? 0})` +
+          (skippedTotal > 0 ? ` · 스킵 ${skippedTotal}` : "")
       );
       await loadReviews();
     } finally {
@@ -441,6 +470,22 @@ export default function UnitRoutingPanel() {
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              data-testid="p2u-filter-out-of-curriculum"
+              aria-pressed={subject === OUT_OF_CURRICULUM ? "true" : "false"}
+              onClick={() => {
+                setSubject(subject === OUT_OF_CURRICULUM ? "ALL" : OUT_OF_CURRICULUM);
+                setSelectedUnitId("");
+              }}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${
+                subject === OUT_OF_CURRICULUM
+                  ? "border-sky-400/60 bg-sky-500/20 text-sky-200"
+                  : "border-white/10 text-gray-400 hover:bg-white/5"
+              }`}
+            >
+              과정 외
+            </button>
 
             {(
               [
@@ -477,10 +522,19 @@ export default function UnitRoutingPanel() {
                 type="button"
                 data-testid="p2u-apply-btn"
                 disabled={busy || runningUnit}
-                onClick={handleApply}
+                onClick={() => handleApply(activePrefix)}
                 className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
               >
                 승인분 DB 반영
+              </button>
+              <button
+                type="button"
+                data-testid="p2u-apply-out-btn"
+                disabled={busy || runningUnit}
+                onClick={handleApplyOut}
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+              >
+                교육 외 과정 문제 DB 반영
               </button>
             </div>
           </div>

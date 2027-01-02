@@ -57,7 +57,7 @@
 - **UnitFormModal**: `web/src/components/concept-examples/UnitFormModal.tsx` (별칭: 문제 편집 모달, question_units 편집, 로컬(import) 문제 편집, 이미지 추가·삽입, 클립보드 스니펫 버튼, 새로 등록)
 - **MathView**: `web/src/components/MathView.tsx`
 - **ConceptCrossPanel**: `web/src/components/ConceptCrossPanel.tsx` (별칭: 단원 간 개념 연결 패널, 단원 간 선수관계 실행·승인 목록)
-- **UnitRoutingPanel**: `web/src/components/UnitRoutingPanel.tsx` (별칭: 교재 단원 재할당 패널, p2u 검수·일괄 승인·보류·DB 반영)
+- **UnitRoutingPanel**: `web/src/components/UnitRoutingPanel.tsx` (별칭: 교재 단원 재할당 패널, p2u 검수·일괄 승인·보류·DB 반영·과정 외 필터·교육 외 과정 문제 DB 반영)
 - **ConceptFormModal**: `web/src/components/ConceptFormModal.tsx` (별칭: 개념 등록 모달, 개념 수정 모달, 이미지 추가·삽입, 클립보드 스니펫 버튼, 새로 등록)
 - **UnitPickerSelects**: `web/src/components/UnitPickerSelects.tsx` (별칭: 과정·과목·단원 select 세 개, 새로 등록 단원 선택)
 - **ModalImageUploader**: `web/src/components/ModalImageUploader.tsx` (별칭: 모달 공용 이미지 업로드·파일명 목록·`<img src="..." width=920 >` 삽입)

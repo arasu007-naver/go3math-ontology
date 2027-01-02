@@ -243,3 +243,83 @@ test("UnitRoutingPanel: 과정·과목·단원 연동 선택 기본값(제안값
     globalThis.fetch = savedFetch;
   }
 });
+
+test("UnitRoutingPanel: 과정 외 필터 토글 버튼과 교육 외 과정 문제 DB 반영 버튼", async () => {
+  const posts = [];
+  const reviewUrls = [];
+  let applyFail = false;
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/tree")) return new Response(JSON.stringify({ tracks: [] }));
+    if (url.startsWith("/api/p2u/reviews?")) {
+      reviewUrls.push(url);
+      return new Response(JSON.stringify(SAMPLE_REVIEWS));
+    }
+    if (url === "/api/p2u/apply") {
+      posts.push({ url, body: JSON.parse(init.body) });
+      if (applyFail) return new Response(JSON.stringify({ error: "x" }), { status: 500 });
+      return new Response(JSON.stringify({ ok: true, dryRun: false, targets: 2, moved: 0, merged: 0, outOfCurriculum: 2, skipped: {} }));
+    }
+    return new Response("{}", { status: 404 });
+  };
+
+  document.body.innerHTML = "<div id='r'></div>";
+  const root = createRoot(document.getElementById("r"));
+  try {
+    await act(async () => root.render(React.createElement(UnitRoutingPanel)));
+    await settle();
+    await click("p2u-toggle");
+
+    const f = () => q("p2u-filter-out-of-curriculum");
+    assert.ok(f());
+    assert.equal(f().textContent, "과정 외");
+    assert.equal(q("p2u-subject-select").nextElementSibling, f());
+    assert.equal(f().getAttribute("aria-pressed"), "false");
+
+    await click("p2u-filter-out-of-curriculum");
+    assert.equal(f().getAttribute("aria-pressed"), "true");
+    assert.equal(q("p2u-subject-select").value, "OUT_OF_CURRICULUM");
+    assert.match(reviewUrls.at(-1), /subject=OUT_OF_CURRICULUM/);
+
+    await click("p2u-tab-approved");
+    assert.match(reviewUrls.at(-1), /subject=OUT_OF_CURRICULUM/);
+    assert.match(reviewUrls.at(-1), /status=approved/);
+
+    await click("p2u-filter-out-of-curriculum");
+    assert.equal(f().getAttribute("aria-pressed"), "false");
+    assert.equal(q("p2u-subject-select").value, "ALL");
+    assert.ok(!reviewUrls.at(-1).includes("subject="));
+
+    await setSelect("p2u-subject-select", "OUT_OF_CURRICULUM");
+    assert.equal(f().getAttribute("aria-pressed"), "true");
+
+    // 교육 외 과정 문제 DB 반영
+    const outBtn = q("p2u-apply-out-btn");
+    assert.ok(outBtn);
+    assert.equal(outBtn.textContent, "교육 외 과정 문제 DB 반영");
+    assert.equal(q("p2u-apply-btn").nextElementSibling, outBtn);
+
+    await setSelect("p2u-subject-select", "L4-HCM2-");
+    const before = reviewUrls.length;
+    await click("p2u-apply-out-btn");
+    assert.deepEqual(posts.at(-1), {
+      url: "/api/p2u/apply",
+      body: { subjectPrefix: "OUT_OF_CURRICULUM", dryRun: false },
+    });
+    assert.match(q("p2u-message").textContent, /교육 외 과정 문제 DB 반영 완료/);
+    assert.match(q("p2u-message").textContent, /과정외 2/);
+    assert.equal(reviewUrls.length, before + 1);
+
+    applyFail = true;
+    await click("p2u-apply-out-btn");
+    assert.match(q("p2u-error").textContent, /x/);
+
+    applyFail = false;
+    await click("p2u-apply-btn");
+    assert.deepEqual(posts.at(-1).body, { subjectPrefix: "L4-HCM2-", dryRun: false });
+    assert.match(q("p2u-message").textContent, /^DB 반영 완료: 이동/);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = savedFetch;
+  }
+});
