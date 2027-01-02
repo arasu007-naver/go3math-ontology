@@ -197,7 +197,7 @@ test("새로 등록: INSERT 순서와 응답", async () => {
     "maria:BEGIN", "pg:BEGIN", "maria:INSERT INTO question_units", "pg:INSERT INTO kg.problems",
     "pg:SELECT COALESCE(MAX(display_order), 0)::int", "pg:INSERT INTO kg.problem_unit_edges", "maria:COMMIT", "pg:COMMIT",
     "sync:[555]", "invalidate",
-  ].map((c) => (c.startsWith("pg:SELECT") ? calls.find((x) => x.startsWith("pg:SELECT")) as string : c)));
+  ]);
   assert.ok(!mariaSql.some((s) => s.includes("math_chapter_question_units")));
   const edge = pgSql.find((q) => q.sql.includes("INSERT INTO kg.problem_unit_edges"));
   assert.deepEqual(edge?.params, [555, "L3-MID1-01", 3, "human:me"]);

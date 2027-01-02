@@ -2500,3 +2500,75 @@ test("ConceptFormModal 새로 등록: 세 select 미리 채움, 등록 POST, 원
   await act(async () => r2.unmount());
   globalThis.fetch = savedFetch;
 });
+
+test("호출처 ConceptExamplesPage: 개념 새로 등록 토스트·목록 재조회·모달 유지", async () => {
+  const savedFetch = globalThis.fetch;
+  const savedConcepts = concepts;
+  concepts = [concept(1)];
+  let conceptPosts = 0;
+  globalThis.fetch = async (url, init) => {
+    if (url.startsWith("/api/math-ontology/concept?")) {
+      return new Response(JSON.stringify({ conceptId: 1, legacyConceptId: 1, title: "개념1", statement: "<b>설명1</b>", unitId: "u1" }));
+    }
+    if (url === "/api/math-ontology/concept" && init.method === "POST") {
+      conceptPosts++;
+      return new Response(JSON.stringify({ ok: true, conceptId: 77, legacyConceptId: 77, unitId: "u1", previousUnitId: null, kgError: null, cacheStatus: "memory", concept: concept(77) }));
+    }
+    return savedFetch(url, init);
+  };
+  try {
+    await open();
+    await click("concept-edit-1");
+    const before = n("/api/math-ontology/chapter-concepts");
+    await click("concept-form-register-toggle");
+    await click("concept-form-submit");
+    assert.equal(conceptPosts, 1);
+    assert.match(q("concept-examples-toast").textContent, /새로 등록했습니다/);
+    assert.ok(q("concept-form-modal"));
+    assert.ok(n("/api/math-ontology/chapter-concepts") > before);
+  } finally {
+    globalThis.fetch = savedFetch;
+    concepts = savedConcepts;
+    await unmount();
+  }
+});
+
+test("호출처 ConceptExamplesPage: 문제 새로 등록 토스트(성공/kgSync 오류)·모달 유지", async () => {
+  const savedFetch = globalThis.fetch;
+  const prevEx = exHandler;
+  exHandler = async () => ({ problems: [{ ...prob(100), legacyQuestionUnitId: 5 }] });
+  let kgErr = null;
+  globalThis.fetch = async (url, init) => {
+    if (url === "/api/math-ontology/question-unit" && init?.method === "POST") {
+      return new Response(JSON.stringify({ ok: true, problemId: 950, legacyQuestionUnitId: 9, unitId: "u1", kgSync: kgErr ? { updated: false, error: kgErr } : { updated: true }, cacheRefreshed: true, problem: {} }));
+    }
+    if (url.startsWith("/api/math-ontology/question-unit")) {
+      return new Response(JSON.stringify({ rawStatement: "RS", rawNoteStatement: "", rawChoiceStatement: "", answer: "" }));
+    }
+    return savedFetch(url, init);
+  };
+  try {
+    await open();
+    await click("concept-select-2");
+    await click("center-problem-edit-100");
+    await click("unit-form-register-toggle");
+    await setSel("unit-form-track", "basic");
+    await setSel("unit-form-subject", "s1");
+    await setSel("unit-form-unit", "u1");
+    await click("unit-form-submit");
+    assert.match(q("concept-examples-toast").textContent, /새 문제 #950를 등록했습니다\./);
+    assert.ok(q("unit-form-modal"));
+    kgErr = "KGX";
+    await click("unit-form-register-toggle");
+    await setSel("unit-form-track", "basic");
+    await setSel("unit-form-subject", "s1");
+    await setSel("unit-form-unit", "u1");
+    await click("unit-form-submit");
+    assert.match(q("concept-examples-toast").textContent, /원본은 저장했지만 KG 반영에 실패했습니다: KGX/);
+    assert.ok(q("unit-form-modal"));
+  } finally {
+    globalThis.fetch = savedFetch;
+    exHandler = prevEx;
+    await unmount();
+  }
+});

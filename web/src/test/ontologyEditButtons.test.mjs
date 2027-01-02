@@ -32,9 +32,19 @@ const unmount = () => act(async () => root.unmount());
 let calls = [];
 let puts = [];
 let putRes;
+let postRes;
+let posts = [];
+const REG_TREE = { tracks: [{ id: "basic", name: "기본", subtitle: "", subjects: [{ id: "s1", name: "수", order: 1, chapters: [
+  { id: "c1", unitId: "u1", trackId: "basic", name: "단원1", order: 1, conceptCount: 0, chapterProblemCount: 0 } ] }] }] };
+const setSel = (id, v) => act(async () => {
+  Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value").set.call(q(id), v);
+  q(id).dispatchEvent(new Event("change", { bubbles: true }));
+});
 let getRes;
 globalThis.fetch = async (url, init) => {
   calls.push(url);
+  if (url === "/api/math-ontology/tree") return json(REG_TREE);
+  if (url === "/api/math-ontology/question-unit" && init?.method === "POST") { posts.push(JSON.parse(init.body)); return postRes(); }
   if (url.startsWith("/api/math-ontology/question-unit") || url.startsWith("/api/math-ontology/concept-source")) {
     if (init?.method === "PUT") { puts.push(JSON.parse(init.body)); return putRes(); }
     return getRes(url);
@@ -44,7 +54,7 @@ globalThis.fetch = async (url, init) => {
   return json({}, 404);
 };
 const reset = () => {
-  calls = []; puts = []; globalThis.__refreshCalls = 0;
+  calls = []; puts = []; posts = []; globalThis.__refreshCalls = 0;
   getRes = (url) => url.includes("concept-source")
     ? json({ conceptId: null, sourceId: 9, rawTitle: "T", rawStatement: "S", htmlStatement: "" })
     : json({ problemId: null, legacyQuestionUnitId: 9, rawStatement: "RS", rawNoteStatement: "", rawChoiceStatement: "", answer: "" });
@@ -87,6 +97,34 @@ test("QuestionCard: kgSync.error 문구, legacy 없으면 disabled", async () =>
   await unmount();
   await mount(React.createElement(QuestionCard, { problem: problem({ legacyQuestionUnitId: null }), index: 0 }));
   assert.equal(q("problem-fix-request-5").disabled, true);
+  await unmount();
+});
+
+const registerFlow = async (res) => {
+  reset();
+  postRes = () => json(res);
+  await mount(React.createElement(QuestionCard, { problem: problem(), index: 0 }));
+  await click("problem-fix-request-5");
+  await click("unit-form-register-toggle");
+  await setSel("unit-form-track", "basic");
+  await setSel("unit-form-subject", "s1");
+  await setSel("unit-form-unit", "u1");
+  await click("unit-form-submit");
+};
+
+test("QuestionCard: 새로 등록 성공 → emerald 문구", async () => {
+  await registerFlow({ ok: true, problemId: 900, legacyQuestionUnitId: 8, unitId: "u1", kgSync: { updated: true }, cacheRefreshed: true, problem: {} });
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].unitId, "u1");
+  assert.equal(q("problem-edit-msg-5").textContent, "새 문제 #900를 등록했습니다.");
+  assert.match(q("problem-edit-msg-5").className, /emerald/);
+  await unmount();
+});
+
+test("QuestionCard: 새로 등록 kgSync.error → red 문구", async () => {
+  await registerFlow({ ok: true, problemId: 901, legacyQuestionUnitId: 8, unitId: "u1", kgSync: { updated: false, error: "E" }, cacheRefreshed: true, problem: {} });
+  assert.match(q("problem-edit-msg-5").textContent, /KG 반영에 실패했습니다.*E/);
+  assert.match(q("problem-edit-msg-5").className, /red/);
   await unmount();
 });
 
