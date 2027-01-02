@@ -2347,3 +2347,156 @@ test("예제 문제 카드·KG 후보 문제: 수정 버튼(원격 UnitFormModal
   globalThis.fetch = savedFetch;
   exHandler = prevEx;
 });
+
+// ---- '새로 등록' (UnitFormModal / ConceptFormModal) ----
+const REG_TREE = { tracks: [{ id: "basic", name: "기본 과정", subtitle: "", subjects: [
+  { id: "s1", name: "수와 연산", order: 1, chapters: [
+    { id: "c1", unitId: "u1", trackId: "basic", name: "단원1", order: 1, conceptCount: 0, chapterProblemCount: 0 },
+    { id: "cx", unitId: "u1:extra", trackId: "basic", name: "묶음", order: 2, conceptCount: 0, chapterProblemCount: 0 },
+    { id: "ce", unitId: "u9", trackId: "basic", name: "엑스트라", order: 3, isExtra: true, conceptCount: 0, chapterProblemCount: 0 },
+  ] },
+  { id: "s2", name: "문자", order: 2, chapters: [{ id: "c2", unitId: "u2", trackId: "basic", name: "단원2", order: 1, conceptCount: 0, chapterProblemCount: 0 }] },
+] }] };
+const setSel = async (id, v) => act(async () => {
+  Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value").set.call(q(id), v);
+  q(id).dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+});
+const setField = async (id, v) => {
+  const el = q(id);
+  const proto = el.tagName === "TEXTAREA" ? dom.window.HTMLTextAreaElement.prototype : dom.window.HTMLInputElement.prototype;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(el, v);
+    el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+};
+
+test("UnitFormModal 새로 등록: 단원 선택 → POST, 원본 값 복원, notice, onRegistered; local 모드에는 버튼 없음", async () => {
+  const savedFetch = globalThis.fetch;
+  const { default: UnitFormModal } = await import("@/components/concept-examples/UnitFormModal");
+  const posts = [];
+  const puts = [];
+  let treeCalls = 0;
+  let postStatus = 400;
+  globalThis.fetch = async (url, init) => {
+    if (url === "/api/math-ontology/tree") { treeCalls++; return new Response(JSON.stringify(REG_TREE)); }
+    if (url.startsWith("/api/math-ontology/question-unit") && !init?.method) {
+      return new Response(JSON.stringify({ problemId: 101, legacyQuestionUnitId: 7, rawStatement: "원문", rawNoteStatement: "풀이", rawChoiceStatement: "①", answer: "3" }));
+    }
+    if (url === "/api/math-ontology/question-unit" && init.method === "PUT") { puts.push(1); return new Response(JSON.stringify({ ok: true, problem: {}, kgSync: {} })); }
+    if (url === "/api/math-ontology/question-unit" && init.method === "POST") {
+      posts.push(JSON.parse(init.body));
+      return postStatus === 200
+        ? new Response(JSON.stringify({ ok: true, problemId: 900, legacyQuestionUnitId: 8, unitId: "u1", kgSync: { updated: true }, cacheRefreshed: true, problem: {} }))
+        : new Response(JSON.stringify({ error: "X" }), { status: 400 });
+    }
+    return savedFetch(url, init);
+  };
+  const registered = [];
+  document.body.innerHTML = "<div id='r'></div>";
+  const r = createRoot(document.getElementById("r"));
+  await act(async () => r.render(React.createElement(UnitFormModal, {
+    problem: prob(101), conceptId: 1, onClose: () => {}, onSaved: () => {}, onRegistered: (v) => registered.push(v),
+  })));
+  await settle();
+  assert.equal(q("unit-form-register-toggle").textContent, "새로 등록");
+  assert.equal(q("unit-form-track"), null);
+  await click("unit-form-register-toggle");
+  assert.equal(treeCalls, 1);
+  assert.equal(q("unit-form-submit").textContent, "등록");
+  assert.equal(q("unit-form-subject").disabled, true);
+  assert.equal(q("unit-form-unit").disabled, true);
+  assert.equal(q("unit-form-submit").disabled, true);
+  await setSel("unit-form-track", "basic");
+  await setSel("unit-form-subject", "s1");
+  assert.deepEqual([...q("unit-form-unit").options].map((o) => o.value).filter(Boolean), ["u1"]);
+  await setSel("unit-form-unit", "u1");
+  await setSel("unit-form-track", "basic");
+  assert.equal(q("unit-form-subject").value, "");
+  assert.equal(q("unit-form-unit").value, "");
+  await setSel("unit-form-subject", "s1");
+  await setSel("unit-form-unit", "u1");
+  await setField("unit-form-statement", "나눈 본문");
+  await click("unit-form-submit");
+  assert.equal(posts.length, 1);
+  assert.equal(puts.length, 0);
+  assert.deepEqual(posts[0], { unitId: "u1", rawStatement: "나눈 본문", rawNoteStatement: "풀이", rawChoiceStatement: "①", answer: "3", fromLegacyQuestionUnitId: 7 });
+  assert.equal(q("unit-form-error").textContent, "X");
+  assert.equal(q("unit-form-submit").textContent, "등록");
+  assert.equal(q("unit-form-statement").value, "나눈 본문");
+  postStatus = 200;
+  await click("unit-form-submit");
+  assert.match(q("unit-form-notice").textContent, /새 문제 #900/);
+  assert.equal(q("unit-form-submit").textContent, "확인");
+  assert.equal(q("unit-form-statement").value, "원문");
+  assert.equal(registered.length, 1);
+  await click("unit-form-register-toggle");
+  await click("unit-form-register-toggle");
+  assert.equal(q("unit-form-track"), null);
+  assert.equal(q("unit-form-submit").textContent, "확인");
+  await click("unit-form-submit");
+  assert.equal(puts.length, 1);
+  await act(async () => r.unmount());
+
+  const r2 = createRoot(document.getElementById("r"));
+  await act(async () => r2.render(React.createElement(UnitFormModal, {
+    problem: prob(102), conceptId: null, onClose: () => {}, onSaved: () => {}, local: { onApply: () => {} },
+  })));
+  await settle();
+  assert.equal(q("unit-form-register-toggle"), null);
+  await act(async () => r2.unmount());
+  globalThis.fetch = savedFetch;
+});
+
+test("ConceptFormModal 새로 등록: 세 select 미리 채움, 등록 POST, 원본 복원, 등록 모드에는 버튼 없음", async () => {
+  const savedFetch = globalThis.fetch;
+  const { default: ConceptFormModal } = await import("@/components/ConceptFormModal");
+  const calls = [];
+  let kgError = "끊김";
+  globalThis.fetch = async (url, init) => {
+    if (url === "/api/math-ontology/tree") return new Response(JSON.stringify(REG_TREE));
+    if (url.startsWith("/api/math-ontology/concept?")) {
+      return new Response(JSON.stringify({ conceptId: 1, legacyConceptId: 1, title: "개념1", statement: "<b>설명1</b>", unitId: "u2" }));
+    }
+    if (url === "/api/math-ontology/concept") {
+      calls.push([init.method, JSON.parse(init.body)]);
+      return new Response(JSON.stringify({ ok: true, conceptId: 55, legacyConceptId: 5, unitId: "u2", previousUnitId: null, kgError, cacheStatus: "redis", concept: null }));
+    }
+    return savedFetch(url, init);
+  };
+  const registered = [];
+  document.body.innerHTML = "<div id='r'></div>";
+  const r = createRoot(document.getElementById("r"));
+  await act(async () => r.render(React.createElement(ConceptFormModal, {
+    conceptId: 1, onClose: () => {}, onSaved: () => {}, onRegistered: (v, t) => registered.push([v, t]),
+  })));
+  await settle();
+  assert.equal(q("concept-form-track").value, "basic");
+  assert.equal(q("concept-form-subject").value, "s2");
+  assert.equal(q("concept-form-unit").value, "u2");
+  assert.equal(q("concept-form-submit").textContent, "저장");
+  await click("concept-form-register-toggle");
+  assert.equal(q("concept-form-submit").textContent, "등록");
+  assert.equal(q("concept-form-submit").disabled, false);
+  await click("concept-form-submit");
+  assert.deepEqual(calls, [["POST", { title: "개념1", statement: "<b>설명1</b>", unitId: "u2" }]]);
+  assert.match(q("concept-form-error").textContent, /KG 반영에 실패/);
+  assert.equal(q("concept-form-submit").textContent, "등록");
+  kgError = null;
+  await setField("concept-form-title", "나눈 개념");
+  await click("concept-form-submit");
+  assert.match(q("concept-form-notice").textContent, /새 개념 #55를 등록했습니다/);
+  assert.equal(q("concept-form-submit").textContent, "저장");
+  assert.equal(q("concept-form-title").value, "개념1");
+  assert.equal(registered.length, 1);
+  assert.equal(registered[0][1], "나눈 개념");
+  assert.ok(calls.every(([m]) => m === "POST"));
+  await act(async () => r.unmount());
+
+  const r2 = createRoot(document.getElementById("r"));
+  await act(async () => r2.render(React.createElement(ConceptFormModal, { onClose: () => {}, onSaved: () => {} })));
+  await settle();
+  assert.equal(q("concept-form-register-toggle"), null);
+  assert.ok(q("concept-form-subject"));
+  await act(async () => r2.unmount());
+  globalThis.fetch = savedFetch;
+});

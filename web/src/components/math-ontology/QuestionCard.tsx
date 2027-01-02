@@ -20,7 +20,7 @@ import {
   type OntologyProblemDTO,
   type OntologyTreeResponse,
 } from "@/lib/mathOntology";
-import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
+import type { QuestionUnitCreateResponse, QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
 
 export interface QuestionCardProps {
   problem: OntologyProblemDTO;
@@ -76,6 +76,14 @@ function QuestionCardInner({
       result.kgSync?.error
         ? { text: `원본은 저장했지만 KG 반영에 실패했습니다: ${result.kgSync.error}`, error: true }
         : { text: "문제를 저장했습니다.", error: false }
+    );
+  }
+
+  function handleRegistered(result: QuestionUnitCreateResponse) {
+    setEditMsg(
+      result.kgSync?.error
+        ? { text: `원본은 저장했지만 KG 반영에 실패했습니다: ${result.kgSync.error}`, error: true }
+        : { text: `새 문제 #${result.problemId}를 등록했습니다.`, error: false }
     );
   }
 
@@ -293,6 +301,7 @@ function QuestionCardInner({
           conceptId={conceptId ?? null}
           onClose={() => setEditOpen(false)}
           onSaved={handleEdited}
+          onRegistered={handleRegistered}
         />
       )}
 

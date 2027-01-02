@@ -14,7 +14,7 @@ import UnitFormModal from "@/components/concept-examples/UnitFormModal";
 import ConceptFormModal, { cacheNotice } from "@/components/ConceptFormModal";
 import type { ConceptDeleteResponse, ConceptSaveResponse } from "@/lib/server/conceptEdit";
 import type { RenameUnitResult } from "@/lib/server/unitEdit";
-import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
+import type { QuestionUnitCreateResponse, QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
 import { api } from "@/lib/api";
 import { applySavedOrder } from "@/lib/conceptUnitOrder";
 import { getSectionLabel } from "@/lib/mathOntology";
@@ -745,6 +745,15 @@ export default function ConceptExamplesClient() {
     }
   };
 
+  // '새로 등록'으로 새 개념이 만들어진 뒤: 모달은 열어 두고, 펼쳐 둔 단원 목록만 다시 불러온다
+  const handleConceptRegistered = (result: ConceptSaveResponse, title: string) => {
+    showToast(`개념 #${result.conceptId} '${title}'을(를) 새로 등록했습니다.${cacheNotice(result)}`);
+    const unitId = result.unitId;
+    if (!unitId || !conceptsMap[unitId]) return;
+    const trackId = tree?.tracks.find((t) => t.subjects.some((sub) => sub.chapters.some((c) => c.unitId === unitId)))?.id;
+    if (trackId) fetchUnitConcepts(unitId, trackId);
+  };
+
   // 개념의 단원이 바뀐 뒤 두 단원의 목록·트리의 개념 수·선택 상태를 맞춘다
   const applyConceptMove = (result: Omit<ConceptUnitTransferResult, "edge">) => {
     const findTrackId = (unitId: string): string =>
@@ -1189,6 +1198,13 @@ export default function ConceptExamplesClient() {
       });
     return () => ctrl.abort();
   }, [selectedUnitId, candidatesReload]);
+
+  const handleUnitRegistered = (result: QuestionUnitCreateResponse) => {
+    showToast(`새 문제 #${result.problemId}를 등록했습니다.`);
+    if (result.kgSync?.error) {
+      showToast(`원본은 저장했지만 KG 반영에 실패했습니다: ${result.kgSync.error}`, true);
+    }
+  };
 
   const handleUnitSaved = (result: QuestionUnitSaveResponse) => {
     const target = editing?.problem;
@@ -2374,6 +2390,7 @@ export default function ConceptExamplesClient() {
           conceptId={editingConcept.conceptId}
           onClose={() => setEditingConcept(null)}
           onSaved={handleConceptSaved}
+          onRegistered={handleConceptRegistered}
         />
       )}
 
@@ -2383,6 +2400,7 @@ export default function ConceptExamplesClient() {
           conceptId={editing.conceptId}
           onClose={() => setEditing(null)}
           onSaved={handleUnitSaved}
+          onRegistered={editing.local ? undefined : handleUnitRegistered}
           local={editing.local ? { onApply: applyLocalEdit } : undefined}
         />
       )}

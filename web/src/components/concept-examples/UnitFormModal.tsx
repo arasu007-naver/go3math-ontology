@@ -5,10 +5,11 @@ import { X } from "lucide-react";
 import { ClipboardButtons } from "@/components/ClipboardButtons";
 import MathView from "@/components/MathView";
 import { ModalImageUploader } from "@/components/ModalImageUploader";
+import UnitPickerSelects from "@/components/UnitPickerSelects";
 import { api } from "@/lib/api";
 import { insertTextAtSelection } from "@/lib/modalImageInsert";
-import type { OntologyProblemDTO } from "@/lib/mathOntology";
-import type { QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
+import type { OntologyProblemDTO, OntologyTreeResponse } from "@/lib/mathOntology";
+import type { QuestionUnitCreateResponse, QuestionUnitSaveResponse } from "@/lib/server/questionUnitEdit";
 
 interface Props {
   problem?: OntologyProblemDTO;
@@ -16,13 +17,15 @@ interface Props {
   conceptId: number | null;
   onClose: () => void;
   onSaved: (result: QuestionUnitSaveResponse) => void;
+  /** '새로 등록'으로 새 문제를 만든 뒤 (모달은 열려 있다) */
+  onRegistered?: (result: QuestionUnitCreateResponse) => void;
   local?: { onApply: (values: { problemHtml: string; solutionHtml: string; answerHtml: string }) => void };
 }
 
 const HTML_CLASS = "text-xs text-gray-100 break-words";
 const AREA = "w-full rounded-lg border border-white/10 bg-black/30 p-2 text-xs text-gray-100 font-mono disabled:opacity-60";
 
-export default function UnitFormModal({ problem, legacyQuestionUnitId, conceptId, onClose, onSaved, local }: Props) {
+export default function UnitFormModal({ problem, legacyQuestionUnitId, conceptId, onClose, onSaved, onRegistered, local }: Props) {
   const isLocal = !!local;
   const isLegacy = legacyQuestionUnitId != null;
   const idParam = isLegacy ? "legacyQuestionUnitId" : "problemId";
@@ -35,6 +38,15 @@ export default function UnitFormModal({ problem, legacyQuestionUnitId, conceptId
   const [note, setNote] = useState(isLocal ? problem?.solutionHtml ?? "" : "");
   const [choice, setChoice] = useState("");
   const [answer, setAnswer] = useState(isLocal ? problem?.answerHtml ?? "" : "");
+  const [registering, setRegistering] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [tree, setTree] = useState<OntologyTreeResponse | null>(null);
+  const treeRequested = useRef(false);
+  const [trackId, setTrackId] = useState("");
+  const [subjectId, setSubjectId] = useState("");
+  const [unitId, setUnitId] = useState("");
+  const origRef = useRef({ statement: "", note: "", choice: "", answer: "" });
+  const [origLegacyId, setOrigLegacyId] = useState<number | null>(null);
   const [activeField, setActiveField] = useState<"statement" | "note" | "choice">("statement");
   const statementRef = useRef<HTMLTextAreaElement | null>(null);
   const noteRef = useRef<HTMLTextAreaElement | null>(null);
@@ -84,6 +96,7 @@ export default function UnitFormModal({ problem, legacyQuestionUnitId, conceptId
           rawNoteStatement?: string;
           rawChoiceStatement?: string;
           answer?: string;
+          legacyQuestionUnitId?: number;
         };
         if (ctrl.signal.aborted) return;
         if (!res.ok) {
@@ -93,6 +106,13 @@ export default function UnitFormModal({ problem, legacyQuestionUnitId, conceptId
           setNote(data.rawNoteStatement ?? "");
           setChoice(data.rawChoiceStatement ?? "");
           setAnswer(data.answer ?? "");
+          origRef.current = {
+            statement: data.rawStatement ?? "",
+            note: data.rawNoteStatement ?? "",
+            choice: data.rawChoiceStatement ?? "",
+            answer: data.answer ?? "",
+          };
+          setOrigLegacyId(data.legacyQuestionUnitId ?? null);
           setLoaded(true);
         }
         setLoading(false);
@@ -117,10 +137,86 @@ export default function UnitFormModal({ problem, legacyQuestionUnitId, conceptId
     return () => document.removeEventListener("keydown", onKey);
   }, [saving, onClose]);
 
-  const canSubmit = loaded && statement.trim().length > 0 && !saving;
+  const canSubmit = loaded && statement.trim().length > 0 && !saving && (!registering || !!unitId);
+
+  const toggleRegistering = () => {
+    const next = !registering;
+    setRegistering(next);
+    setError(null);
+    setNotice(null);
+    if (next && !treeRequested.current) {
+      treeRequested.current = true;
+      api("/api/math-ontology/tree")
+        .then(async (res) => {
+          const data = (await res.json().catch(() => ({}))) as OntologyTreeResponse;
+          if (!res.ok || !data.tracks) throw new Error("tree");
+          setTree(data);
+        })
+        .catch(() => {
+          treeRequested.current = false;
+          setError("단원 목록을 불러오지 못했습니다.");
+        });
+    }
+  };
+
+  const unitName = () => {
+    for (const t of tree?.tracks ?? [])
+      for (const sub of t.subjects) {
+        const c = sub.chapters.find((ch) => ch.unitId === unitId);
+        if (c) return c.name;
+      }
+    return unitId;
+  };
+
+  const register = async () => {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await api("/api/math-ontology/question-unit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          unitId,
+          rawStatement: statement,
+          rawNoteStatement: note,
+          rawChoiceStatement: choice,
+          answer,
+          ...((isLegacy ? legacyQuestionUnitId : origLegacyId) != null
+            ? { fromLegacyQuestionUnitId: isLegacy ? legacyQuestionUnitId : origLegacyId }
+            : {}),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(data.error || `문제 등록 실패 (HTTP ${res.status})`);
+        setSaving(false);
+        return;
+      }
+      const result = data as unknown as QuestionUnitCreateResponse;
+      setNotice(
+        `새 문제 #${result.problemId}를 ${unitName()}에 등록했습니다.` +
+          (result.kgSync?.error ? ` KG 반영 오류: ${result.kgSync.error}` : "")
+      );
+      setRegistering(false);
+      setStatement(origRef.current.statement);
+      setNote(origRef.current.note);
+      setChoice(origRef.current.choice);
+      setAnswer(origRef.current.answer);
+      setSaving(false);
+      onRegistered?.(result);
+    } catch {
+      setError("문제 등록 실패 (네트워크 오류)");
+      setSaving(false);
+    }
+  };
 
   const submit = async () => {
     if (!canSubmit) return;
+    if (registering) {
+      await register();
+      return;
+    }
     if (local) {
       local.onApply({ problemHtml: statement, solutionHtml: note, answerHtml: answer });
       return;
@@ -169,7 +265,7 @@ export default function UnitFormModal({ problem, legacyQuestionUnitId, conceptId
         className="flex h-[80vh] w-[80vw] flex-col rounded-2xl border border-white/10 bg-gray-900 shadow-2xl"
       >
         <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">
-          <h2 className="text-sm font-bold text-white">{isLegacy ? `문제 편집 원본 #${legacyQuestionUnitId}` : `문제 편집 #${problem?.externalId}`}</h2>
+          <h2 className="text-sm font-bold text-white">{registering ? `새 문제 등록 (원본 #${isLegacy ? legacyQuestionUnitId : problem?.externalId ?? origLegacyId}` + " 내용에서)" : isLegacy ? `문제 편집 원본 #${legacyQuestionUnitId}` : `문제 편집 #${problem?.externalId}`}</h2>
           <button
             type="button"
             data-testid="unit-form-close"
@@ -187,6 +283,26 @@ export default function UnitFormModal({ problem, legacyQuestionUnitId, conceptId
           ) : (
             loaded && (
               <>
+                {registering && (
+                  <UnitPickerSelects
+                    tracks={tree?.tracks ?? []}
+                    trackId={trackId}
+                    subjectId={subjectId}
+                    unitId={unitId}
+                    disabled={saving || !tree}
+                    testIdPrefix="unit-form"
+                    onTrack={(id) => {
+                      setTrackId(id);
+                      setSubjectId("");
+                      setUnitId("");
+                    }}
+                    onSubject={(id) => {
+                      setSubjectId(id);
+                      setUnitId("");
+                    }}
+                    onUnit={setUnitId}
+                  />
+                )}
                 <label className="block text-[11px] font-semibold text-gray-300">문제본문</label>
                 <div data-testid="unit-form-statement-preview" className="rounded-lg border border-white/10 p-2">
                   <MathView text={statement} html className={HTML_CLASS} />
@@ -272,6 +388,11 @@ export default function UnitFormModal({ problem, legacyQuestionUnitId, conceptId
               </>
             )
           )}
+          {notice && (
+            <div data-testid="unit-form-notice" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-xs text-emerald-200">
+              {notice}
+            </div>
+          )}
           {error && (
             <div data-testid="unit-form-error" className="text-xs text-red-300">
               {error}
@@ -286,6 +407,17 @@ export default function UnitFormModal({ problem, legacyQuestionUnitId, conceptId
         />
         <ClipboardButtons disabled={!loaded || saving} />
         <div className="flex shrink-0 justify-end gap-2 border-t border-white/10 px-4 py-3 text-xs">
+          {!isLocal && (
+            <button
+              type="button"
+              data-testid="unit-form-register-toggle"
+              disabled={!loaded || saving}
+              onClick={toggleRegistering}
+              className="mr-auto px-3 py-1 rounded-lg border border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/10 disabled:opacity-50"
+            >
+              {registering ? "수정으로 돌아가기" : "새로 등록"}
+            </button>
+          )}
           <button
             type="button"
             data-testid="unit-form-cancel"
@@ -302,7 +434,7 @@ export default function UnitFormModal({ problem, legacyQuestionUnitId, conceptId
             onClick={submit}
             className="px-3 py-1 rounded-lg border border-sky-500/40 text-sky-200 hover:bg-sky-500/10 disabled:opacity-50"
           >
-            {saving ? "저장 중…" : "확인"}
+            {saving ? "저장 중…" : registering ? "등록" : "확인"}
           </button>
         </div>
       </div>

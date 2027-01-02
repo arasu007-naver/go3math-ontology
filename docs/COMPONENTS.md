@@ -54,11 +54,12 @@
 - **BookBars**: `web/src/components/BookBars.tsx`
 - **GraphForm**: `web/src/components/GraphForm.tsx`
 - **ConceptFormModal** (개념 원본 편집): `web/src/components/concept-examples/ConceptFormModal.tsx` (별칭: 개념 원본 편집 모달, math_concepts 제목·본문 편집, legacy id 편집)
-- **UnitFormModal**: `web/src/components/concept-examples/UnitFormModal.tsx` (별칭: 문제 편집 모달, question_units 편집, 로컬(import) 문제 편집, 이미지 추가·삽입, 클립보드 스니펫 버튼)
+- **UnitFormModal**: `web/src/components/concept-examples/UnitFormModal.tsx` (별칭: 문제 편집 모달, question_units 편집, 로컬(import) 문제 편집, 이미지 추가·삽입, 클립보드 스니펫 버튼, 새로 등록)
 - **MathView**: `web/src/components/MathView.tsx`
 - **ConceptCrossPanel**: `web/src/components/ConceptCrossPanel.tsx` (별칭: 단원 간 개념 연결 패널, 단원 간 선수관계 실행·승인 목록)
 - **UnitRoutingPanel**: `web/src/components/UnitRoutingPanel.tsx` (별칭: 교재 단원 재할당 패널, p2u 검수·일괄 승인·보류·DB 반영)
-- **ConceptFormModal**: `web/src/components/ConceptFormModal.tsx` (별칭: 개념 등록 모달, 개념 수정 모달, 이미지 추가·삽입, 클립보드 스니펫 버튼)
+- **ConceptFormModal**: `web/src/components/ConceptFormModal.tsx` (별칭: 개념 등록 모달, 개념 수정 모달, 이미지 추가·삽입, 클립보드 스니펫 버튼, 새로 등록)
+- **UnitPickerSelects**: `web/src/components/UnitPickerSelects.tsx` (별칭: 과정·과목·단원 select 세 개, 새로 등록 단원 선택)
 - **ModalImageUploader**: `web/src/components/ModalImageUploader.tsx` (별칭: 모달 공용 이미지 업로드·파일명 목록·`<img src="..." width=920 >` 삽입)
 - **ClipboardButtons**: `web/src/components/ClipboardButtons.tsx` (별칭: HTML·수식 스니펫 클립보드 복사 버튼 모음, 개념/문제 모달 편집 보조)
 - **QuestionCard**: `web/src/components/math-ontology/QuestionCard.tsx` (별칭: 문제 카드, 해답 펼치기, 단계별 풀이, 문제 수정(UnitFormModal), 단원 전이)
@@ -224,8 +225,8 @@
 ## API
 
 - **api**: `web/src/lib/api.ts`
-- **questionUnitEdit**: `web/src/lib/server/questionUnitEdit.ts` (별칭: 문제 원본 편집 서비스, MariaDB question_units 수정 → kg.problems 전파)
-- **mathOntologyQuestionUnitRoute**: `web/src/app/api/math-ontology/question-unit/route.ts` (별칭: 문제 원본 조회·편집 API)
+- **questionUnitEdit**: `web/src/lib/server/questionUnitEdit.ts` (별칭: 문제 원본 편집 서비스, MariaDB question_units 수정 → kg.problems 전파, 새로 등록)
+- **mathOntologyQuestionUnitRoute**: `web/src/app/api/math-ontology/question-unit/route.ts` (별칭: 문제 원본 조회·편집 API, 새로 등록)
 - **conceptSourceEdit**: `web/src/lib/server/conceptSourceEdit.ts` (별칭: 개념 원본 편집 서비스, MariaDB math_concepts 수정 → kg.math_concepts 동기화 → 캐시 전파)
 - **mathOntologyConceptSourceRoute**: `web/src/app/api/math-ontology/concept-source/route.ts` (별칭: 개념 원본 조회·편집 API)
 - **conceptUnit**: `web/src/lib/server/conceptUnit.ts`

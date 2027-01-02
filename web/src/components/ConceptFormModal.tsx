@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { ClipboardButtons } from "@/components/ClipboardButtons";
 import { MathJaxWrapper } from "@/components/MathView";
 import { ModalImageUploader } from "@/components/ModalImageUploader";
+import UnitPickerSelects from "@/components/UnitPickerSelects";
 import { api } from "@/lib/api";
 import { convertImportedMarkdownToMathJaxHtml } from "@/lib/importedMarkdownHtml";
 import { insertTextAtSelection } from "@/lib/modalImageInsert";
@@ -18,6 +19,8 @@ interface Props {
   initialStatement?: string;
   onClose: () => void;
   onSaved: (result: ConceptSaveResponse, title: string) => void;
+  /** 수정 모드에서 '새로 등록'으로 새 개념을 만든 뒤 (모달은 열려 있다) */
+  onRegistered?: (result: ConceptSaveResponse, title: string) => void;
 }
 
 /** 저장은 됐지만 Redis 캐시에 반영되지 않았을 때 덧붙일 안내. 정상이면 빈 문자열. */
@@ -33,7 +36,7 @@ const PREVIEW = "min-h-[34px] rounded-lg border border-white/10 p-2 text-gray-10
 
 const readJson = async <T,>(res: Response) => (await res.json().catch(() => ({}))) as T & { error?: string };
 
-export default function ConceptFormModal({ conceptId, initialTitle = "", initialStatement = "", onClose, onSaved }: Props) {
+export default function ConceptFormModal({ conceptId, initialTitle = "", initialStatement = "", onClose, onSaved, onRegistered }: Props) {
   const isEdit = conceptId != null;
   const [tree, setTree] = useState<OntologyTreeResponse | null>(null);
   const [source, setSource] = useState<ConceptSource | null>(null);
@@ -42,7 +45,10 @@ export default function ConceptFormModal({ conceptId, initialTitle = "", initial
   const [title, setTitle] = useState(initialTitle);
   const [statement, setStatement] = useState(initialStatement);
   const [trackChoice, setTrackChoice] = useState<OntologyTrackId | "">("");
+  const [subjectChoice, setSubjectChoice] = useState("");
   const [unitId, setUnitId] = useState("");
+  const [registering, setRegistering] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const statementRef = useRef<HTMLTextAreaElement | null>(null);
   const statementSelRef = useRef<{ start: number; end: number } | null>(null);
 
@@ -91,8 +97,9 @@ export default function ConceptFormModal({ conceptId, initialTitle = "", initial
   const loaded = tree != null && (!isEdit || source != null);
   const tracks = tree?.tracks ?? [];
   const unitTrack = tracks.find((t) => t.subjects.some((s) => s.chapters.some((c) => c.unitId === unitId)));
+  const unitSubject = unitTrack?.subjects.find((s) => s.chapters.some((c) => c.unitId === unitId));
   const trackId = trackChoice || unitTrack?.id || "";
-  const subjects = tracks.find((t) => t.id === trackId)?.subjects ?? [];
+  const subjectId = subjectChoice || (unitTrack?.id === trackId ? unitSubject?.id : "") || "";
 
   const changes = source
     ? {
@@ -105,7 +112,11 @@ export default function ConceptFormModal({ conceptId, initialTitle = "", initial
     ? Object.keys(changes).length > 0
     : title !== initialTitle || statement !== initialStatement || unitId !== "";
   const canSubmit =
-    loaded && !saving && !!title.trim() && !!statement.trim() && (isEdit ? dirty && !(trackChoice && !unitId) : !!unitId);
+    loaded &&
+    !saving &&
+    !!title.trim() &&
+    !!statement.trim() &&
+    (registering ? !!unitId : isEdit ? dirty && !((trackChoice || subjectChoice) && !unitId) : !!unitId);
 
   // 등록은 Markdown 을 저장할 때와 같은 HTML 로 바꿔 보여 주고, 수정은 저장된 HTML 을 그대로 다룬다
   const shownStatement = useDeferredValue(statement);
@@ -126,16 +137,31 @@ export default function ConceptFormModal({ conceptId, initialTitle = "", initial
     if (!canSubmit) return;
     setSaving(true);
     setError(null);
+    setNotice(null);
     try {
       const res = await api("/api/math-ontology/concept", {
-        method: isEdit ? "PUT" : "POST",
+        method: isEdit && !registering ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(isEdit ? { conceptId, ...changes } : { title, statement, unitId }),
+        body: JSON.stringify(isEdit && !registering ? { conceptId, ...changes } : { title, statement, unitId }),
       });
       const data = await readJson<ConceptSaveResponse>(res);
       if (!res.ok) setError(data.error || `저장 실패 (HTTP ${res.status})`);
       else if (data.kgError) {
         setError(`원본(MariaDB)은 저장했지만 KG 반영에 실패했습니다. 다시 저장해 주세요: ${data.kgError}`);
+      } else if (registering) {
+        const registeredTitle = title.trim();
+        setNotice(`새 개념 #${data.conceptId}를 등록했습니다.${cacheNotice(data)}`);
+        setRegistering(false);
+        if (source) {
+          setTitle(source.title);
+          setStatement(source.statement);
+          setUnitId(source.unitId ?? "");
+        }
+        setTrackChoice("");
+        setSubjectChoice("");
+        setSaving(false);
+        onRegistered?.(data, registeredTitle);
+        return;
       } else {
         onSaved(data, title.trim());
         return;
@@ -159,7 +185,7 @@ export default function ConceptFormModal({ conceptId, initialTitle = "", initial
       >
         <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">
           <h2 id="concept-form-heading" className="text-sm font-bold text-white">
-            {isEdit ? `개념 수정 #${conceptId}` : "개념 등록"}
+            {registering ? `새 개념 등록 (개념 #${conceptId} 내용에서)` : isEdit ? `개념 수정 #${conceptId}` : "개념 등록"}
           </h2>
           <button
             type="button"
@@ -228,62 +254,29 @@ export default function ConceptFormModal({ conceptId, initialTitle = "", initial
             className={`${FIELD} font-mono`}
           />
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_2fr]">
-            <div className="space-y-2">
-              <label htmlFor="concept-form-track" className={LABEL}>
-                과정
-              </label>
-              <select
-                id="concept-form-track"
-                data-testid="concept-form-track"
-                value={trackId}
-                disabled={disabled}
-                onChange={(e) => {
-                  setTrackChoice(e.target.value as OntologyTrackId);
-                  setUnitId("");
-                }}
-                className={FIELD}
-              >
-                <option value="" disabled>
-                  과정 선택
-                </option>
-                {tracks.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="concept-form-unit" className={LABEL}>
-                단원
-              </label>
-              <select
-                id="concept-form-unit"
-                data-testid="concept-form-unit"
-                value={unitTrack?.id === trackId ? unitId : ""}
-                disabled={disabled || !trackId}
-                onChange={(e) => setUnitId(e.target.value)}
-                className={FIELD}
-              >
-                <option value="" disabled>
-                  단원 선택
-                </option>
-                {subjects.map((s) => (
-                  <optgroup key={s.id} label={s.name}>
-                    {s.chapters
-                      .filter((c) => !c.isExtra && !c.unitId.endsWith(":extra"))
-                      .map((c) => (
-                        <option key={c.unitId} value={c.unitId}>
-                          {c.grade != null ? `[중${c.grade}] ` : ""}
-                          {c.name}
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </select>
-            </div>
-          </div>
+          <UnitPickerSelects
+            tracks={tracks}
+            trackId={trackId}
+            subjectId={subjectId}
+            unitId={unitId}
+            disabled={disabled}
+            testIdPrefix="concept-form"
+            onTrack={(id) => {
+              setTrackChoice(id as OntologyTrackId);
+              setSubjectChoice("");
+              setUnitId("");
+            }}
+            onSubject={(id) => {
+              setSubjectChoice(id);
+              setUnitId("");
+            }}
+            onUnit={setUnitId}
+          />
+          {notice && (
+            <p data-testid="concept-form-notice" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-xs text-emerald-200">
+              {notice}
+            </p>
+          )}
           {!loaded && !error && <p className="text-xs text-gray-400">불러오는 중입니다…</p>}
         </div>
 
@@ -302,6 +295,21 @@ export default function ConceptFormModal({ conceptId, initialTitle = "", initial
               {error}
             </p>
           )}
+          {isEdit && (
+            <button
+              type="button"
+              data-testid="concept-form-register-toggle"
+              disabled={disabled}
+              onClick={() => {
+                setRegistering((r) => !r);
+                setError(null);
+                setNotice(null);
+              }}
+              className="px-3 py-1 rounded-lg border border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/10 disabled:opacity-50"
+            >
+              {registering ? "수정으로 돌아가기" : "새로 등록"}
+            </button>
+          )}
           <button
             type="button"
             disabled={saving}
@@ -317,7 +325,7 @@ export default function ConceptFormModal({ conceptId, initialTitle = "", initial
             onClick={() => void submit()}
             className="px-3 py-1 rounded-lg border border-sky-500/40 text-sky-200 hover:bg-sky-500/10 disabled:opacity-50"
           >
-            {saving ? "저장 중…" : isEdit ? "저장" : "등록"}
+            {saving ? "저장 중…" : isEdit && !registering ? "저장" : "등록"}
           </button>
         </div>
       </div>
