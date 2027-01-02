@@ -53,3 +53,28 @@ for (const body of [{ subjectPrefix: "L4-HCM2-", includePending: true }, { inclu
     assert.match(((await res.json()) as { error: string }).error, /includePending/);
   });
 }
+
+test("POST /api/p2u/apply 과정 외 + includePending은 200 ok:true이고 상태 조건이 pending을 포함", async () => {
+  g.__testSession = { user: { id: "u1", email: "a@b.c", name: "tester" } };
+  const { pool } = await import("@/lib/server/l2oPool");
+  const original = pool.connect;
+  const sqls: string[] = [];
+  const client = {
+    query: async (sql: string) => {
+      sqls.push(sql);
+      return { rows: [], rowCount: 0 };
+    },
+    release: () => {},
+  };
+  (pool as unknown as { connect: unknown }).connect = async () => client;
+  try {
+    const res = await postApply(
+      post("http://localhost/api/p2u/apply", { subjectPrefix: "OUT_OF_CURRICULUM", includePending: true, dryRun: false })
+    );
+    assert.equal(res.status, 200);
+    assert.equal(((await res.json()) as { ok: boolean }).ok, true);
+    assert.ok(sqls.some((s) => /status IN \('approved',\s*'pending'\)/.test(s)));
+  } finally {
+    (pool as unknown as { connect: unknown }).connect = original;
+  }
+});
